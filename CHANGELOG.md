@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-04
+
 ### Added
 
 - Two no-HUD views in the **F8** (`Keys.ToggleKey`) cycle: `on, no HUD` (LightGreen visuals with all gameplay HUD hidden except chat; `F9`–`F11` remain active) and `off, no HUD` (vanilla visuals with all gameplay HUD hidden except chat).
@@ -175,7 +177,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.3.0...v0.3.1
