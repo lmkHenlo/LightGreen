@@ -83,6 +83,7 @@ namespace LightGreen.Systems
             internal Transform Follow;
             internal PoolableParticleSystem Effect;
             internal float Start;
+            internal bool HasPlayed;
             internal float Stopped = -1f;   // trails: when the effect stopped playing
         }
 
@@ -143,8 +144,21 @@ namespace LightGreen.Systems
                 if (a.Look.Follows)
                 {
                     bool playing = a.Effect != null && a.Effect.isActiveAndEnabled && a.Effect.IsPlaying;
-                    if (playing && a.Follow != null) a.Position = position = a.Follow.position;
-                    if (!playing && a.Stopped < 0f) a.Stopped = now;
+                    if (playing)
+                    {
+                        a.HasPlayed = true;
+                        if (a.Follow != null) a.Position = position = a.Follow.position;
+                    }
+                    else if (!a.HasPlayed)
+                    {
+                        // A delayed trail may start in the coroutine phase later this frame; drop it if it never plays.
+                        if (a.Effect == null || now - a.Start > 0.1f) _active.RemoveAt(i);
+                        continue;
+                    }
+                    else if (a.Stopped < 0f)
+                    {
+                        a.Stopped = now;
+                    }
                     // Full while the trail plays (after a short rise), then out over Seconds; never past 15 s.
                     level = Mathf.Clamp01((now - a.Start) / 0.05f);
                     if (a.Stopped >= 0f) level *= 1f - (now - a.Stopped) / a.Look.Seconds;

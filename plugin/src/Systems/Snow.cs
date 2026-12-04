@@ -26,8 +26,8 @@ namespace LightGreen.Systems
     /// </summary>
     internal sealed class Snow : FallingWeather
     {
-        private readonly Texture2D _crisp;
-        private readonly Texture2D _soft;
+        private Texture2D _crisp;
+        private Texture2D _soft;
 
         /// <summary>Drift with the wind: m/s at calm and per km/h. Slower than rain: snow floats.</summary>
         private const float DriftAtCalm = 0.25f;
@@ -38,11 +38,13 @@ namespace LightGreen.Systems
         private const float NightDim = 0.35f;
         private static readonly Color NightTint = new Color(0.8f, 0.88f, 1f);
 
-        internal Snow(EnvironmentController environment) : base(environment, WeatherKind.Snow, "snow")
+        internal Snow(EnvironmentController environment) : base(environment, WeatherKind.Snow, "snow") { }
+
+        protected override ParticleLayer CreateLayer()
         {
             _crisp = Atlas("LightGreen snowflakes", 0.03f, 17);
             _soft = Atlas("LightGreen snowflakes (soft)", 0.35f, 29);
-            Layer = new ParticleLayer("LightGreen snow",
+            return new ParticleLayer("LightGreen snow",
                 new ParticleLayer.Spec
                 {
                     Name = "near", Width = 14f, Height = 8f, Lift = 1.5f, Density = 0.024f, Fall = 0.9f,
@@ -85,6 +87,8 @@ namespace LightGreen.Systems
             base.Destroy();
             if (_crisp != null) Object.Destroy(_crisp);
             if (_soft != null) Object.Destroy(_soft);
+            _crisp = null;
+            _soft = null;
         }
 
         /// <summary>A 2 × 2 atlas of 64-pixel flakes from <see cref="FlakeArt"/>, with mipmaps so far flakes stay smooth.</summary>

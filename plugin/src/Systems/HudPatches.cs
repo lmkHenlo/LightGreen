@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using LightGreen.Core;
@@ -44,6 +45,7 @@ namespace LightGreen.Systems
         private static readonly PatchGuard MarkerGuard = new PatchGuard("HUD markers");
         private static readonly PatchGuard NameTagGuard = new PatchGuard("HUD name tags");
         private static readonly PatchGuard PopupGuard = new PatchGuard("HUD pop-up words");
+        private static readonly HashSet<Transform> ScaledMarkers = new HashSet<Transform>();
 
         /// <summary>The markers: the game sizes them by their rectangle and keeps their scale at 1; this sets the scale.</summary>
         [HarmonyPatch(typeof(WorldspaceIconUi), nameof(WorldspaceIconUi.OnPostPostLateBUpdate))]
@@ -54,11 +56,23 @@ namespace LightGreen.Systems
                 if (MarkerGuard.Broken) return;
                 try
                 {
+                    Transform transform = __instance.transform;
+                    if (!HudScaler.Active)
+                    {
+                        if (ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
+                        return;
+                    }
                     HudPart? part = MarkerPart(__instance);
                     if (part == null) return;
                     float k = HudScaler.Scale(part.Value);
-                    Transform transform = __instance.transform;
+                    if (k == 1f)
+                    {
+                        if (ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
+                        return;
+                    }
+                    ScaledMarkers.Add(transform);
                     if (transform.localScale.x != k || transform.localScale.y != k) transform.localScale = new Vector3(k, k, k);
+                    if (ScaledMarkers.Count > 256) ScaledMarkers.RemoveWhere(t => t == null);
                 }
                 catch (Exception e)
                 {

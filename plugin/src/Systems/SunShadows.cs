@@ -38,18 +38,17 @@ namespace LightGreen.Systems
         private readonly Dictionary<UniversalRenderPipelineAsset, Stock> _stock = new Dictionary<UniversalRenderPipelineAsset, Stock>();
         private UniversalRenderPipelineAsset _appliedTo;
         private int _appliedResolution = -1;
-        private int _appliedResolutionValue = -1;
         private float _appliedDistance = -1f;
 
         /// <summary>
-        /// The game re-applied its graphics settings: it sets the shadow map size from its own Shadow
-        /// quality option, so that becomes the stock size, and LightGreen applies again on the next Update.
+        /// The game re-applied its graphics settings: GameSettings.GraphicsSettings.Apply() writes the game's own shadow
+        /// resolution to the active URP asset when shadows are enabled right before raising OnGraphicsQualityApply, so
+        /// capture that directly as the new stock resolution (even if it now equals what LightGreen had overridden it to).
         /// </summary>
         internal void OnGameApplied()
         {
             UniversalRenderPipelineAsset asset = UniversalRenderPipeline.asset;
-            if (asset != null && _stock.TryGetValue(asset, out Stock stock) &&
-                !(asset == _appliedTo && asset.mainLightShadowmapResolution == _appliedResolutionValue))
+            if (asset != null && asset.supportsMainLightShadows && _stock.TryGetValue(asset, out Stock stock))
                 stock.Resolution = asset.mainLightShadowmapResolution;
             _appliedTo = null;
         }
@@ -99,7 +98,6 @@ namespace LightGreen.Systems
                                    $"(game: {stock.Resolution} px, {stock.Distance:0} m).");
             _appliedTo = asset;
             _appliedResolution = resolution;
-            _appliedResolutionValue = asset.mainLightShadowmapResolution;
             _appliedDistance = distance;
         }
 

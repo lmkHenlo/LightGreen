@@ -5,7 +5,7 @@ namespace LightGreen.Core
     /// <summary>
     /// The game's wind, as the HUD wind arrow shows it and the ball flies with it: the direction it blows
     /// toward on the ground (world x, z) and its speed in km/h. The same for every player in a match.
-    /// Cloud shadows and the sky's clouds both move with it, so they can't disagree.
+    /// Rain, cartoon rain and snow drift with it.
     /// </summary>
     internal static class GameWind
     {

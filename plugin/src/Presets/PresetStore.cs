@@ -60,9 +60,9 @@ namespace LightGreen.Presets
         /// <summary>Reloads the file if it changed. Call once a frame.</summary>
         internal static void Poll()
         {
-            if (!Disk.Edited()) return;
             try
             {
+                if (!Disk.Edited()) return;
                 Read();
                 _log.LogInfo("Presets reloaded.");
                 Reloaded?.Invoke();

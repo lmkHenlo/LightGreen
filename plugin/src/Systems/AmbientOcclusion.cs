@@ -40,12 +40,15 @@ namespace LightGreen.Systems
 
         private static readonly int OcclusionTextureId = Shader.PropertyToID("_ScreenSpaceOcclusionTexture");
 
+        private readonly GrassToggle _grass;
         private GameObject _root;
         private UnityEngine.Rendering.Volume _volume;
         private VolumeProfile _profile;
         private HTraceAOVolume _ao;
         private bool _hooked;
         private AOQuality? _loggedQuality;
+
+        internal AmbientOcclusion(GrassToggle grass) => _grass = grass;
 
         public string Name => "Ambient occlusion";
 
@@ -78,7 +81,10 @@ namespace LightGreen.Systems
             }
 
             Hook(true);
-            GrassFreeDepth.ForOcclusion(true);
+            // When grass blades are hidden, URP's own camera depth already has no grass, so skip the extra depth pass.
+            bool grassHidden = _grass != null && _grass.Hidden;
+            GrassFreeDepth.ForOcclusion(!grassHidden);
+            if (grassHidden) GrassFreeDepth.ReleaseDepths();
         }
 
         /// <summary>
@@ -114,6 +120,8 @@ namespace LightGreen.Systems
             if (_volume != null) _volume.enabled = false;
             Hook(false);
             GrassFreeDepth.ForOcclusion(false);
+            if (!GameEvents.InHole || Settings.AmbientOcclusion.Value <= 0f || Vr.IsRunning)
+                GrassFreeDepth.ReleaseDepths();
         }
 
         private void Hook(bool on)
@@ -135,8 +143,14 @@ namespace LightGreen.Systems
             Restore();
             GrassFreeDepth.Destroy();
             if (_root != null) Object.Destroy(_root);
-            if (_profile != null) Object.Destroy(_profile);
+            if (_profile != null)
+            {
+                foreach (VolumeComponent component in _profile.components)
+                    if (component != null) Object.Destroy(component);
+                Object.Destroy(_profile);
+            }
             _root = null;
+            _profile = null;
         }
 
         private void EnsureVolume()

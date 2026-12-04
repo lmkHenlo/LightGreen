@@ -1,13 +1,17 @@
 using System;
 using System.Collections.Generic;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using LightGreen.Core;
 using LightGreen.Presets;
 using LightGreen.Systems;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 namespace LightGreen
 {
@@ -44,7 +48,8 @@ namespace LightGreen
         private readonly FeatureHost _features = new FeatureHost();
         private readonly EnvironmentController _environment = new EnvironmentController();
         private readonly SunShadows _shadows = new SunShadows();
-        private readonly AmbientOcclusion _occlusion = new AmbientOcclusion();
+        private readonly GrassToggle _grass = new GrassToggle();
+        private AmbientOcclusion _occlusion;
         private readonly LightPool _lightPool = new LightPool();
         private VolumeLayer _volumes;
         private readonly PhotoFilter _filter = new PhotoFilter();
@@ -64,6 +69,16 @@ namespace LightGreen
         /// <summary>A key press changed a setting and the file isn't saved yet: it is, <see cref="SaveDelay"/> after the last.</summary>
         private bool _savePending;
         private float _saveDue;
+        private bool _inOwnWrite;
+        private bool _reloadingConfig;
+        private bool _suppressNotices;
+        private bool _dirtyTime, _dirtyWeather, _dirtyFilter;
+        private TimeOfDay _pendingTime;
+        private WeatherKind _pendingWeatherKind;
+        private float _pendingWeatherStrength;
+        private string _pendingFilter;
+        private EventHandler _onTimeChanged, _onFilterChanged, _onEnabledChanged;
+        private EventHandler<SettingChangedEventArgs> _onConfigSettingChanged;
         /// <summary>BepInEx rewrites the whole config file on each change (1.9-5.1 ms an F11 press); key presses save once, after this.</summary>
         private const float SaveDelay = 0.5f;
         private string _filterChoicesWritten;   // the filter list last written to the config file
@@ -94,14 +109,17 @@ namespace LightGreen
             _features.Add(_environment);
             _features.Add(_filter);   // before the volumes, which take its colour table
             _features.Add(_volumes);
-            _features.Add(new MaterialTuner(_environment));
+            var materials = new MaterialTuner(_environment);
+            _features.Add(materials);
             _features.Add(_shadows);
+            // GrassToggle runs before AmbientOcclusion so AO knows this frame whether grass is hidden.
+            _features.Add(_grass);
+            _occlusion = new AmbientOcclusion(_grass);
             _features.Add(_occlusion);
-            _features.Add(new GrassToggle());
             // The lights: each asks the pool for this frame's lights, then the pool hands them out.
             _features.Add(new EffectLights(_lightPool));
             _features.Add(new LightningLights(_lightPool));
-            _features.Add(new CityNight(_lightPool, _environment));
+            _features.Add(new CityNight(_lightPool, _environment, materials));
             _features.Add(new BallGlow(_environment));
             _features.Add(_lightPool);
             // Weather.
@@ -143,17 +161,21 @@ namespace LightGreen
             };
             GameEvents.GraphicsSettingsApplied += _shadows.OnGameApplied;
             PresetStore.Reloaded += _environment.OnPresetsReloaded;
-            Settings.Time.SettingChanged += (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
-            Settings.Filter.SettingChanged += (_, __) => Notify("filter", $"Filter: {Settings.Filter.Value}");
+            _onTimeChanged = (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
+            _onFilterChanged = (_, __) => Notify("filter", $"Filter: {Settings.Filter.Value}");
+            _onEnabledChanged = (_, __) =>
+                Log.LogInfo(Settings.Enabled.Value ? "Enabled." : "Disabled (General.Enabled = false): the game's own look.");
+            _onConfigSettingChanged = OnConfigSettingChanged;
+            Settings.Time.SettingChanged += _onTimeChanged;
+            Settings.Filter.SettingChanged += _onFilterChanged;
+            Settings.Enabled.SettingChanged += _onEnabledChanged;
+            Config.SettingChanged += _onConfigSettingChanged;
             // One weather at a time (Weather.Start); each change says what's falling now.
             Weather.Start(notice => Notify("weather", notice));
 
             if (Application.unityVersion != ExpectedUnity)
                 Log.LogWarning($"The game runs Unity {Application.unityVersion}; this LightGreen was made for {ExpectedUnity} " +
-                               "(Super Battle Golf 1.4.1). The game may have updated: some effects may not work until LightGreen does too.");
-
-            Settings.Enabled.SettingChanged += (_, __) =>
-                Log.LogInfo(Settings.Enabled.Value ? "Enabled." : "Disabled (General.Enabled = false): the game's own look.");
+                               "(Super Battle Golf 1.4.1-823). The game may have updated: some effects may not work until LightGreen does too.");
 
             Log.LogInfo($"{Name} {Version} loaded: {Application.productName} {Application.version}, Unity {Application.unityVersion}. " +
                         $"{_features.Count} features. {Settings.ToggleKey.Value} compares with the game's own look (on, HUD only, off), " +
@@ -169,14 +191,21 @@ namespace LightGreen
             WorkTiming.LogLongFrames = Settings.TimingLog.Value;
             WorkTiming.NextFrame();
             long start = WorkTiming.Now;
-            if (_pendingKinds.Count > 0 && Time.unscaledTime >= _noticesDueAt) FlushNotices();
-            if (_savePending && Time.unscaledTime >= _saveDue) SaveNow();
-            ReloadConfigIfEdited();
-            PresetStore.Poll();
-            FilterStore.Poll();
-            if (FilterStore.Revision != _filterRevisionSeen) SyncFilterChoices();
-            Vr.Poll();
-            ReadKeys();
+            try
+            {
+                if (_pendingKinds.Count > 0 && Time.unscaledTime >= _noticesDueAt) FlushNotices();
+                if (_savePending && Time.unscaledTime >= _saveDue) SaveNow();
+                ReloadConfigIfEdited();
+                PresetStore.Poll();
+                FilterStore.Poll();
+                if (FilterStore.Revision != _filterRevisionSeen) SyncFilterChoices();
+                Vr.Poll();
+                ReadKeys();
+            }
+            catch (Exception e)
+            {
+                CoreLog.FailedOnce("plugin:housekeeping", "LightGreen housekeeping hit an unexpected error", e);
+            }
             WorkTiming.Add(HousekeepingTiming, start);
 
             if (Settings.Enabled.Value && _view == View.On) _features.Apply();
@@ -188,7 +217,7 @@ namespace LightGreen
         private void ReadKeys()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || !Settings.Enabled.Value) return;
+            if (keyboard == null || !Settings.Enabled.Value || TypingInUi()) return;
             if (Pressed(keyboard, Settings.ToggleKey.Value))
             {
                 // On, then HUD only (the game's own look with the [HUD] sizes), then off, then on again.
@@ -199,50 +228,142 @@ namespace LightGreen
             }
             if (Pressed(keyboard, Settings.TimeKey.Value) && _view == View.On)
             {
-                OwnWrite(EnvironmentController.StepTime);
+                TimeOfDay before = Settings.Time.Value;
+                if (OwnWrite(() => { EnvironmentController.StepTime(); return Settings.Time.Value != before; }))
+                {
+                    _dirtyTime = true;
+                    _pendingTime = Settings.Time.Value;
+                }
                 Log.LogInfo($"Time of day: {Settings.Time.Value}");
             }
             if (Pressed(keyboard, Settings.RainKey.Value) && _view == View.On)
             {
-                OwnWrite(Weather.Step);   // one on turns the others off (Weather.Start)
+                WeatherKind before = Weather.Current;
+                float beforeStrength = Weather.Strength;
+                if (OwnWrite(() => { Weather.Step(); return Weather.Current != before || Weather.Strength != beforeStrength; }))
+                {
+                    _dirtyWeather = true;
+                    _pendingWeatherKind = Weather.Current;
+                    _pendingWeatherStrength = Weather.Strength;
+                }
                 Log.LogInfo($"{Weather.Notice()} (RainKey).");
             }
             if (Pressed(keyboard, Settings.FilterKey.Value) && _view == View.On)
             {
                 bool back = keyboard.shiftKey.isPressed;
-                // Setting the value saves the config file, as TimeKey does; take that write as our own too.
-                OwnWrite(() => Settings.Filter.Value = PhotoFilter.Step(Settings.Filter.Value, back ? -1 : 1));
+                string before = Settings.Filter.Value;
+                string next = PhotoFilter.Step(before, back ? -1 : 1);
+                // Applied immediately in memory and written once after SaveDelay (OwnWrite).
+                if (OwnWrite(() => { Settings.Filter.Value = next; return !string.Equals(before, Settings.Filter.Value, StringComparison.Ordinal); }))
+                {
+                    _dirtyFilter = true;
+                    _pendingFilter = Settings.Filter.Value;
+                }
                 Log.LogInfo($"Photo filter: {Settings.Filter.Value} (FilterKey{(back ? " with Shift" : "")}).");
             }
         }
 
-        /// <summary>
-        /// Makes a change that saves the config file (a key changing a setting), and takes that save as LightGreen's own,
-        /// so the next check doesn't report it as an edit and reload it.
-        /// </summary>
-        private void OwnWrite(Action change)
+        /// <summary>True when the player is typing in chat, a uGUI input field, or an IMGUI text box (e.g. config overlays).</summary>
+        private static bool TypingInUi()
         {
-            // The change takes effect now; the file is written once, a moment after the last key press.
-            bool saving = Config.SaveOnConfigSet;
-            Config.SaveOnConfigSet = false;
             try
             {
-                change();
+                if (TextChatUi.IsOpen) return true;
+                int imguiControl = GUIUtility.keyboardControl;
+                if (imguiControl != 0 && GUIUtility.QueryStateObject(typeof(TextEditor), imguiControl) != null) return true;
+                EventSystem events = EventSystem.current;
+                GameObject selected = events != null ? events.currentSelectedGameObject : null;
+                if (selected == null) return false;
+                if (selected.TryGetComponent(out TMP_InputField tmp) && tmp.isFocused) return true;
+                if (selected.TryGetComponent(out InputField legacy) && legacy.isFocused) return true;
+            }
+            catch (Exception e)
+            {
+                CoreLog.FailedOnce("keys:typing", "Couldn't check whether a chat or text box is open", e);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// When an in-game config editor (e.g. ReConfig) edits a LightGreen setting while SaveOnConfigSet is on, BepInEx
+        /// writes the file immediately. Record that write time so ReloadConfigIfEdited doesn't trigger a redundant reload.
+        /// </summary>
+        private void OnConfigSettingChanged(object sender, SettingChangedEventArgs args)
+        {
+            if (_inOwnWrite || _reloadingConfig || !Config.SaveOnConfigSet) return;
+            try
+            {
+                if (System.IO.File.Exists(Config.ConfigFilePath))
+                    _configWriteTime = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
+            }
+            catch
+            {
+                // Ignored: the regular poll will catch up if needed.
+            }
+        }
+
+        /// <summary>
+        /// Makes a hotkey change in memory with immediate disk writes suppressed, scheduling one debounced save
+        /// (<see cref="SaveDelay"/> after the last change). Returns true when a setting actually changed.
+        /// </summary>
+        private bool OwnWrite(Func<bool> change)
+        {
+            bool saving = Config.SaveOnConfigSet;
+            Config.SaveOnConfigSet = false;
+            _inOwnWrite = true;
+            bool changed;
+            try
+            {
+                changed = change();
             }
             finally
             {
+                _inOwnWrite = false;
                 Config.SaveOnConfigSet = saving;
             }
+            if (!changed) return false;
             _savePending = true;
             _saveDue = Time.unscaledTime + SaveDelay;
+            return true;
         }
 
-        /// <summary>Writes the config file now, and takes its time as LightGreen's own write (not an edit to reload).</summary>
+        /// <summary>
+        /// Writes the config file now, preserving any external edit made during the debounce window before applying the
+        /// pending hotkey changes, and records the new timestamp as LightGreen's own write.
+        /// </summary>
         private void SaveNow()
         {
             _savePending = false;
+            bool dirtyTime = _dirtyTime, dirtyWeather = _dirtyWeather, dirtyFilter = _dirtyFilter;
+            _dirtyTime = _dirtyWeather = _dirtyFilter = false;
             try
             {
+                if (_configWriteTime != default && System.IO.File.Exists(Config.ConfigFilePath))
+                {
+                    DateTime onDisk = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
+                    if (onDisk != _configWriteTime && (dirtyTime || dirtyWeather || dirtyFilter))
+                    {
+                        bool saving = Config.SaveOnConfigSet;
+                        Config.SaveOnConfigSet = false;
+                        _reloadingConfig = true;
+                        _inOwnWrite = true;
+                        _suppressNotices = true;
+                        try
+                        {
+                            Config.Reload();
+                            if (dirtyTime) Settings.Time.Value = _pendingTime;
+                            if (dirtyWeather) ApplyPendingWeather();
+                            if (dirtyFilter) Settings.Filter.Value = _pendingFilter;
+                        }
+                        finally
+                        {
+                            _suppressNotices = false;
+                            _inOwnWrite = false;
+                            _reloadingConfig = false;
+                            Config.SaveOnConfigSet = saving;
+                        }
+                    }
+                }
                 Config.Save();
                 _configWriteTime = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
             }
@@ -250,6 +371,13 @@ namespace LightGreen
             {
                 Log.LogWarning($"Couldn't save the config file: {e}");
             }
+        }
+
+        private void ApplyPendingWeather()
+        {
+            Settings.Rain.Value = _pendingWeatherKind == WeatherKind.Rain ? _pendingWeatherStrength : 0f;
+            Settings.CartoonRain.Value = _pendingWeatherKind == WeatherKind.CartoonRain ? _pendingWeatherStrength : 0f;
+            Settings.Snow.Value = _pendingWeatherKind == WeatherKind.Snow ? _pendingWeatherStrength : 0f;
         }
 
         private static readonly System.Collections.Generic.Dictionary<string, string> Logged =
@@ -291,10 +419,10 @@ namespace LightGreen
             {
                 return keyboard[key].wasPressedThisFrame;
             }
-            catch (ArgumentException)
+            catch (Exception e) when (e is ArgumentException || e is IndexOutOfRangeException || e is InvalidOperationException)
             {
                 MissingKeys.Add(key);
-                Log.LogWarning($"The key {key} isn't on this keyboard ({keyboard.displayName}); pick another in the [Keys] settings.");
+                Log.LogWarning($"The key {key} isn't on this keyboard ({keyboard.displayName}); pick another in the [Keys] settings ({e.GetType().Name}).");
                 return false;
             }
         }
@@ -342,7 +470,15 @@ namespace LightGreen
                     return;
                 }
                 if (written == _configWriteTime) return;
-                Config.Reload();
+                _reloadingConfig = true;
+                try
+                {
+                    Config.Reload();
+                }
+                finally
+                {
+                    _reloadingConfig = false;
+                }
                 // Reloading can rewrite the file (BepInEx saves the values back), which would look like
                 // another edit a second later: take the time after the reload.
                 _configWriteTime = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
@@ -361,6 +497,7 @@ namespace LightGreen
         /// </summary>
         private void Notify(string kind, string text)
         {
+            if (_suppressNotices) return;
             switch (Settings.Notices.Value)
             {
                 case NoticeTarget.Off:
@@ -401,7 +538,7 @@ namespace LightGreen
         {
             if (_notice == null || Time.unscaledTime > _noticeUntil) return;
             float scale = Screen.height / 1080f;
-            if (_noticeStyle == null) _noticeStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
+            if (_noticeStyle == null) _noticeStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, richText = false };
             _noticeStyle.fontSize = Mathf.RoundToInt(22 * scale);
             var rect = new Rect(24 * scale, 24 * scale, 900 * scale, 40 * scale);
             string text = "LightGreen: " + _notice;
@@ -414,14 +551,21 @@ namespace LightGreen
         private void OnDestroy()
         {
             if (_savePending) SaveNow();   // the last key press's change, when the game quits within the delay
+            PresetStore.Reloaded -= _environment.OnPresetsReloaded;
+            if (Settings.Time != null && _onTimeChanged != null) Settings.Time.SettingChanged -= _onTimeChanged;
+            if (Settings.Filter != null && _onFilterChanged != null) Settings.Filter.SettingChanged -= _onFilterChanged;
+            if (Settings.Enabled != null && _onEnabledChanged != null) Settings.Enabled.SettingChanged -= _onEnabledChanged;
+            if (Config != null && _onConfigSettingChanged != null) Config.SettingChanged -= _onConfigSettingChanged;
+            Weather.Stop();
             _features.RestoreAll();
             _volumes?.Destroy();
             _filter.Destroy();
-            _occlusion.Destroy();
+            _occlusion?.Destroy();
             _lightPool.Destroy();
             _rain?.Destroy();
             _snow?.Destroy();
             _cartoonRain?.Destroy();
+            ParticleLayer.DestroyShared();
             _hud.Unhook();
             _harmony?.UnpatchSelf();
             GameEvents.Unhook();

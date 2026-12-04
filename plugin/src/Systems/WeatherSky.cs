@@ -39,7 +39,17 @@ namespace LightGreen.Systems
                 float overcast = weather ? Mathf.Clamp01(Weather.Strength) : 0f;
                 float snowy = weather ? (kind == WeatherKind.Snow ? 1f : 0f) : _environment.Snowy;
                 float misty = weather ? (kind == WeatherKind.CartoonRain ? 1f : 0f) : _environment.Misty;
-                if (!(_fresh && weather))
+                if (_fresh)
+                {
+                    // A new hole starts with the current weather's sky immediately (or clear if none is active),
+                    // rather than carrying a fading overcast from the previous hole.
+                    if (!weather)
+                    {
+                        snowy = 0f;
+                        misty = 0f;
+                    }
+                }
+                else
                 {
                     float step = Time.deltaTime / OvercastSeconds;
                     overcast = Mathf.MoveTowards(_environment.Overcast, overcast, step);

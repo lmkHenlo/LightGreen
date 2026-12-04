@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using LightGreen.Core;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace LightGreen.Systems
 {
@@ -27,11 +29,14 @@ namespace LightGreen.Systems
     {
         private readonly LightPool _pool;
         private readonly EnvironmentController _environment;
+        private readonly MaterialTuner _materials;
 
-        internal CityNight(LightPool pool, EnvironmentController environment)
+        internal CityNight(LightPool pool, EnvironmentController environment, MaterialTuner materials = null)
         {
             _pool = pool;
             _environment = environment;
+            _materials = materials;
+            if (_materials != null) _materials.OnMaterialSeen += OnSharedMaterial;
         }
 
         public string Name => "City night";
@@ -81,8 +86,14 @@ namespace LightGreen.Systems
         private readonly List<Lamp> _lamps = new List<Lamp>();
         private readonly List<Material> _shared = new List<Material>();
         private readonly ObjectSweep<Renderer> _sweep = new ObjectSweep<Renderer>();
-        private readonly ObjectSweep<Transform> _lampSweep = new ObjectSweep<Transform>();
+        private readonly Stack<Transform> _lampStack = new Stack<Transform>(256);
+        private readonly List<GameObject> _sceneRoots = new List<GameObject>(64);
+        private readonly List<Renderer> _lampRenderers = new List<Renderer>(16);
         private readonly List<Lamp> _foundLamps = new List<Lamp>();
+        private bool _lampWalking;
+        private bool _lampsReady;
+        private int _lampWalkCount, _lampWalkFrames;
+        private static readonly long LampBudget = (long)(ObjectSweep<Renderer>.BudgetMs * Stopwatch.Frequency / 1000.0);
         private bool _sweepFirst;
         private int _added;
         private float _nextScan;
@@ -102,10 +113,21 @@ namespace LightGreen.Systems
         /// <summary>Called on a new hole: look for lampposts and materials again.</summary>
         internal void Rescan()
         {
-            _lampSweep.Stop();
+            _sweep.Stop();
+            StopLampWalk();
+            _lampsReady = false;
             _scanned = false;
             _logged = false;
             _skipped = 0;
+        }
+
+        /// <summary>Called by MaterialTuner as it sweeps the world, avoiding a duplicate renderer sweep on City nights.</summary>
+        private void OnSharedMaterial(Material m)
+        {
+            if (m == null || GameEvents.CurrentBiome != Biome.City || !_scanned) return;
+            if (!_checked.Add(m) || !ShouldGlow(m)) return;
+            _glowing.Add(m);
+            _appliedLevel = -1f;
         }
 
         private void Update(LightPool pool, EnvironmentController environment, float strength)
@@ -119,7 +141,15 @@ namespace LightGreen.Systems
             }
 
             if (!_scanned || _sweep.Running || Time.unscaledTime >= _nextScan) Scan();
-            if (_lampSweep.Running) FindLamps();
+            if (_lampWalking) FindLamps();
+            if (!_logged && _lampsReady && !_lampWalking && !_sweep.Running && (_materials == null || !_materials.Sweeping))
+            {
+                _logged = true;
+                Plugin.Log.LogInfo($"City night: {_glowing.Count} materials glow ({string.Join(", ", _glowing.Take(8).Select(m => m.name))}" +
+                                   $"{(_glowing.Count > 8 ? ", …" : "")}); {_lamps.Count} lampposts lit" +
+                                   (_skipped > 0 ? $"; {_skipped} left dark (no glowing variant in the game's toon shader)." : ".") +
+                                   $" Looked through {_lampWalkCount} objects in {_lampWalkFrames} frames.");
+            }
             ApplyGlow(level);
 
             foreach (Lamp lamp in _lamps)
@@ -138,11 +168,31 @@ namespace LightGreen.Systems
         }
 
         /// <summary>
-        /// Looks through the renderers in the world for materials that should glow, a few frames at a time
-        /// (<see cref="ObjectSweep{T}"/>); what's found glows when the sweep ends.
+        /// Reuses MaterialTuner's discovered materials when available (avoiding a second full renderer sweep on City
+        /// nights), falling back to its own incremental <see cref="ObjectSweep{T}"/> if MaterialTuner hasn't swept.
         /// </summary>
         private void Scan()
         {
+            bool sharedReady = _materials != null && _materials.HasSharedSweep;
+            if (!_sweep.Running && sharedReady)
+            {
+                bool first = !_scanned;
+                _scanned = true;
+                _nextScan = Time.unscaledTime + 15f;
+                _edits.ForgetDestroyed();
+                _glowing.RemoveAll(m => m == null);
+                int added = 0;
+                foreach (Material m in _materials.KnownMaterials)
+                {
+                    if (m == null || !_checked.Add(m) || !ShouldGlow(m)) continue;
+                    _glowing.Add(m);
+                    added++;
+                }
+                if (added > 0) _appliedLevel = -1f;
+                if (first) StartLampWalk();
+                return;
+            }
+
             if (!_sweep.Running)
             {
                 _sweepFirst = !_scanned;
@@ -170,12 +220,37 @@ namespace LightGreen.Systems
             if (!_sweep.EndFrame()) return;
             if (_added > 0) _appliedLevel = -1f;
 
-            // The lampposts are looked for once a hole, after the first look for materials, also a few frames at a time.
-            if (_sweepFirst)
+            if (_sweepFirst) StartLampWalk();
+        }
+
+        private void StartLampWalk()
+        {
+            _foundLamps.Clear();
+            _lampStack.Clear();
+            _lampWalkCount = 0;
+            _lampWalkFrames = 0;
+            int scenes = SceneManager.sceneCount;
+            for (int s = 0; s < scenes; s++)
             {
-                _foundLamps.Clear();
-                _lampSweep.Start(FindObjectsInactive.Exclude);
+                Scene scene = SceneManager.GetSceneAt(s);
+                if (!scene.isLoaded) continue;
+                _sceneRoots.Clear();
+                scene.GetRootGameObjects(_sceneRoots);
+                for (int i = 0; i < _sceneRoots.Count; i++)
+                {
+                    GameObject root = _sceneRoots[i];
+                    if (root != null && root.activeSelf) _lampStack.Push(root.transform);
+                }
             }
+            _sceneRoots.Clear();
+            _lampWalking = true;
+        }
+
+        private void StopLampWalk()
+        {
+            _lampWalking = false;
+            _lampStack.Clear();
+            _foundLamps.Clear();
         }
 
         private bool ShouldGlow(Material m)
@@ -211,47 +286,65 @@ namespace LightGreen.Systems
         /// </summary>
         private void FindLamps()
         {
-            _lampSweep.BeginFrame();
-            while (_lampSweep.Next(out Transform t))
+            long deadline = Stopwatch.GetTimestamp() + LampBudget;
+            _lampWalkFrames++;
+            int visitedThisFrame = 0;
+            while (_lampStack.Count > 0)
             {
-                if (!IsLamppost(t) || (t.parent != null && IsLamppost(t.parent))) continue;
-                if (t.GetComponentInChildren<Light>(true) != null) continue;   // the game's own lit lampposts
+                if ((visitedThisFrame & 15) == 0 && visitedThisFrame > 0 && Stopwatch.GetTimestamp() > deadline)
+                    return;
+                Transform t = _lampStack.Pop();
+                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                visitedThisFrame++;
+                _lampWalkCount++;
 
-                Renderer[] renderers = t.GetComponentsInChildren<Renderer>();
-                if (renderers.Length == 0) continue;
-                Bounds b = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
-                float height = b.size.y;
-                if (height < 2f || height > 30f) continue;
-
-                Vector3 post = t.position;
-                Vector3 reach = new Vector3(b.center.x - post.x, 0f, b.center.z - post.z) * 2f;
-                if (reach.magnitude > 5f) reach = Vector3.zero;   // the origin isn't at the post: stay central
-                Vector3 head = new Vector3(post.x, b.max.y - 0.8f, post.z) + reach;
-                if (reach == Vector3.zero) head = new Vector3(b.center.x, b.max.y - 0.8f, b.center.z);
-                float drop = Mathf.Max(2f, head.y - b.min.y);
-
-                _foundLamps.Add(new Lamp
+                if (IsLamppost(t))
                 {
-                    Position = head,
-                    Intensity = Mathf.Clamp(LampGroundBrightness * drop * drop, 5f, 200f),
-                    Range = Mathf.Clamp(drop * 1.8f, 8f, 30f),
-                });
-            }
-            if (!_lampSweep.EndFrame()) return;
+                    if (t.GetComponentInChildren<Light>(true) == null)
+                    {
+                        _lampRenderers.Clear();
+                        t.GetComponentsInChildren(false, _lampRenderers);
+                        if (_lampRenderers.Count > 0)
+                        {
+                            Bounds b = _lampRenderers[0].bounds;
+                            for (int i = 1; i < _lampRenderers.Count; i++) b.Encapsulate(_lampRenderers[i].bounds);
+                            float height = b.size.y;
+                            if (height >= 2f && height <= 30f)
+                            {
+                                Vector3 post = t.position;
+                                Vector3 reach = new Vector3(b.center.x - post.x, 0f, b.center.z - post.z) * 2f;
+                                if (reach.magnitude > 5f) reach = Vector3.zero;
+                                Vector3 head = new Vector3(post.x, b.max.y - 0.8f, post.z) + reach;
+                                if (reach == Vector3.zero) head = new Vector3(b.center.x, b.max.y - 0.8f, b.center.z);
+                                float drop = Mathf.Max(2f, head.y - b.min.y);
 
+                                _foundLamps.Add(new Lamp
+                                {
+                                    Position = head,
+                                    Intensity = Mathf.Clamp(LampGroundBrightness * drop * drop, 5f, 200f),
+                                    Range = Mathf.Clamp(drop * 1.8f, 8f, 30f),
+                                });
+                            }
+                        }
+                        _lampRenderers.Clear();
+                    }
+                    // Lamppost root already processed: don't descend into child lamppost parts.
+                    continue;
+                }
+
+                for (int c = 0; c < t.childCount; c++)
+                {
+                    Transform child = t.GetChild(c);
+                    if (child != null && child.gameObject.activeSelf) _lampStack.Push(child);
+                }
+            }
+
+            _lampWalking = false;
+            _lampsReady = true;
             // Swapped in whole, so the lamps of the last look stay lit until this one is done.
             _lamps.Clear();
             _lamps.AddRange(_foundLamps);
             _foundLamps.Clear();
-            if (!_logged)
-            {
-                _logged = true;
-                Plugin.Log.LogInfo($"City night: {_glowing.Count} materials glow ({string.Join(", ", _glowing.Take(8).Select(m => m.name))}" +
-                                   $"{(_glowing.Count > 8 ? ", …" : "")}); {_lamps.Count} lampposts lit" +
-                                   (_skipped > 0 ? $"; {_skipped} left dark (no glowing variant in the game's toon shader)." : ".") +
-                                   $" Looked through {_sweep.Count} renderers and {_lampSweep.Count} objects in {_sweep.Frames + _lampSweep.Frames} frames.");
-            }
         }
 
         private static bool IsLamppost(Transform t)
@@ -270,8 +363,8 @@ namespace LightGreen.Systems
         public void Restore()
         {
             _sweep.Stop();
-            _lampSweep.Stop();
-            _foundLamps.Clear();
+            StopLampWalk();
+            _lampsReady = false;
             if (_glowing.Count == 0 && !_scanned && _checked.Count == 0) return;
             _edits.Restore();
             _glowing.Clear();

@@ -16,9 +16,19 @@ namespace LightGreen.Core
         private sealed class Stock
         {
             internal readonly Dictionary<string, bool> Keywords = new Dictionary<string, bool>();
-            internal readonly Dictionary<string, float> Floats = new Dictionary<string, float>();
-            internal readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>();
-            internal readonly Dictionary<string, Vector4> Vectors = new Dictionary<string, Vector4>();
+            internal readonly Dictionary<int, float> Floats = new Dictionary<int, float>();
+            internal readonly Dictionary<int, Color> Colors = new Dictionary<int, Color>();
+            internal readonly Dictionary<int, Vector4> Vectors = new Dictionary<int, Vector4>();
+        }
+
+        private static readonly Dictionary<string, int> PropertyIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static readonly Dictionary<(int ShaderId, int PropertyId), bool> IntegerProperties = new Dictionary<(int, int), bool>();
+
+        private static int PropId(string property)
+        {
+            if (!PropertyIds.TryGetValue(property, out int id))
+                PropertyIds[property] = id = Shader.PropertyToID(property);
+            return id;
         }
 
         private readonly Dictionary<Material, Stock> _stock = new Dictionary<Material, Stock>();
@@ -26,14 +36,11 @@ namespace LightGreen.Core
         // The game copies materials at runtime (cosmetics are instanced from their asset), and a copy of an edited
         // material starts out with LightGreen's values; these let the copy be recognised and given its real stock
         // values. First by name: a copy is called "<original> (Instance)", and the original's own stock value is
-        // exact. Failing that, by value: which stock value each value LightGreen wrote replaced.
+        // exact. Failing that, by value (instanced copies only): which stock value each value LightGreen wrote replaced.
         private readonly Dictionary<string, Material> _byName = new Dictionary<string, Material>();
-        // Kept per property: the shade colours take a different value on every material, and sharing one
-        // capped table with them made the rim's few values fall out of it, so copies of rimmed materials
-        // weren't recognised and kept the rim after Restore.
-        private readonly Dictionary<string, Origins<Color>> _colorOrigins = new Dictionary<string, Origins<Color>>();
-        private readonly Dictionary<string, Origins<Vector4>> _vectorOrigins = new Dictionary<string, Origins<Vector4>>();
-        private readonly Dictionary<string, Origins<float>> _floatOrigins = new Dictionary<string, Origins<float>>();
+        private readonly Dictionary<int, Origins<Color>> _colorOrigins = new Dictionary<int, Origins<Color>>();
+        private readonly Dictionary<int, Origins<Vector4>> _vectorOrigins = new Dictionary<int, Origins<Vector4>>();
+        private readonly Dictionary<int, Origins<float>> _floatOrigins = new Dictionary<int, Origins<float>>();
 
         /// <summary>
         /// The stock value behind each value LightGreen wrote to one property. A value written over two different
@@ -100,44 +107,61 @@ namespace LightGreen.Core
 
         /// <summary>
         /// True if the material's shader declares the property as an integer (Int), such as the toon
-        /// shader's _FresnelEnable and _SnowEnable toggles. Unity warns when those are read or written as
-        /// floats, so they go through GetInteger and SetInteger.
+        /// shader's _FresnelEnable and _SnowEnable toggles. Cached per (shader, propertyId) so FindPropertyIndex
+        /// doesn't scan the shader's property list on every write.
         /// </summary>
-        private static bool IsInteger(Material m, string property)
+        private static bool IsInteger(Material m, int id)
         {
             Shader shader = m.shader;
             if (shader == null) return false;
-            int index = shader.FindPropertyIndex(property);
-            return index >= 0 && shader.GetPropertyType(index) == ShaderPropertyType.Int;
+            var key = (shader.GetInstanceID(), id);
+            if (!IntegerProperties.TryGetValue(key, out bool isInt))
+            {
+                int index = shader.FindPropertyIndex(NameOf(id));
+                isInt = index >= 0 && shader.GetPropertyType(index) == ShaderPropertyType.Int;
+                if (IntegerProperties.Count > 512) IntegerProperties.Clear();
+                IntegerProperties[key] = isInt;
+            }
+            return isInt;
         }
 
-        private static float ReadFloat(Material m, string property) =>
-            IsInteger(m, property) ? m.GetInteger(property) : m.GetFloat(property);
-
-        private static void WriteFloat(Material m, string property, float value)
+        private static string NameOf(int id)
         {
-            if (IsInteger(m, property)) m.SetInteger(property, Mathf.RoundToInt(value));
-            else m.SetFloat(property, value);
+            foreach (KeyValuePair<string, int> pair in PropertyIds)
+                if (pair.Value == id) return pair.Key;
+            return "";
+        }
+
+        private static float ReadFloat(Material m, int id) =>
+            IsInteger(m, id) ? m.GetInteger(id) : m.GetFloat(id);
+
+        private static void WriteFloat(Material m, int id, float value)
+        {
+            if (IsInteger(m, id)) m.SetInteger(id, Mathf.RoundToInt(value));
+            else m.SetFloat(id, value);
         }
 
         internal float StockFloat(Material m, string property)
         {
+            int id = PropId(property);
             Stock s = For(m);
-            if (!s.Floats.TryGetValue(property, out float v)) s.Floats[property] = v = ReadFloat(m, property);
+            if (!s.Floats.TryGetValue(id, out float v)) s.Floats[id] = v = ReadFloat(m, id);
             return v;
         }
 
         internal Color StockColor(Material m, string property)
         {
+            int id = PropId(property);
             Stock s = For(m);
-            if (!s.Colors.TryGetValue(property, out Color v)) s.Colors[property] = v = m.GetColor(property);
+            if (!s.Colors.TryGetValue(id, out Color v)) s.Colors[id] = v = m.GetColor(id);
             return v;
         }
 
         internal Vector4 StockVector(Material m, string property)
         {
+            int id = PropId(property);
             Stock s = For(m);
-            if (!s.Vectors.TryGetValue(property, out Vector4 v)) s.Vectors[property] = v = m.GetVector(property);
+            if (!s.Vectors.TryGetValue(id, out Vector4 v)) s.Vectors[id] = v = m.GetVector(id);
             return v;
         }
 
@@ -151,31 +175,37 @@ namespace LightGreen.Core
 
         internal void SetFloat(Material m, string property, float value)
         {
-            if (!m.HasProperty(property)) return;
-            float stock = StockFloat(m, property);
-            if (value != stock) Remember(_floatOrigins, property, value, stock);
-            WriteFloat(m, property, value);
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return;
+            Stock s = For(m);
+            if (!s.Floats.TryGetValue(id, out float stock)) s.Floats[id] = stock = ReadFloat(m, id);
+            if (value != stock) Remember(_floatOrigins, id, value, stock);
+            WriteFloat(m, id, value);
         }
 
         internal void SetColor(Material m, string property, Color value)
         {
-            if (!m.HasProperty(property)) return;
-            Color stock = StockColor(m, property);
-            if (value != stock) Remember(_colorOrigins, property, value, stock);
-            m.SetColor(property, value);
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return;
+            Stock s = For(m);
+            if (!s.Colors.TryGetValue(id, out Color stock)) s.Colors[id] = stock = m.GetColor(id);
+            if (value != stock) Remember(_colorOrigins, id, value, stock);
+            m.SetColor(id, value);
         }
 
         internal void SetVector(Material m, string property, Vector4 value)
         {
-            if (!m.HasProperty(property)) return;
-            Vector4 stock = StockVector(m, property);
-            if (value != stock) Remember(_vectorOrigins, property, value, stock);
-            m.SetVector(property, value);
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return;
+            Stock s = For(m);
+            if (!s.Vectors.TryGetValue(id, out Vector4 stock)) s.Vectors[id] = stock = m.GetVector(id);
+            if (value != stock) Remember(_vectorOrigins, id, value, stock);
+            m.SetVector(id, value);
         }
 
-        private static void Remember<T>(Dictionary<string, Origins<T>> origins, string property, T value, T stock)
+        private static void Remember<T>(Dictionary<int, Origins<T>> origins, int id, T value, T stock)
         {
-            if (!origins.TryGetValue(property, out Origins<T> byValue)) origins[property] = byValue = new Origins<T>();
+            if (!origins.TryGetValue(id, out Origins<T> byValue)) origins[id] = byValue = new Origins<T>();
             byValue.Remember(value, stock);
         }
 
@@ -183,59 +213,67 @@ namespace LightGreen.Core
         /// The stock value of a copy's property: the original's (found by name) when the copy holds what LightGreen
         /// set on it, else the one LightGreen's value replaced, if only one did.
         /// </summary>
-        private static bool Origin<T>(Dictionary<string, Origins<T>> origins, Dictionary<string, T> originalStock,
-            string property, T value, T originalValue, out T stock)
+        private static bool Origin<T>(Dictionary<int, Origins<T>> origins, Dictionary<int, T> originalStock,
+            int id, T value, T originalValue, out T stock)
         {
-            if (originalStock != null && originalStock.TryGetValue(property, out stock) &&
+            if (originalStock != null && originalStock.TryGetValue(id, out stock) &&
                 EqualityComparer<T>.Default.Equals(value, originalValue))
                 return true;
             stock = default;
-            return origins.TryGetValue(property, out Origins<T> byValue) && byValue.TryGet(value, out stock);
+            return origins.TryGetValue(id, out Origins<T> byValue) && byValue.TryGet(value, out stock);
         }
 
         internal bool IsTracked(Material m) => _stock.ContainsKey(m);
 
+        private static bool IsInstanceCopy(Material m) => m.name.EndsWith(InstanceSuffix, StringComparison.Ordinal);
+
         /// <summary>
-        /// For a material seen for the first time: if this property holds a value LightGreen wrote to
-        /// another material, the material is a copy of an edited one, so record the value it replaced as
-        /// stock. Returns true if it did.
+        /// For a runtime-copied material seen for the first time: if this property holds a value LightGreen wrote to
+        /// another material, record the value it replaced as stock. Only runs on "(Instance)" copies so fresh,
+        /// untouched map materials can never be falsely adopted.
         /// </summary>
         internal bool AdoptColor(Material m, string property)
         {
-            if (!m.HasProperty(property)) return false;
+            if (!IsInstanceCopy(m)) return false;
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return false;
             Stock s = For(m);
-            if (s.Colors.ContainsKey(property)) return false;
+            if (s.Colors.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
-            Color originalValue = original != null && original.HasProperty(property) ? original.GetColor(property) : default;
-            if (!Origin(_colorOrigins, original != null ? _stock[original].Colors : null, property,
-                    m.GetColor(property), originalValue, out Color stock)) return false;
-            s.Colors[property] = stock;
+            Color originalValue = original != null && original.HasProperty(id) ? original.GetColor(id) : default;
+            if (!Origin(_colorOrigins, original != null ? _stock[original].Colors : null, id,
+                    m.GetColor(id), originalValue, out Color stock)) return false;
+            s.Colors[id] = stock;
             return true;
         }
 
         internal bool AdoptVector(Material m, string property)
         {
-            if (!m.HasProperty(property)) return false;
+            if (!IsInstanceCopy(m)) return false;
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return false;
             Stock s = For(m);
-            if (s.Vectors.ContainsKey(property)) return false;
+            if (s.Vectors.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
-            Vector4 originalValue = original != null && original.HasProperty(property) ? original.GetVector(property) : default;
-            if (!Origin(_vectorOrigins, original != null ? _stock[original].Vectors : null, property,
-                    m.GetVector(property), originalValue, out Vector4 stock)) return false;
-            s.Vectors[property] = stock;
+            Vector4 originalValue = original != null && original.HasProperty(id) ? original.GetVector(id) : default;
+            if (!Origin(_vectorOrigins, original != null ? _stock[original].Vectors : null, id,
+                    m.GetVector(id), originalValue, out Vector4 stock)) return false;
+            s.Vectors[id] = stock;
             return true;
         }
 
         internal bool AdoptFloat(Material m, string property)
         {
-            if (!m.HasProperty(property)) return false;
+            if (!IsInstanceCopy(m)) return false;
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return false;
             Stock s = For(m);
-            if (s.Floats.ContainsKey(property)) return false;
+            if (s.Floats.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
-            float originalValue = original != null && original.HasProperty(property) ? ReadFloat(original, property) : 0f;
-            if (!Origin(_floatOrigins, original != null ? _stock[original].Floats : null, property,
-                    ReadFloat(m, property), originalValue, out float stock)) return false;
-            s.Floats[property] = stock;
+            float originalValue = original != null && original.HasProperty(id) ? ReadFloat(original, id) : 0f;
+            if (!Origin(_floatOrigins, original != null ? _stock[original].Floats : null, id,
+                    ReadFloat(m, id), originalValue, out float stock)) return false;
+            s.Floats[id] = stock;
             return true;
         }
 
@@ -262,9 +300,9 @@ namespace LightGreen.Core
                 Material m = pair.Key;
                 if (m == null) continue;
                 Stock s = pair.Value;
-                foreach (KeyValuePair<string, float> f in s.Floats) WriteFloat(m, f.Key, f.Value);
-                foreach (KeyValuePair<string, Color> c in s.Colors) m.SetColor(c.Key, c.Value);
-                foreach (KeyValuePair<string, Vector4> v in s.Vectors) m.SetVector(v.Key, v.Value);
+                foreach (KeyValuePair<int, float> f in s.Floats) WriteFloat(m, f.Key, f.Value);
+                foreach (KeyValuePair<int, Color> c in s.Colors) m.SetColor(c.Key, c.Value);
+                foreach (KeyValuePair<int, Vector4> v in s.Vectors) m.SetVector(v.Key, v.Value);
                 foreach (KeyValuePair<string, bool> k in s.Keywords)
                 {
                     if (m.IsKeywordEnabled(k.Key) == k.Value) continue;
@@ -274,6 +312,9 @@ namespace LightGreen.Core
             }
             _stock.Clear();
             _byName.Clear();
+            _colorOrigins.Clear();
+            _vectorOrigins.Clear();
+            _floatOrigins.Clear();
         }
     }
 }

@@ -59,7 +59,7 @@ namespace LightGreen.Presets
         [Tooltip("Multiplies how far away the haze reaches full strength.")]
         public float fogDistance = 1f;
 
-        [Tooltip("Rim light colour at this time of day; the biome and config scale its strength.")]
+        [Tooltip("Not used; rim light was removed. Kept so older files read.")]
         public Color rimColor = new Color(0.75f, 0.85f, 1f);
 
         [Tooltip("Colour grading added on top of the course's own: white balance, saturation, contrast, exposure.")]
@@ -141,7 +141,7 @@ namespace LightGreen.Presets
         public float contrast;
         public float exposure;
 
-        [Tooltip("Multiplies the rim light strength in this biome.")]
+        [Tooltip("Not used; rim light was removed. Kept so older files read.")]
         public float rim = 1f;
         [Tooltip("Ice glint strength on terrain that supports it (0 = stock).")]
         public float glints;

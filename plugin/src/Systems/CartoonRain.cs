@@ -17,7 +17,7 @@ namespace LightGreen.Systems
     /// </summary>
     internal sealed class CartoonRain : FallingWeather
     {
-        private readonly Texture2D _disc;
+        private Texture2D _disc;
 
         private static readonly Color StreakColor = new Color(0.92f, 0.96f, 1f);
 
@@ -27,10 +27,12 @@ namespace LightGreen.Systems
         private const float LeastLean = 2.5f;
         private static readonly Vector2 CalmLean = new Vector2(0.6f, 0.8f);
 
-        internal CartoonRain(EnvironmentController environment) : base(environment, WeatherKind.CartoonRain, "cartoonrain")
+        internal CartoonRain(EnvironmentController environment) : base(environment, WeatherKind.CartoonRain, "cartoonrain") { }
+
+        protected override ParticleLayer CreateLayer()
         {
             _disc = TextureArt.Make("LightGreen cartoon rain: streak", RainArt.Disc(32), 32);
-            Layer = new ParticleLayer("LightGreen cartoon rain",
+            return new ParticleLayer("LightGreen cartoon rain",
                 new ParticleLayer.Spec
                 {
                     Name = "near", Width = 30f, Height = 16f, Lift = 4f, Density = 0.08f, Fall = 10f,
@@ -65,6 +67,7 @@ namespace LightGreen.Systems
         {
             base.Destroy();
             if (_disc != null) Object.Destroy(_disc);
+            _disc = null;
         }
 
     }

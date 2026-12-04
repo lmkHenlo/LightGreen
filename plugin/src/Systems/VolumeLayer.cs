@@ -1,4 +1,6 @@
+using System.Reflection;
 using Game.Rendering.Fog;
+using HarmonyLib;
 using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
@@ -85,7 +87,9 @@ namespace LightGreen.Systems
         private const float NightBloomIntensity = 0.4f;
         private float _courseBloomThreshold = 0.9f, _courseBloomIntensity;
 
-        // The course's own values, which grading adds to.
+        // The game's own values (baseVolume layered under courseVolume), which grading adds to.
+        private static readonly FieldInfo BaseVolumeField = AccessTools.Field(typeof(PostProcessingManager), "baseVolume");
+        private VolumeProfile _baseProfile;
         private VolumeProfile _courseProfile;
         private float _courseContrast, _courseSaturation, _courseExposure, _courseTemperature, _courseTint, _courseVignette;
         private bool _courseRead;
@@ -102,16 +106,33 @@ namespace LightGreen.Systems
 
             TimePreset time = env.Current;
 
-            // Colour grading: the course's values, plus the biome's and the time of day's.
+            // Colour grading: the course's values, plus the biome's and the time of day's. Leave components inactive
+            // when LightGreen adds nothing so base/course/secondary volumes pass through untouched.
             float grading = Settings.ColorGrading.Value;
-            _color.contrast.Override(Mathf.Clamp(_courseContrast + Mathf.Clamp(biome.contrast + time.contrast, -20f, 20f) * grading, -100f, 100f));
-            // In snow, a little colder and less saturated, eased in and out with its sky.
             float snowGrade = Mathf.Clamp01(env.Overcast) * Mathf.Clamp01(env.Snowy);
-            _color.saturation.Override(Mathf.Clamp(_courseSaturation + Mathf.Clamp(biome.saturation + time.saturation, -25f, 25f) * grading + SnowSaturation * snowGrade, -100f, 100f));
-            // Plus Brightness.Day or Night's share past what more light can show (0 most of the time).
-            _color.postExposure.Override(_courseExposure + Mathf.Clamp(biome.exposure + time.exposure, -0.5f, 0.5f) * grading + env.ExposureBoost);
-            _white.temperature.Override(Mathf.Clamp(_courseTemperature + (biome.temperature + time.temperature) * grading + SnowTemperature * snowGrade, -100f, 100f));
-            _white.tint.Override(Mathf.Clamp(_courseTint + (biome.tint + time.tint) * grading, -100f, 100f));
+            bool hasColor = grading > 0f || snowGrade > 0f || Mathf.Abs(env.ExposureBoost) > 1e-4f;
+            if (hasColor)
+            {
+                _color.contrast.Override(Mathf.Clamp(_courseContrast + Mathf.Clamp(biome.contrast + time.contrast, -20f, 20f) * grading, -100f, 100f));
+                _color.saturation.Override(Mathf.Clamp(_courseSaturation + Mathf.Clamp(biome.saturation + time.saturation, -25f, 25f) * grading + SnowSaturation * snowGrade, -100f, 100f));
+                _color.postExposure.Override(_courseExposure + Mathf.Clamp(biome.exposure + time.exposure, -0.5f, 0.5f) * grading + env.ExposureBoost);
+                _color.active = true;
+            }
+            else
+            {
+                _color.active = false;
+            }
+
+            if (grading > 0f || snowGrade > 0f)
+            {
+                _white.temperature.Override(Mathf.Clamp(_courseTemperature + (biome.temperature + time.temperature) * grading + SnowTemperature * snowGrade, -100f, 100f));
+                _white.tint.Override(Mathf.Clamp(_courseTint + (biome.tint + time.tint) * grading, -100f, 100f));
+                _white.active = true;
+            }
+            else
+            {
+                _white.active = false;
+            }
 
             // Distance haze: the game's own fog, moved where the presets put it and coloured toward the horizon.
             // In the rain (env.Overcast) the fog closes in and greys, whether or not the haze is on; in snow
@@ -155,33 +176,57 @@ namespace LightGreen.Systems
                 _fog.active = false;
             }
 
-            // Lens flare, strongest with a low sun.
+            // Lens flare, strongest with a low sun. Inactive when disabled so lower volumes keep their own flare.
             float lowSun = 1f - Mathf.InverseLerp(20f, 60f, env.SunElevation);
             float sunUp = Mathf.Clamp01(env.SunElevation / 3f); // no flare once the sun has set
             float flare = vrComfort ? 0f : Settings.LensFlare.Value * time.lensFlare * Mathf.Lerp(0.3f, 1f, lowSun) * sunUp;
-            _flare.intensity.Override(flare);
-            _flare.tintColor.Override(Color.Lerp(Color.white, env.SunColor, 0.6f));
+            if (flare > 0.001f)
+            {
+                _flare.intensity.Override(flare);
+                _flare.tintColor.Override(Color.Lerp(Color.white, env.SunColor, 0.6f));
+                _flare.active = true;
+            }
+            else
+            {
+                _flare.active = false;
+            }
 
             // Optional lens character; off in VR. A photo filter's own vignette and fringes win where they're stronger.
             float lens = vrComfort ? 0f : 1f;
             PhotoFilterPreset filter = _filter.Active;
             float strength = filter != null ? _filter.Strength : 0f;
-            float vignette = Mathf.Clamp01(_courseVignette + 0.25f * Settings.Vignette.Value * lens);
+            float lgVignette = 0.25f * Settings.Vignette.Value * lens;
+            float vignette = Mathf.Clamp01(_courseVignette + lgVignette);
             float filterVignette = filter != null ? Mathf.Clamp01(filter.vignette) * strength * lens : 0f;
             if (filterVignette > vignette)
             {
                 _vignette.intensity.Override(filterVignette);
                 _vignette.color.Override(filter.vignetteColor);
                 _vignette.smoothness.Override(Mathf.Clamp(filter.vignetteSmoothness, 0.05f, 1f));
+                _vignette.active = true;
             }
-            else
+            else if (lgVignette > 0.001f)
             {
                 _vignette.intensity.Override(vignette);
                 _vignette.color.overrideState = false;
                 _vignette.smoothness.overrideState = false;
+                _vignette.active = true;
+            }
+            else
+            {
+                _vignette.active = false;
             }
             float filterAberration = filter != null ? Mathf.Clamp01(filter.aberration) * strength * lens : 0f;
-            _aberration.intensity.Override(Mathf.Max(Mathf.Clamp01(0.25f * Settings.ChromaticAberration.Value * lens), filterAberration));
+            float aberration = Mathf.Max(Mathf.Clamp01(0.25f * Settings.ChromaticAberration.Value * lens), filterAberration);
+            if (aberration > 0.001f)
+            {
+                _aberration.intensity.Override(aberration);
+                _aberration.active = true;
+            }
+            else
+            {
+                _aberration.active = false;
+            }
 
             // The photo filter's lens distortion (barrel above 0), zoomed in a little so the edges stay filled. Off in VR.
             float distortion = filter != null ? Mathf.Clamp(filter.distortion, -1f, 1f) * strength * lens : 0f;
@@ -320,12 +365,18 @@ namespace LightGreen.Systems
             _courseRead = false;
         }
 
-        /// <summary>The course's own grading, so LightGreen's adds to it. The driving range has none.</summary>
+        /// <summary>The game's own grading (baseVolume layered under courseVolume), so LightGreen's adds to it.</summary>
         private void ReadCourseIfChanged()
         {
+            VolumeProfile baseProfile = null;
             VolumeProfile profile = null;
             try
             {
+                if (BaseVolumeField != null && PostProcessingManager.HasInstance && PostProcessingManager.Instance != null)
+                {
+                    var baseVol = BaseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
+                    if (baseVol != null && baseVol.enabled) baseProfile = baseVol.sharedProfile != null ? baseVol.sharedProfile : baseVol.profile;
+                }
                 int index = CourseManager.CurrentHoleGlobalIndex;
                 var holes = GameManager.AllCourses.allHoles;
                 if (index >= 0 && index < holes.Count && holes[index] != null && holes[index].ParentCourse != null)
@@ -338,13 +389,20 @@ namespace LightGreen.Systems
                 if (GameEvents.InHole) CoreLog.FailedOnce("volumes:course", "Colour grading: couldn't read the course's own volume profile, so it's graded from neutral", e);
             }
 
-            if (_courseRead && profile == _courseProfile) return;
+            if (_courseRead && profile == _courseProfile && baseProfile == _baseProfile) return;
+            _baseProfile = baseProfile;
             _courseProfile = profile;
             _courseRead = true;
 
             _courseContrast = _courseSaturation = _courseExposure = _courseTemperature = _courseTint = _courseVignette = 0f;
             _courseBloomThreshold = 0.9f;   // URP's default
             _courseBloomIntensity = 0f;
+            ReadProfile(baseProfile);
+            ReadProfile(profile);
+        }
+
+        private void ReadProfile(VolumeProfile profile)
+        {
             if (profile == null) return;
             if (profile.TryGet(out Bloom bloom) && bloom.active)
             {
@@ -376,9 +434,18 @@ namespace LightGreen.Systems
         internal void Destroy()
         {
             if (_root != null) Object.Destroy(_root);
-            if (_mainProfile != null) Object.Destroy(_mainProfile);
-            if (_cameraProfile != null) Object.Destroy(_cameraProfile);
+            DestroyProfile(ref _mainProfile);
+            DestroyProfile(ref _cameraProfile);
             _root = null;
+        }
+
+        private static void DestroyProfile(ref VolumeProfile profile)
+        {
+            if (profile == null) return;
+            foreach (VolumeComponent component in profile.components)
+                if (component != null) Object.Destroy(component);
+            Object.Destroy(profile);
+            profile = null;
         }
     }
 }

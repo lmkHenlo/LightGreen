@@ -65,6 +65,9 @@ namespace LightGreen.Core
                 catch { /* the game is shutting down */ }
             }
             Unhooks.Clear();
+            BiomeChanged = null;
+            HoleChanged = null;
+            GraphicsSettingsApplied = null;
         }
 
         // The game's types are only touched inside these lambdas, so a missing type or event throws

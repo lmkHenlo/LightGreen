@@ -190,8 +190,8 @@ namespace LightGreen
                 "Only your own ball glows (a calmer scene in a crowded lobby).");
             Lightning = Effect(config, "Lightning", 1f, 3f,
                 "The Thunderstorm item's lightning lights where it lands (with a shadow) and the ground for a long way round, " +
-                "flickering two or three times. With the game's Explosion flashes option off, and in VR, it is one gentle pulse instead. " +
-                "Needs the game's Dynamic Lighting setting on.");
+                "flickering two or three times. With the game's Explosion flashes option off, it is one gentle pulse instead; in VR, " +
+                "one gentle pulse at half brightness. Needs the game's Dynamic Lighting setting on.");
             Stars = Effect(config, "Stars", 2f, 4f,
                 "How bright the stars are at night: higher also brings out fainter ones. They come out late at dusk and hide " +
                 "behind rain, snow and cartoon rain's cloud. Also on holes the game sets at night.",
@@ -283,11 +283,10 @@ namespace LightGreen
         }
 
         /// <summary>
-        /// An effect's strength: 0 = off, 1 = tuned. Each has its own most: where turning it up stops making a
-        /// difference, or where it starts to look broken, flash too hard or cost too much.
+        /// An effect's strength, 0 to <paramref name="most"/> (0 = off, 1 = tuned; each has its own most where turning it up
+        /// stops making a difference or starts to look broken, flash too hard or cost too much). <paramref name="scale"/>
+        /// replaces the usual scale note for an effect whose 1 means something else (Stars: the sky's own).
         /// </summary>
-        /// <summary>An effect's strength, 0 to <paramref name="most"/>. <paramref name="scale"/> replaces the usual
-        /// "0 = off, 1 = tuned, 2 = double" for an effect whose 1 means something else (Stars: the sky's own).</summary>
         private static ConfigEntry<float> Effect(ConfigFile config, string key, float value, float most, string description,
                                                  string scale = null) =>
             config.Bind("Effects", key, value, new ConfigDescription(
