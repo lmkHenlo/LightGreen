@@ -39,6 +39,16 @@ namespace LightGreen.Systems
         private bool _announce;
         private bool _forceApply = true;
         private Values _applied;
+        private float _lastSweepEnd = -100f;
+
+        /// <summary>True while a renderer sweep is actively running across frames.</summary>
+        internal bool Sweeping => _sweep.Running;
+        /// <summary>True while a renderer sweep is in progress or one completed recently for the current map.</summary>
+        internal bool HasSharedSweep => _sweep.Running || (_lastSweepEnd >= 0f && Time.unscaledTime - _lastSweepEnd < 16f);
+        /// <summary>Materials already discovered by the current map's sweeps.</summary>
+        internal IReadOnlyCollection<Material> KnownMaterials => _known;
+        /// <summary>Raised for each new material seen during a sweep so CityNight can reuse this sweep without a second one.</summary>
+        internal Action<Material> OnMaterialSeen;
 
         internal MaterialTuner(EnvironmentController env) => _env = env;
 
@@ -90,6 +100,7 @@ namespace LightGreen.Systems
         /// </summary>
         internal void Rescan(bool announce = false)
         {
+            _lastSweepEnd = -100f;
             _nextScan = 0f;
             _scansSinceRescan = 0;
             _announce |= announce;
@@ -157,9 +168,8 @@ namespace LightGreen.Systems
         {
             if (!_sweep.Running)
             {
-                // Often while a hole loads in (players and cosmetics appear), then every 10 s for materials the
-                // game swaps in later (team colours, cosmetics).
-                _nextScan = Time.unscaledTime + (_scansSinceRescan++ < 10 ? 3f : 10f);
+                // Often while a hole loads in (first ~12 s for players/cosmetics), then every 10 s for later swaps.
+                _nextScan = Time.unscaledTime + (_scansSinceRescan++ < 4 ? 3f : 10f);
                 _edits.ForgetDestroyed();
                 _known.RemoveWhere(m => m == null);
                 _toon.RemoveAll(m => m == null);
@@ -177,14 +187,18 @@ namespace LightGreen.Systems
                 foreach (Material m in _shared)
                 {
                     if (m == null || !_known.Add(m)) continue;
+                    OnMaterialSeen?.Invoke(m);
                     Shader s = m.shader;
                     if (s == null) continue;
                     string shader = s.name;
                     if (shader == ToonShader)
                     {
-                        AdoptToon(m);
-                        _toon.Add(m);
-                        _sweepToon++;
+                        if (!IsPlayerMaterial(m))
+                        {
+                            AdoptToon(m);
+                            _toon.Add(m);
+                            _sweepToon++;
+                        }
                     }
                     else if (shader == WaterShader)
                     {
@@ -196,6 +210,7 @@ namespace LightGreen.Systems
             }
             _shared.Clear();
             if (!_sweep.EndFrame()) return;
+            _lastSweepEnd = Time.unscaledTime;
 
             bool found = false;
 
@@ -252,20 +267,18 @@ namespace LightGreen.Systems
 
         private void ApplyToon(Material m, Values v)
         {
-            Values tint = v;
-            if (IsPlayerMaterial(m)) tint.ShadeStrength = 0f;
-            TintShade(m, "_1st_ShadeColor", tint);
-            TintShade(m, "_2nd_ShadeColor", tint);
+            TintShade(m, "_1st_ShadeColor", v);
+            TintShade(m, "_2nd_ShadeColor", v);
         }
 
         /// <summary>
         /// Players, their cosmetics and held items fade out near the camera (_CAMERAFADE_ON) and aren't cut-out
-        /// foliage. They keep their own shade colours, so team and cosmetic colours read the same in every biome.
+        /// foliage. Checked once at Scan time so player materials are skipped from tuning altogether.
         /// </summary>
-        private bool IsPlayerMaterial(Material m)
+        private static bool IsPlayerMaterial(Material m)
         {
-            if (!_edits.StockKeyword(m, "_CAMERAFADE_ON")) return false;
-            if (!_edits.StockKeyword(m, "_ALPHACUTOFFENABLE_ON")) return true;
+            if (!m.IsKeywordEnabled("_CAMERAFADE_ON")) return false;
+            if (!m.IsKeywordEnabled("_ALPHACUTOFFENABLE_ON")) return true;
             // Cut-out with camera fade is mostly foliage, except the face parts.
             string name = m.name;
             return name.StartsWith("Eyes", StringComparison.Ordinal) || name.StartsWith("Eyebrows", StringComparison.Ordinal) ||

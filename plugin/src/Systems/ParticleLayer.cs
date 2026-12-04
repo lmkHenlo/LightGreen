@@ -58,6 +58,7 @@ namespace LightGreen.Systems
         private const float CutDistance = 25f;
 
         private static Material _source;
+        private static Texture2D _fallbackDot;
         private static float _nextLook;
         private static bool _loggedSource;
 
@@ -331,6 +332,17 @@ namespace LightGreen.Systems
         /// </summary>
         internal static Material SharedMaterial() => Source();
 
+        /// <summary>Frees the shared particle material (and fallback texture, if built) on shutdown.</summary>
+        internal static void DestroyShared()
+        {
+            if (_source != null) Object.Destroy(_source);
+            if (_fallbackDot != null) Object.Destroy(_fallbackDot);
+            _source = null;
+            _fallbackDot = null;
+            _loggedSource = false;
+            _nextLook = 0f;
+        }
+
         private static Material Source()
         {
             if (_source != null) return _source;
@@ -354,7 +366,8 @@ namespace LightGreen.Systems
             _source.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             _source.SetFloat("_ZWrite", 0f);
             _source.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            _source.SetTexture("_BaseMap", SoftDot());
+            _fallbackDot = SoftDot();
+            _source.SetTexture("_BaseMap", _fallbackDot);
             Log("URP's particle shader with a soft dot (the game's particle material wasn't found)");
             return _source;
         }

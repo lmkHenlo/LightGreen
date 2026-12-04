@@ -21,11 +21,11 @@ namespace LightGreen.Systems
     /// </summary>
     internal sealed class Rain : FallingWeather
     {
-        internal Rain(EnvironmentController environment) : base(environment, WeatherKind.Rain, "rain") => Layer = MakeLayer();
+        internal Rain(EnvironmentController environment) : base(environment, WeatherKind.Rain, "rain") { }
 
         public override string Name => "Rain";
 
-        private static ParticleLayer MakeLayer() => new ParticleLayer("LightGreen rain",
+        protected override ParticleLayer CreateLayer() => new ParticleLayer("LightGreen rain",
             new ParticleLayer.Spec
             {
                 Name = "near", Width = 30f, Height = 16f, Lift = 4f, Density = 0.12f, Fall = 8f,
@@ -69,6 +69,11 @@ namespace LightGreen.Systems
         private void Splash(Camera camera, float strength, Color color)
         {
             if (camera == null || !EnsureSplashes()) return;
+            if (!_splashes.gameObject.activeSelf)
+            {
+                _splashes.gameObject.SetActive(true);
+                _splashes.Play();
+            }
             _splashDebt += SplashesPerSecond * strength * Time.deltaTime;
             int count = Mathf.Min(Mathf.FloorToInt(_splashDebt), 60);
             _splashDebt -= Mathf.FloorToInt(_splashDebt);
@@ -92,7 +97,6 @@ namespace LightGreen.Systems
                     _splashes.Emit(emit, 1);
                 }
             }
-            if (!_splashes.gameObject.activeSelf) _splashes.gameObject.SetActive(true);
         }
 
         private bool EnsureSplashes()
@@ -129,7 +133,8 @@ namespace LightGreen.Systems
         private void StopSplashes()
         {
             if (_splashes == null) return;
-            _splashes.Clear();
+            _splashes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _splashes.gameObject.SetActive(false);
             _splashDebt = 0f;
         }
 

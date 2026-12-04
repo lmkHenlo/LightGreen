@@ -40,10 +40,17 @@ namespace LightGreen.Systems
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
+        private struct GlowState
+        {
+            internal bool HadBlock;
+            internal Material Material;
+            internal float Level;
+        }
+
         private readonly MaterialEdits _edits = new MaterialEdits();
         private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
-        /// <summary>Renderers given an emission, and whether they had a property block of the game's before.</summary>
-        private readonly Dictionary<Renderer, bool> _glowing = new Dictionary<Renderer, bool>();
+        /// <summary>Renderers given an emission, whether they had a property block before, and the last applied glow.</summary>
+        private readonly Dictionary<Renderer, GlowState> _glowing = new Dictionary<Renderer, GlowState>();
         private readonly HashSet<Renderer> _thisFrame = new HashSet<Renderer>();
         private readonly List<Renderer> _done = new List<Renderer>();
         private readonly HashSet<Material> _cantGlow = new HashSet<Material>();
@@ -171,15 +178,19 @@ namespace LightGreen.Systems
                 if (m.HasProperty(ToonEmissive.Toggle)) _edits.SetFloat(m, ToonEmissive.Toggle, 1f);
             }
 
+            bool known = _glowing.TryGetValue(r, out GlowState state);
+            if (known && state.Material == m && Mathf.Abs(state.Level - level) < 1e-3f) return true;
+
             Color baseColor = m.HasProperty(BaseColorId) ? m.GetColor(BaseColorId)
                 : m.HasProperty(ColorId) ? m.GetColor(ColorId) : Color.white;
             Texture main = m.HasProperty(MainTexId) ? m.GetTexture(MainTexId) : null;
 
-            if (!_glowing.ContainsKey(r)) _glowing[r] = r.HasPropertyBlock();
+            bool hadBlock = known ? state.HadBlock : r.HasPropertyBlock();
             r.GetPropertyBlock(_block);
             _block.SetColor(EmissiveColorId, new Color(baseColor.r * level, baseColor.g * level, baseColor.b * level, 1f));
             _block.SetTexture(EmissiveTexId, main != null ? main : Texture2D.whiteTexture);
             r.SetPropertyBlock(_block);
+            _glowing[r] = new GlowState { HadBlock = hadBlock, Material = m, Level = level };
             return true;
         }
 
@@ -190,11 +201,11 @@ namespace LightGreen.Systems
         /// </summary>
         private void Unglow(Renderer r)
         {
-            if (!_glowing.TryGetValue(r, out bool hadBlock)) return;
+            if (!_glowing.TryGetValue(r, out GlowState state)) return;
             _glowing.Remove(r);
             if (r == null) return;
             r.GetPropertyBlock(_block);
-            if (!hadBlock)
+            if (!state.HadBlock)
             {
                 if (_block.HasColor(EmissiveColorId) && _block.HasTexture(EmissiveTexId)) r.SetPropertyBlock(null);
                 return;
@@ -215,6 +226,7 @@ namespace LightGreen.Systems
 
         public void OnHoleChanged()
         {
+            if (Made.RemoveAll(Destroyed) > 0) MadeSet.RemoveWhere(Destroyed);
         }
 
         public void Restore()

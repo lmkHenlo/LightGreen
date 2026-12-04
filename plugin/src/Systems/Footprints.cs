@@ -13,7 +13,7 @@ namespace LightGreen.Systems
     /// white, and fades it out over the last fifth of its life. Sand and other ground keep the game's
     /// prints.
     /// <para>
-    /// Trails pile up with many players (BigLobby), so there is a cap (Effects.FootprintMax): past it the
+    /// Trails pile up with many players (large lobbies), so there is a cap (Effects.FootprintMax): past it the
     /// oldest prints fade out over a second. Prints are cleared when the hole changes. A player hidden by
     /// a smoke bomb from you keeps the game's short prints, so a longer trail never gives them away.
     /// </para>
@@ -89,6 +89,7 @@ namespace LightGreen.Systems
         private int _pruneAt = PruneFloor;
         private const int PruneFloor = 1024;
         private readonly List<ParticleSystem> _children = new List<ParticleSystem>();
+        private readonly Dictionary<int, ParticleSystem[]> _printsByEffect = new Dictionary<int, ParticleSystem[]>();
         private readonly Queue<Entry> _live = new Queue<Entry>();
         private readonly Dictionary<int, int> _generations = new Dictionary<int, int>();
         // The particles of one print system while its fade is shortened; grows to the most a print has had, so every one
@@ -114,7 +115,8 @@ namespace LightGreen.Systems
                     PlayerInfo player = ___playerVfx != null ? ___playerVfx.PlayerInfo : null;
                     if (player == null || player.Movement == null) return;
                     PlayerInfo local = GameManager.LocalPlayerInfo;
-                    if (local != null && local != player && !local.CanDetectSmokeBombInvisiblePlayer(player)) return;
+                    if (local == null) return;
+                    if (local != player && !local.CanDetectSmokeBombInvisiblePlayer(player)) return;
                     prints._step = IsSnow(player.Movement.GroundTerrainDominantGlobalLayer);
                 }
                 catch (Exception e)
@@ -170,11 +172,11 @@ namespace LightGreen.Systems
                 int id = effect.GetInstanceID();
                 _generations.TryGetValue(id, out int generation);
                 _generations[id] = ++generation;
-                GetPrints(effect);
-                if (_originals == null) Capture();
-                for (int i = 0; i < _children.Count && i < _originals.Count; i++)
+                ParticleSystem[] prints = GetPrints(effect);
+                if (_originals == null) Capture(prints);
+                for (int i = 0; i < prints.Length && i < _originals.Count; i++)
                 {
-                    ParticleSystem ps = _children[i];
+                    ParticleSystem ps = prints[i];
                     int psId = ps.GetInstanceID();
                     // A print LightGreen never changed keeps the game's values as they are: nothing to put back.
                     if (!snow && !_changed.Remove(psId)) continue;
@@ -208,23 +210,37 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>The effect's print particle systems (its children; the root one draws nothing).</summary>
-        private void GetPrints(PoolableParticleSystem effect)
+        /// <summary>The effect's print particle systems (its children; the root one draws nothing), cached per pooled instance.</summary>
+        private ParticleSystem[] GetPrints(PoolableParticleSystem effect)
         {
+            int id = effect.GetInstanceID();
+            if (_printsByEffect.TryGetValue(id, out ParticleSystem[] cached) && IsCacheValid(cached))
+                return cached;
             _children.Clear();
             effect.GetComponentsInChildren(true, _children);
             ParticleSystem root = effect.Particles;
             _children.RemoveAll(ps => ps == root);
+            cached = _children.ToArray();
+            if (_printsByEffect.Count > 2048) _printsByEffect.Clear();
+            _printsByEffect[id] = cached;
+            return cached;
+        }
+
+        private static bool IsCacheValid(ParticleSystem[] prints)
+        {
+            for (int i = 0; i < prints.Length; i++)
+                if (prints[i] == null) return false;
+            return true;
         }
 
         /// <summary>
         /// The game's own values, from the first print seen (every print comes from one prefab), copied: the getters'
         /// curves and gradients belong to that print and go when it's destroyed.
         /// </summary>
-        private void Capture()
+        private void Capture(ParticleSystem[] prints)
         {
             _originals = new List<Original>();
-            foreach (ParticleSystem ps in _children)
+            foreach (ParticleSystem ps in prints)
             {
                 ParticleSystem.MainModule main = ps.main;
                 ParticleSystem.ColorOverLifetimeModule fade = ps.colorOverLifetime;
@@ -265,17 +281,27 @@ namespace LightGreen.Systems
             _snowColor = Color.Lerp(new Color(0.15f, 0.07f, 0.03f), SnowShade, t);
             _snowColor.a = Mathf.Clamp(0.3f + 0.27f * contrast, 0f, 0.85f);
 
+            int cap = Mathf.Max(1, max);
             while (_live.Count > 0 && Finished(_live.Peek())) _live.Dequeue();
-            int over = _live.Count - Mathf.Max(1, max);
-            for (; over > 0; over--)
+            if (_live.Count > cap)
             {
-                Entry e = _live.Dequeue();
-                if (Finished(e)) continue;
-                FadeOut(e.Effect, TrimFadeSeconds);
-                if (!_loggedCap)
+                // Compact expired or sand-reused prints before trimming, so dead entries in the middle of the
+                // queue never cause genuinely live snow prints at the head to fade out early.
+                int count = _live.Count;
+                for (int i = 0; i < count; i++)
                 {
-                    _loggedCap = true;
-                    Plugin.Log.LogInfo($"Footprints: {max} snow prints reached; the oldest fade out.");
+                    Entry e = _live.Dequeue();
+                    if (!Finished(e)) _live.Enqueue(e);
+                }
+                while (_live.Count > cap)
+                {
+                    Entry e = _live.Dequeue();
+                    FadeOut(e.Effect, TrimFadeSeconds);
+                    if (!_loggedCap)
+                    {
+                        _loggedCap = true;
+                        Plugin.Log.LogInfo($"Footprints: {max} snow prints reached; the oldest fade out.");
+                    }
                 }
             }
 
@@ -304,9 +330,9 @@ namespace LightGreen.Systems
         /// <summary>Fades a print out over <paramref name="seconds"/>, from wherever it is in its own fade.</summary>
         private void FadeOut(PoolableParticleSystem effect, float seconds)
         {
-            GetPrints(effect);
+            ParticleSystem[] prints = GetPrints(effect);
             float life = seconds / (1f - Hold);
-            foreach (ParticleSystem ps in _children)
+            foreach (ParticleSystem ps in prints)
             {
                 if (_buffer.Length < ps.particleCount) _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(ps.particleCount)];
                 ParticleSystem.Particle[] buffer = _buffer;
@@ -325,9 +351,7 @@ namespace LightGreen.Systems
             }
         }
 
-        public void OnBiomeChanged()
-        {
-        }
+        public void OnBiomeChanged() => Clear();
 
         public void OnHoleChanged() => Clear();
 
@@ -337,6 +361,7 @@ namespace LightGreen.Systems
             foreach (Entry e in _live)
                 if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
+            _printsByEffect.Clear();
             _loggedFirst = false;
             _loggedCap = false;
         }

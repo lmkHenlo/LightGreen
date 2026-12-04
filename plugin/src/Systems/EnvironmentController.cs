@@ -59,8 +59,6 @@ namespace LightGreen.Systems
         private float _blend = 1f;
         private float _dayPhase;
 
-        // Ambient refresh.
-
         // Day and night brightness (Brightness.Day, Brightness.Night).
         private float _sunScaleApplied = 1f;
         // The sun as the time of day sets it, before the weather dims it (for Darkness), while LightGreen sets the sun.
@@ -78,6 +76,8 @@ namespace LightGreen.Systems
         internal float SunElevation { get; private set; } = 45f;
         /// <summary>Direction to the sun itself (below the horizon at night, when the scene light is the moon).</summary>
         internal Vector3 SunDirection { get; private set; } = Vector3.up;
+        /// <summary>Direction to the moon when LightGreen drives the night sky, held steady as the time blends.</summary>
+        internal Vector3 MoonDirection { get; private set; } = Vector3.up;
         /// <summary>The sky's horizon colour as shown this frame (the hole's fog colour when there's no sky).</summary>
         internal Color HorizonColor => _skyLook.HorizonColor;
         internal Color StockFogColor { get; private set; } = Color.grey;
@@ -360,10 +360,12 @@ namespace LightGreen.Systems
 
                     // Where the sun itself is, for the sky and lens flare, even below the horizon.
                     SunDirection = Quaternion.Slerp(_stockSunRotation, Quaternion.Euler(elevation, yaw, 0f), w) * Vector3.back;
+                    MoonDirection = Quaternion.Euler(Current.moonElevation, yaw + 180f, 0f) * Vector3.back;
                 }
                 else
                 {
                     SunDirection = -(_stockSunRotation * Vector3.forward);
+                    MoonDirection = SunDirection;
                 }
 
                 _clearSunColor = sunColor;
@@ -397,6 +399,7 @@ namespace LightGreen.Systems
             {
                 if (_sunChanged) RestoreSun();
                 SunDirection = -_sun.transform.forward;
+                MoonDirection = SunDirection;
             }
 
             SunElevation = Mathf.Asin(Mathf.Clamp(SunDirection.y, -1f, 1f)) * Mathf.Rad2Deg;

@@ -36,18 +36,35 @@ namespace LightGreen.Systems
         /// <summary>Lights at most at once, and shadowed lights at most (each point-light shadow costs six atlas slices).</summary>
         private const int Size = 24;
         private const int MaxShadows = 2;
+        private const int MaxRequests = 512;
         private const float ShadowStrength = 0.85f;
+        private static readonly Quaternion DownRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+
+        private struct SlotState
+        {
+            internal bool Active;
+            internal Vector3 Position;
+            internal LightType Type;
+            internal float SpotAngle;
+            internal Color Color;
+            internal float Intensity;
+            internal float Range;
+            internal LightShadows Shadows;
+        }
 
         private readonly List<LightRequest> _requests = new List<LightRequest>();
         private readonly Light[] _lights = new Light[Size];
+        private readonly SlotState[] _slots = new SlotState[Size];
         private GameObject _root;
         private bool _anyOn;
+        private bool _broken;
 
         public string Name => "Light pool";
 
-        /// <summary>Asks for a light this frame. Ignored outside a hole or with LightGreen off.</summary>
+        /// <summary>Asks for a light this frame. Ignored outside a hole, with LightGreen off, or if the pool failed.</summary>
         internal void Request(LightRequest request)
         {
+            if (_broken || !GameEvents.InHole || _requests.Count >= MaxRequests) return;
             if (request.Intensity > 0.001f && request.Range > 0.01f) _requests.Add(request);
         }
 
@@ -59,7 +76,9 @@ namespace LightGreen.Systems
                 return;
             }
             if (_requests.Count == 0 && !_anyOn) return;
-            EnsureLights();
+            try
+            {
+                EnsureLights();
 
             Camera camera = GameManager.Camera;
             Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
@@ -78,32 +97,73 @@ namespace LightGreen.Systems
             {
                 Light light = _lights[i];
                 if (light == null) continue;
+                ref SlotState s = ref _slots[i];
                 if (i >= _requests.Count)
                 {
-                    if (light.enabled) light.enabled = false;
+                    if (s.Active || light.enabled)
+                    {
+                        light.enabled = false;
+                        s.Active = false;
+                    }
                     continue;
                 }
                 LightRequest r = _requests[i];
-                light.transform.position = r.Position;
                 LightType type = r.SpotAngle > 0f ? LightType.Spot : LightType.Point;
-                if (light.type != type) light.type = type;
-                if (type == LightType.Spot)
-                {
-                    light.spotAngle = r.SpotAngle;
-                    light.innerSpotAngle = r.SpotAngle * 0.6f;
-                    light.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
-                }
-                light.color = r.Color;
-                light.intensity = r.Intensity;
-                light.range = r.Range;
                 bool shadowed = r.Shadows && shadows < MaxShadows;
                 if (shadowed) shadows++;
                 LightShadows wanted = shadowed ? LightShadows.Soft : LightShadows.None;
-                if (light.shadows != wanted) light.shadows = wanted;
-                if (!light.enabled) light.enabled = true;
+
+                if (!s.Active || s.Position != r.Position)
+                {
+                    light.transform.position = r.Position;
+                    s.Position = r.Position;
+                }
+                if (!s.Active || s.Type != type)
+                {
+                    light.type = type;
+                    if (type == LightType.Spot) light.transform.rotation = DownRotation;
+                    s.Type = type;
+                }
+                if (type == LightType.Spot && (!s.Active || !Mathf.Approximately(s.SpotAngle, r.SpotAngle)))
+                {
+                    light.spotAngle = r.SpotAngle;
+                    light.innerSpotAngle = r.SpotAngle * 0.6f;
+                    s.SpotAngle = r.SpotAngle;
+                }
+                if (!s.Active || s.Color != r.Color)
+                {
+                    light.color = r.Color;
+                    s.Color = r.Color;
+                }
+                if (!s.Active || !Mathf.Approximately(s.Intensity, r.Intensity))
+                {
+                    light.intensity = r.Intensity;
+                    s.Intensity = r.Intensity;
+                }
+                if (!s.Active || !Mathf.Approximately(s.Range, r.Range))
+                {
+                    light.range = r.Range;
+                    s.Range = r.Range;
+                }
+                if (!s.Active || s.Shadows != wanted)
+                {
+                    light.shadows = wanted;
+                    s.Shadows = wanted;
+                }
+                if (!s.Active || !light.enabled)
+                {
+                    light.enabled = true;
+                    s.Active = true;
+                }
                 _anyOn = true;
             }
             _requests.Clear();
+            }
+            catch
+            {
+                _broken = true;
+                throw;
+            }
         }
 
         private static readonly System.Comparison<LightRequest> ByRank = (a, b) => b.Rank.CompareTo(a.Rank);
@@ -136,8 +196,11 @@ namespace LightGreen.Systems
             _requests.Clear();
             if (!_anyOn) return;
             _anyOn = false;
-            foreach (Light light in _lights)
-                if (light != null) light.enabled = false;
+            for (int i = 0; i < Size; i++)
+            {
+                if (_lights[i] != null) _lights[i].enabled = false;
+                _slots[i].Active = false;
+            }
         }
 
         internal void Destroy()

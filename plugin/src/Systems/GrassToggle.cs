@@ -16,6 +16,9 @@ namespace LightGreen.Systems
     {
         private bool _hidden;
 
+        /// <summary>True while grass blades are hidden this frame (Shading.Grass = false on a hole).</summary>
+        internal bool Hidden => _hidden;
+
         // The one GrassToggle (made by the plugin), for the static patch.
         private static GrassToggle _instance;
 

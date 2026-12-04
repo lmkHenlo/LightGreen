@@ -16,8 +16,8 @@ namespace LightGreen.Systems
         private readonly string _logKey;
         private Vector2 _wind;
 
-        /// <summary>The particles, made by the weather's constructor.</summary>
-        protected ParticleLayer Layer { get; set; }
+        /// <summary>The particles, created lazily the first time this weather runs.</summary>
+        protected ParticleLayer Layer { get; private set; }
 
         protected FallingWeather(EnvironmentController environment, WeatherKind kind, string logKey)
         {
@@ -41,12 +41,17 @@ namespace LightGreen.Systems
             Color color = ColorAt(Mathf.Clamp01(Environment.SceneDarkness));
             color.a = 1f;
 
+            if (Layer == null) Layer = CreateLayer();
+            if (Layer == null) return;
             Camera camera = GameManager.Camera;
             bool wasRunning = Layer.Running;
             Layer.Update(camera, strength, color, _wind);
             if (!wasRunning && Layer.Running) Plugin.LogChange(_logKey, $"{Name}: on, strength {strength:0.##}.");
             AfterFall(camera, strength, color);
         }
+
+        /// <summary>Builds this weather's particle layer (and any procedural textures) when first needed.</summary>
+        protected abstract ParticleLayer CreateLayer();
 
         /// <summary>The drift the particles move toward, in m/s across the ground, from <see cref="GameWind"/>.</summary>
         protected abstract Vector2 WindTarget();
@@ -59,12 +64,13 @@ namespace LightGreen.Systems
         {
         }
 
-        public virtual void Restore() => Layer.Stop();
+        public virtual void Restore() => Layer?.Stop();
 
         internal virtual void Destroy()
         {
             Restore();
-            Layer.Destroy();
+            Layer?.Destroy();
+            Layer = null;
         }
     }
 }

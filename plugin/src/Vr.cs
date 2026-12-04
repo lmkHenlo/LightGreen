@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using LightGreen.Core;
 using UnityEngine;
 using UnityEngine.XR;
 
@@ -23,15 +25,23 @@ namespace LightGreen
                 if (_checkedFrame == Time.frameCount) return _running;
                 _checkedFrame = Time.frameCount;
 
-                SubsystemManager.GetSubsystems(Displays);
-                _running = false;
-                foreach (XRDisplaySubsystem display in Displays)
+                try
                 {
-                    if (display != null && display.running)
+                    SubsystemManager.GetSubsystems(Displays);
+                    _running = false;
+                    foreach (XRDisplaySubsystem display in Displays)
                     {
-                        _running = true;
-                        break;
+                        if (display != null && display.running)
+                        {
+                            _running = true;
+                            break;
+                        }
                     }
+                }
+                catch (Exception e)
+                {
+                    _running = false;
+                    CoreLog.FailedOnce("vr:subsystems", "Couldn't check whether a VR headset is running; assuming flat screen", e);
                 }
 
                 if (_running != _loggedRunning)

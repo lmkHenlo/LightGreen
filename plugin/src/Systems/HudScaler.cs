@@ -12,11 +12,11 @@ namespace LightGreen.Systems
     /// <summary>
     /// The [HUD] section: each HUD group drawn at its own size, 0–100 %, 0 hiding it. Only you see it.
     /// <para>
-    /// Screen elements are found from the game's HUD components in one pass over the HUD's own canvases, a few times
-    /// after each scene or hole loads (never on a timer: a search of the whole scene once a second made the game hitch).
-    /// The first look after a load is always made; the later ones only when the HUD has changed since (a canvas gone, or a
-    /// different count of objects under one: <see cref="Transform.hierarchyCount"/>), as a pass measured 2.7-13 ms,
-    /// and just before the HUD is drawn each frame (<see cref="Canvas.willRenderCanvases"/>, after the game has moved and animated it) each is scaled toward
+    /// Screen elements are found from the game's HUD components on the active HUD canvases, a few times after each
+    /// scene or hole loads (never on a timer: a search of the whole scene once a second made the game hitch).
+    /// Singleton HUD components are read directly (O(1)) and only the few non-singleton types are queried per canvas;
+    /// intermediate post-load checks (1 s, 3 s) skip when the HUD canvases haven't changed, while the final 6 s check
+    /// always runs. Just before the HUD is drawn each frame (<see cref="Canvas.willRenderCanvases"/>, after the game has moved and animated it) each is scaled toward
     /// the side of the screen it's anchored to (<see cref="HudMath.Edge"/>): the item bar keeps its bottom-right
     /// corner, the progress bar its top-left. Elements that follow something on screen (crosshairs, lock-on markers)
     /// shrink about their own centre instead. What the game sets is read back every frame before it's scaled, so its
@@ -82,7 +82,22 @@ namespace LightGreen.Systems
         /// <summary>The HUD's canvases at the last full look, and the count of objects under each then.</summary>
         private readonly List<Transform> _canvases = new List<Transform>();
         private readonly List<int> _canvasCounts = new List<int>();
-        private static readonly List<MonoBehaviour> Behaviours = new List<MonoBehaviour>();
+        // Scratch collections reused across scans so full HUD looks don't churn garbage.
+        private readonly List<Target> _scanTargets = new List<Target>();
+        private readonly HashSet<Transform> _scanClaimed = new HashSet<Transform>();
+        private readonly Dictionary<Transform, HudPart> _scanPartOf = new Dictionary<Transform, HudPart>();
+        private readonly HashSet<Transform> _scanNow = new HashSet<Transform>();
+        private readonly List<Transform> _scanStale = new List<Transform>();
+        private static readonly List<Root> ScanRoots = new List<Root>();
+        private static readonly List<WindInfoUi> ScanWinds = new List<WindInfoUi>();
+        private static readonly List<Transform> ScanBars = new List<Transform>();
+        private static readonly List<RestartPrompt> ScanRestarts = new List<RestartPrompt>();
+        private static readonly List<SpeedBoostWheelUi> ScanSpeedBoosts = new List<SpeedBoostWheelUi>();
+        private static readonly List<QuickChatUi> ScanQuickChats = new List<QuickChatUi>();
+        private static readonly List<Reticle> ScanReticles = new List<Reticle>();
+        private static readonly List<TargetReticleUi> ScanTargetReticles = new List<TargetReticleUi>();
+        private static readonly List<TutorialPromptUi> ScanPrompts = new List<TutorialPromptUi>();
+        private static readonly List<TutorialObjectiveUi> ScanObjectives = new List<TutorialObjectiveUi>();
 
         internal void Hook()
         {
@@ -190,8 +205,9 @@ namespace LightGreen.Systems
                 ? Time.unscaledTime + ScanDelays[ScanDelays.Length - _scansLeft] - ScanDelays[ScanDelays.Length - _scansLeft - 1]
                 : float.PositiveInfinity;
 
-            // A later look after a load: nothing to find if the HUD is as it was at the last full one.
-            if (!_fullNext && Unchanged()) return;
+            // A later look after a load: skip the intermediate ones (1 s, 3 s) if the HUD hasn't changed, but keep the
+            // final 6 s look unconditional so a late-spawning secondary canvas or component isn't missed.
+            if (!_fullNext && _scansLeft > 0 && Unchanged()) return;
             _fullNext = false;
 
             _containers.Clear();
@@ -200,45 +216,47 @@ namespace LightGreen.Systems
             foreach (Transform canvas in _canvases) _canvasCounts.Add(canvas.hierarchyCount);
             roots = Expand(Deduplicate(roots));
 
-            var targets = new List<Target>();
-            var claimed = new HashSet<Transform>();
-            var partOf = new Dictionary<Transform, HudPart>();
+            _scanTargets.Clear();
+            _scanClaimed.Clear();
+            _scanPartOf.Clear();
             foreach (Root root in roots)
             {
-                claimed.Add(root.Transform);
-                partOf[root.Transform] = root.Part;
+                _scanClaimed.Add(root.Transform);
+                _scanPartOf[root.Transform] = root.Part;
             }
             foreach (Root root in roots)
-                targets.Add(new Target
+                _scanTargets.Add(new Target
                 {
                     Piece = root.Transform, Part = root.Part, AboutPivot = root.AboutPivot,
-                    Outer = Outer(root.Transform, claimed, partOf, out HudPart outerPart), OuterPart = outerPart,
+                    Outer = Outer(root.Transform, _scanClaimed, _scanPartOf, out HudPart outerPart), OuterPart = outerPart,
                     Depth = Depth(root.Transform),
                 });
             // Outer elements first: an inner one is placed against its outer one as scaled this frame.
-            targets.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+            _scanTargets.Sort((a, b) => a.Depth.CompareTo(b.Depth));
 
             // Pieces no longer scaled (a group split differently, or gone) go back as the game had them.
-            var now = new HashSet<Transform>();
-            foreach (Target target in targets) now.Add(target.Piece);
-            var stale = new List<Transform>();
+            // Keep active dynamic container children (lock-on reticles, giant-form timers) so a scan doesn't pop them back to 100%.
+            _scanNow.Clear();
+            foreach (Target target in _scanTargets) _scanNow.Add(target.Piece);
+            foreach (KeyValuePair<HudPart, Transform> container in _containers)
+            {
+                Transform holder = container.Value;
+                if (holder == null) continue;
+                for (int c = 0; c < holder.childCount; c++) _scanNow.Add(holder.GetChild(c));
+            }
+            _scanStale.Clear();
             foreach (Transform piece in _held.Keys)
-                if (piece == null || !now.Contains(piece)) stale.Add(piece);
-            foreach (Transform piece in stale) Restore(piece);
+                if (piece == null || !_scanNow.Contains(piece)) _scanStale.Add(piece);
+            foreach (Transform piece in _scanStale) Restore(piece);
 
             _targets.Clear();
-            _targets.AddRange(targets);
+            _targets.AddRange(_scanTargets);
 
             foreach (Root root in roots)
                 if (_logged.Add(root.Transform.GetInstanceID()))
                     Plugin.Log.LogInfo($"HUD: {root.Part} is {Path(root.Transform)}.");
         }
 
-        /// <summary>
-        /// Each HUD group's element(s), from the game's HUD components, in one pass over the HUD's canvases (the gameplay
-        /// screen-space UI; on the Driving Range, its own copy). The containers of the pieces that come and go are added
-        /// to <paramref name="containers"/>.
-        /// </summary>
         /// <summary>The HUD's canvases are the ones of the last full look, each with as many objects under it.</summary>
         private bool Unchanged()
         {
@@ -251,101 +269,128 @@ namespace LightGreen.Systems
             return true;
         }
 
+        /// <summary>
+        /// Each HUD group's element(s), from the game's HUD components: singletons are read directly (O(1)) and only
+        /// the few non-singleton types are queried on the HUD's canvases, avoiding walking thousands of Image/Text
+        /// MonoBehaviours (which measured 6.7-13 ms on load). Containers of pieces that come and go are added to
+        /// <paramref name="containers"/>.
+        /// </summary>
         private static List<Root> FindRoots(List<KeyValuePair<HudPart, Transform>> containers, List<Transform> canvases)
         {
             canvases.Clear();
-            var roots = new List<Root>();
+            ScanRoots.Clear();
+            ScanWinds.Clear();
+            ScanBars.Clear();
+
             void Add(HudPart part, Transform transform, bool aboutPivot = false, bool own = false, bool whole = false)
             {
-                if (transform != null) roots.Add(new Root(part, transform, aboutPivot, own, whole));
+                if (transform != null) ScanRoots.Add(new Root(part, transform, aboutPivot, own, whole));
             }
             void AddAll(HudPart part, IEnumerable<Transform> transforms)
             {
                 foreach (Transform transform in transforms) Add(part, transform);
             }
 
-            var winds = new List<WindInfoUi>();
-            var bars = new List<Transform>();
-            foreach (Transform canvas in HudCanvases())
-            {
-                canvases.Add(canvas);
-                canvas.GetComponentsInChildren(true, Behaviours);
-                foreach (MonoBehaviour behaviour in Behaviours)
-                {
-                    switch (behaviour)
-                    {
-                        case HoleProgressBarUi bar:
-                            // The top-left corner: the bar, and the wind readout and stroke count inside it, as one.
-                            Add(HudPart.ProgressBar, bar.transform);
-                            bars.Add(bar.transform);
-                            break;
-                        case WindInfoUi wind:
-                            winds.Add(wind);
-                            break;
-                        case RestartPrompt prompt:
-                            Add(HudPart.RestartPrompt, prompt.transform);
-                            break;
-                        case Hotkeys hotkeys:
-                            Add(HudPart.ItemBar, Member(hotkeys, "inventoryGroup"));
-                            Add(HudPart.ItemBar, Member(hotkeys, "inventoryPitchGroup"));
-                            Add(HudPart.ItemBar, Member(hotkeys, "cycleLeftButtonPrompt"));
-                            Add(HudPart.ItemBar, Member(hotkeys, "cycleRightButtonPrompt"));
-                            AddAll(HudPart.ItemBar, Members(hotkeys, "hotkeyUis"));
-                            AddAll(HudPart.ItemBar, Members(hotkeys, "golfCartSeatIcons"));
-                            Add(HudPart.AngleSelector, Member(hotkeys, "swingGroup"));
-                            Add(HudPart.AngleSelector, Member(hotkeys, "swingButtonPromptsGroup"));
-                            AddAll(HudPart.AngleSelector, Members(hotkeys, "swingButtonPrompts"));
-                            break;
-                        case SwingPitchUi pitch:
-                            // The angle arc slides between its corner and the middle of the screen: its own piece, about
-                            // its own pivot, so it still reaches the middle.
-                            Add(HudPart.AngleSelector, pitch.transform, aboutPivot: true, own: true);
-                            break;
-                        case SwingPowerBarUi power:
-                            Add(HudPart.PowerMeter, power.transform);
-                            break;
-                        case ButtonPromptManager prompts:
-                            Add(HudPart.ControlPrompts, Member(prompts, "leftCorner"));
-                            Add(HudPart.ControlPrompts, Member(prompts, "center"));
-                            break;
-                        case TextChatUi chat: Add(HudPart.Chat, chat.transform); break;
-                        case InfoFeed feed: Add(HudPart.KillFeed, feed.transform); break;
-                        case Scoreboard board: Add(HudPart.Scoreboard, board.transform); break;
-                        case VoiceChatIndicatorsHud voice: Add(HudPart.VoiceChat, voice.transform); break;
-                        case HoleInfoUi banner: Add(HudPart.HoleBanner, banner.transform); break;
-                        case GameObjectiveMessageUi objective: Add(HudPart.ObjectiveMessage, objective.transform); break;
-                        case TeamProgressUi team: Add(HudPart.TeamScore, team.transform); break;
-                        case SpeedBoostWheelUi wheel: Add(HudPart.SpeedBoost, wheel.transform); break;
-                        case SpectatorButtonPrompts spectator: Add(HudPart.SpectatorPrompts, spectator.transform); break;
-                        // The wheel shrinks about the middle of the screen as a whole, not option by option.
-                        case QuickChatUi quickChat: Add(HudPart.QuickChat, quickChat.transform, whole: true); break;
-                        // These follow a target on screen: about their own pivot.
-                        case Reticle reticle: Add(HudPart.Reticles, reticle.transform, aboutPivot: true); break;
-                        case TargetReticleUi target: Add(HudPart.Reticles, target.transform, aboutPivot: true); break;
-                        // These come and go: their managers' children, looked at each frame.
-                        case LockOnTargetUiManager lockOn:
-                            containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.Reticles, lockOn.transform));
-                            break;
-                        case TutorialPromptUi hint: Add(HudPart.Hints, hint.transform); break;
-                        case TutorialObjectiveUi objective: Add(HudPart.Hints, objective.transform); break;
-                        case JumboBurgerGiantFormTimerManager timers:
-                            containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.GiantTimer, timers.transform));
-                            break;
-                    }
-                }
-            }
-            Behaviours.Clear();
+            foreach (Transform canvas in HudCanvases()) canvases.Add(canvas);
+            if (canvases.Count == 0) return ScanRoots;
 
-            // Two wind readouts: the top-left one, inside the progress bar and sized with it, and the one beside the power
-            // meter.
-            foreach (WindInfoUi wind in winds)
+            bool InCanvases(Transform t)
             {
-                bool inBar = false;
-                foreach (Transform bar in bars)
-                    if (wind.transform.IsChildOf(bar)) inBar = true;
-                if (!inBar) Add(HudPart.SwingWind, wind.transform);
+                if (t == null) return false;
+                for (int i = 0; i < canvases.Count; i++)
+                    if (t.IsChildOf(canvases[i])) return true;
+                return false;
             }
-            return roots;
+
+            // Direct O(1) lookup for the 15 SingletonBehaviour / SingletonNetworkBehaviour HUD components,
+            // scoped to the active gameplay HUD canvases so lobby/menu UI isn't scaled when gameplay HUD is inactive.
+            if (HoleProgressBarUi.HasInstance && HoleProgressBarUi.Instance != null && InCanvases(HoleProgressBarUi.Instance.transform))
+            {
+                Transform bar = HoleProgressBarUi.Instance.transform;
+                Add(HudPart.ProgressBar, bar);
+                ScanBars.Add(bar);
+            }
+            if (Hotkeys.HasInstance && Hotkeys.Instance != null && InCanvases(Hotkeys.Instance.transform))
+            {
+                Hotkeys hotkeys = Hotkeys.Instance;
+                Add(HudPart.ItemBar, Member(hotkeys, "inventoryGroup"));
+                Add(HudPart.ItemBar, Member(hotkeys, "inventoryPitchGroup"));
+                Add(HudPart.ItemBar, Member(hotkeys, "cycleLeftButtonPrompt"));
+                Add(HudPart.ItemBar, Member(hotkeys, "cycleRightButtonPrompt"));
+                AddAll(HudPart.ItemBar, Members(hotkeys, "hotkeyUis"));
+                AddAll(HudPart.ItemBar, Members(hotkeys, "golfCartSeatIcons"));
+                Add(HudPart.AngleSelector, Member(hotkeys, "swingGroup"));
+                Add(HudPart.AngleSelector, Member(hotkeys, "swingButtonPromptsGroup"));
+                AddAll(HudPart.AngleSelector, Members(hotkeys, "swingButtonPrompts"));
+            }
+            if (SwingPitchUi.HasInstance && SwingPitchUi.Instance != null && InCanvases(SwingPitchUi.Instance.transform))
+                Add(HudPart.AngleSelector, SwingPitchUi.Instance.transform, aboutPivot: true, own: true);
+            if (SwingPowerBarUi.HasInstance && SwingPowerBarUi.Instance != null && InCanvases(SwingPowerBarUi.Instance.transform))
+                Add(HudPart.PowerMeter, SwingPowerBarUi.Instance.transform);
+            if (ButtonPromptManager.HasInstance && ButtonPromptManager.Instance != null && InCanvases(ButtonPromptManager.Instance.transform))
+            {
+                ButtonPromptManager prompts = ButtonPromptManager.Instance;
+                Add(HudPart.ControlPrompts, Member(prompts, "leftCorner"));
+                Add(HudPart.ControlPrompts, Member(prompts, "center"));
+            }
+            if (TextChatUi.HasInstance && TextChatUi.Instance != null && InCanvases(TextChatUi.Instance.transform))
+                Add(HudPart.Chat, TextChatUi.Instance.transform);
+            if (InfoFeed.HasInstance && InfoFeed.Instance != null && InCanvases(InfoFeed.Instance.transform))
+                Add(HudPart.KillFeed, InfoFeed.Instance.transform);
+            if (Scoreboard.HasInstance && Scoreboard.Instance != null && InCanvases(Scoreboard.Instance.transform))
+                Add(HudPart.Scoreboard, Scoreboard.Instance.transform);
+            if (VoiceChatIndicatorsHud.HasInstance && VoiceChatIndicatorsHud.Instance != null && InCanvases(VoiceChatIndicatorsHud.Instance.transform))
+                Add(HudPart.VoiceChat, VoiceChatIndicatorsHud.Instance.transform);
+            if (HoleInfoUi.HasInstance && HoleInfoUi.Instance != null && InCanvases(HoleInfoUi.Instance.transform))
+                Add(HudPart.HoleBanner, HoleInfoUi.Instance.transform);
+            if (GameObjectiveMessageUi.HasInstance && GameObjectiveMessageUi.Instance != null && InCanvases(GameObjectiveMessageUi.Instance.transform))
+                Add(HudPart.ObjectiveMessage, GameObjectiveMessageUi.Instance.transform);
+            if (TeamProgressUi.HasInstance && TeamProgressUi.Instance != null && InCanvases(TeamProgressUi.Instance.transform))
+                Add(HudPart.TeamScore, TeamProgressUi.Instance.transform);
+            if (SpectatorButtonPrompts.HasInstance && SpectatorButtonPrompts.Instance != null && InCanvases(SpectatorButtonPrompts.Instance.transform))
+                Add(HudPart.SpectatorPrompts, SpectatorButtonPrompts.Instance.transform);
+            if (LockOnTargetUiManager.HasInstance && LockOnTargetUiManager.Instance != null && InCanvases(LockOnTargetUiManager.Instance.transform))
+                containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.Reticles, LockOnTargetUiManager.Instance.transform));
+            if (JumboBurgerGiantFormTimerManager.HasInstance && JumboBurgerGiantFormTimerManager.Instance != null && InCanvases(JumboBurgerGiantFormTimerManager.Instance.transform))
+                containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.GiantTimer, JumboBurgerGiantFormTimerManager.Instance.transform));
+
+            // Query only the few non-singleton HUD types on the active HUD canvas(es).
+            for (int i = 0; i < canvases.Count; i++)
+            {
+                Transform canvas = canvases[i];
+                canvas.GetComponentsInChildren(true, ScanWinds);
+                foreach (WindInfoUi wind in ScanWinds)
+                {
+                    bool inBar = false;
+                    foreach (Transform bar in ScanBars)
+                        if (wind.transform.IsChildOf(bar)) { inBar = true; break; }
+                    if (!inBar) Add(HudPart.SwingWind, wind.transform);
+                }
+                canvas.GetComponentsInChildren(true, ScanRestarts);
+                foreach (RestartPrompt prompt in ScanRestarts) Add(HudPart.RestartPrompt, prompt.transform);
+                canvas.GetComponentsInChildren(true, ScanSpeedBoosts);
+                foreach (SpeedBoostWheelUi wheel in ScanSpeedBoosts) Add(HudPart.SpeedBoost, wheel.transform);
+                canvas.GetComponentsInChildren(true, ScanQuickChats);
+                foreach (QuickChatUi quickChat in ScanQuickChats) Add(HudPart.QuickChat, quickChat.transform, whole: true);
+                canvas.GetComponentsInChildren(true, ScanReticles);
+                foreach (Reticle reticle in ScanReticles) Add(HudPart.Reticles, reticle.transform, aboutPivot: true);
+                canvas.GetComponentsInChildren(true, ScanTargetReticles);
+                foreach (TargetReticleUi target in ScanTargetReticles) Add(HudPart.Reticles, target.transform, aboutPivot: true);
+                canvas.GetComponentsInChildren(true, ScanPrompts);
+                foreach (TutorialPromptUi hint in ScanPrompts) Add(HudPart.Hints, hint.transform);
+                canvas.GetComponentsInChildren(true, ScanObjectives);
+                foreach (TutorialObjectiveUi objective in ScanObjectives) Add(HudPart.Hints, objective.transform);
+            }
+            ScanWinds.Clear();
+            ScanRestarts.Clear();
+            ScanSpeedBoosts.Clear();
+            ScanQuickChats.Clear();
+            ScanReticles.Clear();
+            ScanTargetReticles.Clear();
+            ScanPrompts.Clear();
+            ScanObjectives.Clear();
+
+            return ScanRoots;
         }
 
         /// <summary>The HUD's canvases: the gameplay screen-space UI (the one shown, or the Driving Range's).</summary>

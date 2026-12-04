@@ -44,8 +44,23 @@ namespace LightGreen.Systems
         private static readonly Type GrassType = AccessTools.TypeByName("TerrainGrassRenderer");
         private static readonly FieldInfo GrassMaterialField =
             GrassType == null ? null : AccessTools.Field(GrassType, "materialInstance");
-        private static readonly MethodInfo DepthSetter =
-            AccessTools.PropertySetter(typeof(UniversalResourceData), nameof(UniversalResourceData.cameraDepthTexture));
+        private static readonly Action<UniversalResourceData, TextureHandle> SetCameraDepth = BuildDepthSetter();
+
+        private static Action<UniversalResourceData, TextureHandle> BuildDepthSetter()
+        {
+            MethodInfo setter = AccessTools.PropertySetter(typeof(UniversalResourceData), nameof(UniversalResourceData.cameraDepthTexture));
+            if (setter == null) return null;
+            try
+            {
+                return (Action<UniversalResourceData, TextureHandle>)Delegate.CreateDelegate(
+                    typeof(Action<UniversalResourceData, TextureHandle>), setter);
+            }
+            catch (Exception e)
+            {
+                CoreLog.FailedOnce("ao:depthsetter", "Ambient occlusion: couldn't bind URP cameraDepthTexture setter; falling back to vanilla depth", e);
+                return null;
+            }
+        }
 
         private static readonly HashSet<Material> Grass = new HashSet<Material>();
         private static readonly Dictionary<Material, int> OriginalQueue = new Dictionary<Material, int>();
@@ -89,7 +104,7 @@ namespace LightGreen.Systems
         /// <summary>Called every frame by ambient occlusion: on while it's on and the setting allows.</summary>
         internal static void ForOcclusion(bool on)
         {
-            on &= HTraceHooked && DepthSetter != null;
+            on &= HTraceHooked && SetCameraDepth != null;
             if (on == _forOcclusion) return;
             _forOcclusion = on;
             Refresh();
@@ -107,12 +122,21 @@ namespace LightGreen.Systems
             if (on) Plugin.LogChange("ao-grass", "Ambient occlusion: worked out without the grass blades.");
         }
 
+        /// <summary>Releases allocated GPU depth textures when ambient occlusion or grass-free depth isn't in use.</summary>
+        internal static void ReleaseDepths()
+        {
+            if (Depths.Count == 0) return;
+            foreach (RTHandle handle in Depths.Values) handle?.Release();
+            Depths.Clear();
+            _drawnCamera = null;
+            _drawn = TextureHandle.nullHandle;
+        }
+
         internal static void Destroy()
         {
             _forOcclusion = false;
             Refresh();
-            foreach (RTHandle handle in Depths.Values) handle?.Release();
-            Depths.Clear();
+            ReleaseDepths();
         }
 
         private static void Listen(bool on)
@@ -229,7 +253,7 @@ namespace LightGreen.Systems
                     if (!depth.IsValid()) return;
                     _cameraDepth = cameraDepth;
                     _swapped = true;
-                    DepthSetter.Invoke(resources, new object[] { depth });
+                    SetCameraDepth(resources, depth);
                 }
                 catch (Exception e)
                 {
@@ -244,7 +268,7 @@ namespace LightGreen.Systems
                     _swapped = false;
                     try
                     {
-                        DepthSetter.Invoke(frameData.Get<UniversalResourceData>(), new object[] { _cameraDepth });
+                        SetCameraDepth(frameData.Get<UniversalResourceData>(), _cameraDepth);
                     }
                     catch (Exception e)
                     {

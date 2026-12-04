@@ -18,6 +18,9 @@ namespace LightGreen.Systems
 
         // How heavy each weather last was above off, for RainKey to bring it back as it was (1 at first).
         private static float _lastRain = 1f, _lastCartoonRain = 1f, _lastSnow = 1f;
+        private static bool _syncing;
+        private static readonly (ConfigEntry<float> Entry, EventHandler Handler)[] _handlers =
+            new (ConfigEntry<float>, EventHandler)[Falling.Length];
 
         /// <summary>
         /// Keeps one weather at a time: if more than one is on at start, the first of snow, cartoon rain and rain stays;
@@ -25,6 +28,7 @@ namespace LightGreen.Systems
         /// </summary>
         internal static void Start(Action<string> changed)
         {
+            Stop();
             WeatherKind kept = Current;
             foreach (WeatherKind other in Falling)
             {
@@ -33,17 +37,40 @@ namespace LightGreen.Systems
                 Plugin.Log.LogInfo($"Only one weather shows at a time: {Name(kept)} is kept, and Effects.{Entry(other).Definition.Key} is now 0.");
             }
             Remember();
-            foreach (WeatherKind kind in Falling)
+            for (int i = 0; i < Falling.Length; i++)
             {
+                WeatherKind kind = Falling[i];
                 ConfigEntry<float> entry = Entry(kind);
-                entry.SettingChanged += (_, __) =>
+                EventHandler handler = (_, __) =>
                 {
-                    if (entry.Value > On)
-                        foreach (WeatherKind other in Falling)
-                            if (other != kind && Entry(other).Value > On) Entry(other).Value = 0f;
-                    Remember();
+                    if (_syncing) return;
+                    _syncing = true;
+                    try
+                    {
+                        if (entry.Value > On)
+                            foreach (WeatherKind other in Falling)
+                                if (other != kind && Entry(other).Value > On) Entry(other).Value = 0f;
+                        Remember();
+                    }
+                    finally
+                    {
+                        _syncing = false;
+                    }
                     changed?.Invoke(Notice());
                 };
+                entry.SettingChanged += handler;
+                _handlers[i] = (entry, handler);
+            }
+        }
+
+        /// <summary>Detaches weather setting listeners on plugin shutdown.</summary>
+        internal static void Stop()
+        {
+            for (int i = 0; i < _handlers.Length; i++)
+            {
+                if (_handlers[i].Entry != null && _handlers[i].Handler != null)
+                    _handlers[i].Entry.SettingChanged -= _handlers[i].Handler;
+                _handlers[i] = default;
             }
         }
 
