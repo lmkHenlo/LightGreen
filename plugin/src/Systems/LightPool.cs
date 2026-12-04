@@ -92,7 +92,7 @@ namespace LightGreen.Systems
             _requests.Sort(ByRank);
 
             int shadows = 0;
-            _anyOn = false;
+            bool anyOn = false;
             for (int i = 0; i < Size; i++)
             {
                 Light light = _lights[i];
@@ -155,13 +155,15 @@ namespace LightGreen.Systems
                     light.enabled = true;
                     s.Active = true;
                 }
-                _anyOn = true;
+                anyOn = true;
             }
+            _anyOn = anyOn;
             _requests.Clear();
             }
             catch
             {
                 _broken = true;
+                _anyOn = true;   // force Restore() to sweep and disable every slot after a mid-loop failure
                 throw;
             }
         }

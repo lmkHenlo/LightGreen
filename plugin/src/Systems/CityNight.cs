@@ -161,6 +161,7 @@ namespace LightGreen.Systems
             if (!_logged && _lampsReady && !_lampWalking && !_sweep.Running && (_materials == null || !_materials.Sweeping))
             {
                 _logged = true;
+                _glowing.RemoveAll(m => m == null);
                 Plugin.Log.LogInfo($"City night: {_glowing.Count} materials glow ({string.Join(", ", _glowing.Take(8).Select(m => m.name))}" +
                                    $"{(_glowing.Count > 8 ? ", …" : "")}); {_lamps.Count} lampposts lit" +
                                    (_skipped > 0 ? $"; {_skipped} left dark (no glowing variant in the game's toon shader)." : ".") +

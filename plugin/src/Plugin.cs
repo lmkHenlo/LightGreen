@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -269,12 +270,29 @@ namespace LightGreen
             }
         }
 
+        private static bool _chatOpenBroken;
+
+        /// <summary>Kept out of line so a game update renaming TextChatUi.IsOpen throws inside TypingInUi's try/catch.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsChatOpen() => TextChatUi.IsOpen;
+
         /// <summary>True when the player is typing in chat, a uGUI input field, or an IMGUI text box (e.g. config overlays).</summary>
         private static bool TypingInUi()
         {
+            if (!_chatOpenBroken)
+            {
+                try
+                {
+                    if (IsChatOpen()) return true;
+                }
+                catch (Exception e)
+                {
+                    _chatOpenBroken = true;
+                    CoreLog.FailedOnce("keys:chat", "Couldn't check whether the chat box is open", e);
+                }
+            }
             try
             {
-                if (TextChatUi.IsOpen) return true;
                 int imguiControl = GUIUtility.keyboardControl;
                 if (imguiControl != 0)
                 {
