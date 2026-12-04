@@ -10,7 +10,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 
 - **Time of day.** **F9** steps through Dawn, Morning, Noon, Golden hour, Sunset, Blue hour and Night, and back to the hole's own. The sun moves, and the sky, light, haze and water follow, blending over a few seconds. Only you see it.
 - **Colour and atmosphere.** Each biome gets its own slight colour grading, distant terrain fades toward the horizon colour, and shadows lean toward the biome's hue: cool in Snow, warm in Desert. Players and their cosmetics keep their colours.
-- **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m, from the game's 150 m.
+- **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
 - **Light from effects.** Explosions light the ground and players around them for a moment (the big ones with shadows), muzzle flashes pop, and rocket and freeze-bomb trails carry a light. The Thunderstorm item's strikes light where they land and flicker.
 - **Night.** A moon where the moonlight comes from, and brighter stars (`Effects.Stars`) that come out late at dusk. Balls glow evenly, your own the brightest. On City holes made dark with F9, building windows and vehicle lights glow, lampposts light the street, bright lights bloom, and the horizon has a faint warm glow.
@@ -33,7 +33,8 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 
 ### Dependencies
 
-- [BepInEx 5](https://github.com/BepInEx/BepInEx) (`BepInEx-BepInExPack-5.4.2305`, installed for you by mod managers).
+- [BepInEx 5](https://github.com/BepInEx/BepInEx) for Windows x64 (`BepInEx-BepInExPack-5.4.2305`, installed for you by mod managers).
+- Super Battle Golf 1.4.1-823 (Unity 6000.3.27f2).
 - **Client-side only.** Only you need the mod. It works in any lobby, whoever hosts, and other players see no difference.
 
 ### With a mod manager
@@ -68,20 +69,20 @@ Rain = 1
 | `General.Enabled` | `true` | `false` turns LightGreen off: the game looks exactly as it does without the mod. |
 | `General.Notices` | `Chat` | Where LightGreen says what a key or a config edit changed. `Chat`: a line in the game's chat box, seen only by you (with no chat box, the top-left corner). `Screen`: the top-left corner. `Off`: nowhere. |
 | `General.NoticeDelay` | `0.5` | Chat only: seconds (0–2) to wait after the last change before posting, so stepping through filters posts one line. `0` posts each change at once. |
-| `General.TimingLog` | `false` | For finding hitches: every 10 s, logs frames much longer than usual and how much of each was LightGreen's, and the garbage collections. |
+| `General.TimingLog` | `false` | For finding hitches: every 10 s, logs frames much longer than usual, how much of each was LightGreen's, garbage collections and the managed heap size. Frames where LightGreen takes over 2 ms are logged even when off. |
 | `Keys.ToggleKey` | `F8` | Steps LightGreen while you play: on, HUD only (the game's own look with your HUD sizes), off. |
 | `Keys.TimeKey` | `F9` | Steps through the times of day. |
 | `Keys.RainKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again, each as heavy as it last was (or 1). |
 | `Keys.FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). |
 | `TimeOfDay.Time` | `HoleDefault` | `HoleDefault` keeps each hole's own sun and sky; or `Dawn`, `Morning`, `Noon`, `GoldenHour`, `Sunset`, `BlueHour`, `Night`. |
-| `TimeOfDay.ProgressionMinutes` | `0` | Minutes for a full day cycle; 0 keeps the time put. |
-| `TimeOfDay.TransitionSeconds` | `3` | How long a change of time of day blends in. |
+| `TimeOfDay.ProgressionMinutes` | `0` | Minutes (0–240) for a full day cycle; 0 keeps the time put. |
+| `TimeOfDay.TransitionSeconds` | `3` | How long (0–30 s) a change of time of day blends in. |
 | `Brightness.Day` | `1` | How bright daylight is, from 0.5 to 1.5, on every hole and at every time of day. |
 | `Brightness.Night` | `1` | How bright night is, from 0.25 to 1.5 (lower = darker); dusk falls between the two. Lit windows, lampposts, glowing balls and explosions keep their brightness. |
 | `Filters.Filter` | `None` | The photo filter (below), or the name of one of your `.cube` files. r2modman's config editor shows it as a dropdown of every filter LightGreen has found, sorted A–Z (the config file lists them in F11 order) and kept up to date as filters are added or removed. A `.cube` file whose name has a comma in it shows up split in two there, but F11 still reaches it. |
 | `Filters.Strength` | `1` | How much of the photo filter shows, from 0 to 1, its vignette, fringes, distortion and glow included. In between, a filter is mixed with the normal picture, so Negative and Solarize turn grey around 0.5. |
 | `Effects.*` | `1` | How strong each effect is: 0 off, 1 as tuned, 2 double, each up to its own most (below). `ShadowTint`, `ColorGrading`, `DistanceHaze`, `LensFlare`, `WaterTuning`, `IceGlints`, `TiltShift`, `PhotoDepthOfField`, `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`, `Footprints`. |
-| `Effects.Vignette`, `Effects.ChromaticAberration`, `Effects.Rain`, `Effects.CartoonRain`, `Effects.Snow` | `0` | Off unless you turn them up, on the same scale. |
+| `Effects.Vignette`, `Effects.ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
 | `Effects.Stars` | `2` | How bright the stars are at night, on the same scale (1 is the sky's own level, up to 4): higher also brings out fainter stars. They come out late at dusk and hide behind rain, snow and cartoon rain's cloud. |
 | `Effects.Rain` | `0` | Rain on every course: streaks, splashes where it lands and a grey overcast sky with thicker cloud; surfaces don't get wet. 0–3, how heavy. One weather at a time, as for snow. |
 | `Effects.CartoonRain` | `0` | Cartoon rain on every course: bold, bright white streaks, easier to see than `Effects.Rain` but still rain, and a soft blue mist that keeps the colours bright. 0–3, how heavy. One weather at a time, as for snow. |
@@ -91,8 +92,8 @@ Rain = 1
 | `Effects.FootprintMax` | `300` | How many footprints in snow there can be at once, from 20 to 2000; past it the oldest fade out. Lower it for big lobbies on a slower PC. |
 | `Shading.Grass` | `true` | `false` hides the grass blades; the ground's own colour shows instead. |
 | `Quality.SunShadowResolution` | `4096` | Sun shadow sharpness: 2048, 4096 or 8192; 0 keeps the game's. Never less sharp than the game's own Shadow quality option. |
-| `Quality.SunShadowDistance` | `200` | How far, in metres, the sun casts shadows; 0 keeps the game's. Never shorter than the game's own. |
-| `Quality.AmbientOcclusionQuality` | `Medium` | `Low` (cheapest), `Medium` or `High` (sharpest). |
+| `Quality.SunShadowDistance` | `200` | How far (0–500 m) the sun casts shadows; 0 keeps the game's. Never shorter than the game's own. |
+| `Quality.AmbientOcclusionQuality` | `Medium` | `Low` (quarter resolution, cheapest), `Medium` (half) or `High` (full). |
 
 Each effect goes up to its own most: where turning it up further stops making a difference, or where it starts to look broken, flash too hard or cost too much. A higher value is lowered to the most.
 
@@ -178,6 +179,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, which you can edit 
 ## Notes
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, explosions, lightning and City lampposts give no light; everything else still works.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, and `Lightning` is a single gentle pulse at half brightness.
 - **Frame rate.** Ambient occlusion and the sharper shadows cost some frames per second. If yours drops, try `Quality.AmbientOcclusionQuality = Low`, `Quality.SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
 - **The time of day is only yours:** other players see the hole as the game has it.
 - **The weather is off by default.** It's only a look; rain could be mistaken for the Thunderstorm item, and the big snowflakes near the camera can briefly hide the ball. Only one falls at a time, and nothing settles on the ground.

@@ -91,14 +91,14 @@ AmbientOcclusionQuality = Low
 | `Keys.RainKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again. Each comes back as heavy as it last was (or 1). Saved to `Effects.Rain`, `Effects.CartoonRain` and `Effects.Snow`. |
 | `Keys.FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). Saved to `Filters.Filter`. |
 | `TimeOfDay.Time` | `HoleDefault` | `HoleDefault` keeps each hole's own sun and sky; `Dawn`, `Morning`, `Noon`, `GoldenHour`, `Sunset`, `BlueHour`, `Night` move the sun and recolour the sky, light, haze and water. Only you see it. |
-| `TimeOfDay.ProgressionMinutes` | `0` | Minutes for a full day cycle; 0 keeps the time put. |
-| `TimeOfDay.TransitionSeconds` | `3` | How long a change of time of day blends in. |
+| `TimeOfDay.ProgressionMinutes` | `0` | Minutes (0–240) for a full day cycle; 0 keeps the time put. |
+| `TimeOfDay.TransitionSeconds` | `3` | How long (0–30 s) a change of time of day blends in. |
 | `Brightness.Day` | `1` | How bright daylight is, 0.5–1.5: the sun, fill light, sky and haze together, on every hole and at every time of day. |
 | `Brightness.Night` | `1` | How bright night is, 0.25–1.5 (lower = darker); dusk falls between the two. Lit windows, lampposts, glowing balls and explosions keep their brightness. |
 | `Filters.Filter` | `None` | The photo filter (below), or the name of one of your `.cube` files. r2modman's config editor shows it as a dropdown of every filter LightGreen has found, sorted A–Z (the config file lists them in F11 order) and kept up to date as filters are added or removed. A `.cube` file whose name has a comma in it shows up split in two there, but F11 still reaches it. |
 | `Filters.Strength` | `1` | How much of the photo filter shows, 0–1, its vignette, fringes, distortion and glow included. In between, a filter is mixed with the normal picture, so Negative and Solarize turn grey around 0.5. |
 | `Effects.*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `ShadowTint`, `ColorGrading`, `DistanceHaze`, `LensFlare`, `WaterTuning`, `IceGlints`, `TiltShift`, `PhotoDepthOfField`, `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`, `Footprints`. |
-| `Effects.Vignette`, `Effects.ChromaticAberration`, `Effects.Rain`, `Effects.CartoonRain`, `Effects.Snow` | `0` | Off unless you turn them up, on the same scale. |
+| `Effects.Vignette`, `Effects.ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
 | `Effects.Stars` | `2` | How bright the stars are at night, on the same scale (1 is the sky's own level, up to 4): higher also brings out fainter stars. They come out late at dusk and hide behind rain, snow and cartoon rain's cloud. |
 | `Effects.Rain` | `0` | Rain on every course: streaks, splashes where it lands and a grey overcast sky with thicker cloud; surfaces don't get wet. 0–3, how heavy. One weather at a time, as for snow. |
 | `Effects.CartoonRain` | `0` | Cartoon rain on every course: bold, bright white streaks, easier to see than `Effects.Rain` but still rain, and a soft blue mist that keeps the colours bright. 0–3, how heavy. One weather at a time, as for snow. |
@@ -197,6 +197,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, written on first la
 ## Known issues
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, effect lights, lightning and City lampposts give no light; everything else still works.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) are turned off automatically when a VR headset is active. `IceGlints` is halved, and `Lightning` uses a single gentle pulse at half brightness.
 
 ## Building from source
 
@@ -206,13 +207,13 @@ You need PowerShell 7 (`pwsh`, which includes the C# compiler), the game, and Be
 pwsh ./build.ps1 -BepInExCore "$env:APPDATA\r2modmanPlus-local\SuperBattleGolf\profiles\Default\BepInEx\core" -InstallTo "$env:APPDATA\r2modmanPlus-local\SuperBattleGolf\profiles\Default\BepInEx\plugins"
 ```
 
-This writes `build/plugins/LightGreen.dll` and, with `-InstallTo`, copies it into `<plugins>/LightGreen/`. Pass `-GameDir` if the game isn't in the default Steam folder.
+This writes `build/plugins/LightGreen.dll` and, with `-InstallTo`, copies it into `<plugins>/LightGreen/`. Pass `-GameDir` if the game isn't in the default Steam folder, `-ManagedDir` to point directly at `Super Battle Golf_Data/Managed`, or `-OutDir` to change the output folder.
 
-Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json` and `Plugin.cs` give different versions.
+Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json`, `Plugin.cs` and `AssemblyInfo.cs` don't all give the same version.
 
 Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset lookup, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand, in `docs/testing.md`.
 
-`plugin/LightGreen.csproj` is for editors.
+`plugin/LightGreen.csproj` is for editors (it assumes the default Steam game path and r2modman `Default` profile unless overridden); `build.ps1` does not use it.
 
 ## Files
 
@@ -248,7 +249,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/ParticleValues.cs` | Copies of the game's particle curves and gradients that LightGreen owns. |
 | `plugin/src/Core/LocalRandom.cs` | LightGreen's own random numbers, so the game's sequence is left alone. |
 | `plugin/src/Core/WorkTiming.cs` | Times LightGreen's work each frame and logs the frames that took long. |
-| `plugin/src/Presets/` | The per-biome and per-time presets, the photo filters, their files (`JsonFile`: read, written, backed up and watched), and the list of filters for `Filters.Filter`. |
+| `plugin/src/Presets/` | `Presets.cs`, `PresetStore.cs`, `Filters.cs`, `FilterStore.cs`, `FilterChoices.cs`, `JsonFile.cs` — per-biome and per-time presets, photo filters, file watch/backup, and the dropdown choices for `Filters.Filter`. |
 | `plugin/src/Systems/EnvironmentController.cs`, `SkyLook.cs` | Time of day: the sun and moon, day and night brightness; the sky and the ambient light. |
 | `plugin/src/Systems/VolumeLayer.cs` | Post-processing: colour grading, haze, lens effects, City night bloom, the photo filter. |
 | `plugin/src/Systems/PhotoFilter.cs` | The photo filter and its colour table. |
@@ -275,7 +276,7 @@ lmkHenlo, <ps.meiisbei@gmail.com>
 
 Questions, bug reports and contributions are welcome by email to <ps.meiisbei@gmail.com>. Please attach `BepInEx/LogOutput.log` when reporting a problem, and a screenshot if something looks wrong.
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `perf:`, `refactor:`, `style:`, `docs:` and `chore:`, with `BREAKING CHANGE:` for config settings that are removed or renamed. [CHANGELOG.md](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `perf:`, `refactor:`, `style:`, `docs:` and `chore:`, with `BREAKING CHANGE:` for config settings that are removed or renamed. [CHANGELOG.md](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use `Major.Minor.Patch` (matching Thunderstore).
 
 If you edit this README, please follow the [standard-readme](https://github.com/RichardLitt/standard-readme) specification.
 

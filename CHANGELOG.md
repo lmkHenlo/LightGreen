@@ -2,9 +2,29 @@
 
 All notable changes to LightGreen are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use `Major.Minor.Patch`.
 
 ## [Unreleased]
+
+### Changed
+
+- Hotkeys (`F8`–`F11`) are ignored while typing in chat or an input field (such as a config editor overlay), so typing doesn't toggle effects or step filters.
+- Faster HUD scaling scans: singleton HUD panels are looked up directly instead of scanning every component under the UI canvases, and the final post-load check still catches late-appearing panels.
+- Less per-frame work and memory use: ambient occlusion skips its extra grass-free depth pass and releases its render textures when grass is hidden or AO is off; City nights reuse the material tuner's renderer sweep and walk loaded scenes incrementally instead of finding every transform at once; steady skies, ball glow and pooled lights skip redundant native writes; weather particle layers and procedural textures are created only when that weather is first turned on.
+- Live config edits made in-game (such as through a config overlay) no longer trigger an unnecessary config-file reload on the next poll.
+
+### Fixed
+
+- Rapidly stepping through many `.cube` photo filters (`F11`) no longer launches concurrent reads for every passed file or retains skipped cubes in memory; at most one `.cube` read runs at a time, and only the active filter's `.cube` stays loaded.
+- `.cube` files with dots in their names (such as `Film.v1.2.cube`) now resolve properly instead of failing to match, and uppercase `.CUBE` files are discovered on all filesystems.
+- Filter names with control characters or newlines can no longer break the config file's acceptable-values comment, and on-screen notices render plain text rather than rich-text markup.
+- Changing the game's own Shadow Quality while LightGreen's sun shadow override is active now updates the saved baseline, so turning LightGreen off restores the newly chosen setting instead of the older one.
+- Dynamic HUD lock-on reticles and giant-form timers are no longer mistakenly treated as stale and reset mid-frame, and turning off HUD scaling restores world markers once without touching them again while inactive.
+- Transitioning from Night back to `HoleDefault` now fades the moon out in place instead of swinging it across the sky, and crosses the horizon without a sun-disc pop.
+- Weather overcast clearing no longer bleeds into the next hole, and overcast cloud cutoff never thins skies that already have thicker clouds than overcast.
+- Rain splashes stop simulating when rain turns off, delayed effect-light trails that never start are dropped cleanly, and footprints in snow fail closed for smoke-bomb invisibility, clear on biome change, and compact expired entries before enforcing `Effects.FootprintMax`.
+- Turning `NoticeDelay` to `0` no longer posts duplicate chat notices when switching weather; debounced hotkey saves no longer overwrite concurrent external config edits; and material instance adoption only matches actual `(Instance)` copies.
+- Post-processing volumes and ambient occlusion clean up their owned sub-assets on restore/unload, `LightPool` bounds queued requests if disabled, `.cube` parsing caps single-line length, JSON rejects overflowing/non-finite numbers and accepts explicit `null` arrays, and `SafeFile` enforces size limits on the opened stream while cleaning up temp files on failure.
 
 ## [0.4.0] - 2026-11-26
 
@@ -33,7 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The timing log measures each frame's length with LightGreen's own clock. The game's frame time didn't match the work timed in that frame around loads ("21.5 ms … in a 2.8 ms frame").
 - Ball glow finds the balls from a list the game's own `GolfBall.Awake` adds to, instead of looking through the whole scene once a second (2.2-3.8 ms each time on City maps). A new ball glows from its first frame instead of within a second. If the hook doesn't fit a game update, the search once a second is used, as before.
 - The HUD's later looks after a load (at 1, 3 and 6 s) are skipped when the HUD hasn't changed since the first: the same canvases, with as many objects under each. A look went through all of the HUD's components, 2.7-13 ms.
-- F8, F9, F10 and F11 change their setting at once, but the config file is written once, half a second after the last key press (and when the game quits), instead of on each press: BepInEx rewrites the whole file each time, 1.9-5.1 ms an F11 press while stepping through filters. A config edit isn't reloaded while such a save waits.
+- F9, F10 and F11 change their setting at once, but the config file is written once, half a second after the last key press (and when the game quits), instead of on each press: BepInEx rewrites the whole file each time, 1.9-5.1 ms an F11 press while stepping through filters. A config edit isn't reloaded while such a save waits.
 
 ### Fixed
 
