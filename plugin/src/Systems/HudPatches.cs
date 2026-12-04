@@ -47,6 +47,16 @@ namespace LightGreen.Systems
         private static readonly PatchGuard PopupGuard = new PatchGuard("HUD pop-up words");
         private static readonly HashSet<Transform> ScaledMarkers = new HashSet<Transform>();
 
+        internal static bool HasScaledMarkers => ScaledMarkers.Count > 0;
+
+        /// <summary>Puts every scaled worldspace marker back to the game's scale and drops its reference.</summary>
+        internal static void RestoreMarkers()
+        {
+            foreach (Transform transform in ScaledMarkers)
+                if (transform != null) transform.localScale = Vector3.one;
+            ScaledMarkers.Clear();
+        }
+
         /// <summary>The markers: the game sizes them by their rectangle and keeps their scale at 1; this sets the scale.</summary>
         [HarmonyPatch(typeof(WorldspaceIconUi), nameof(WorldspaceIconUi.OnPostPostLateBUpdate))]
         internal static class MarkerPatch
@@ -77,6 +87,7 @@ namespace LightGreen.Systems
                 catch (Exception e)
                 {
                     MarkerGuard.Fail(e);
+                    try { RestoreMarkers(); } catch { /* best-effort restore after patch failure */ }
                 }
             }
         }

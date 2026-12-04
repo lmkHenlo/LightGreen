@@ -43,6 +43,12 @@ namespace LightGreen.Systems
 
         public void Apply()
         {
+            if (_sharedFailure != null)
+            {
+                Exception e = _sharedFailure;
+                _sharedFailure = null;
+                throw new InvalidOperationException("City night failed while inspecting a shared material.", e);
+            }
             if (!GameEvents.InHole)
             {
                 Restore();
@@ -101,6 +107,7 @@ namespace LightGreen.Systems
         private float _appliedLevel = -1f;
         private bool _logged;
         private int _skipped;
+        private Exception _sharedFailure;
 
         public void OnBiomeChanged()
         {
@@ -116,6 +123,7 @@ namespace LightGreen.Systems
             _sweep.Stop();
             StopLampWalk();
             _lampsReady = false;
+            _sharedFailure = null;
             _scanned = false;
             _logged = false;
             _skipped = 0;
@@ -124,10 +132,18 @@ namespace LightGreen.Systems
         /// <summary>Called by MaterialTuner as it sweeps the world, avoiding a duplicate renderer sweep on City nights.</summary>
         private void OnSharedMaterial(Material m)
         {
-            if (m == null || GameEvents.CurrentBiome != Biome.City || !_scanned) return;
-            if (!_checked.Add(m) || !ShouldGlow(m)) return;
-            _glowing.Add(m);
-            _appliedLevel = -1f;
+            if (_sharedFailure != null || m == null || GameEvents.CurrentBiome != Biome.City || !_scanned) return;
+            try
+            {
+                if (!_checked.Add(m) || !ShouldGlow(m)) return;
+                _glowing.Add(m);
+                _appliedLevel = -1f;
+            }
+            catch (Exception e)
+            {
+                // Isolate failures from MaterialTuner.Apply(); rethrown in CityNight.Apply() so FeatureHost disables only CityNight.
+                _sharedFailure = e;
+            }
         }
 
         private void Update(LightPool pool, EnvironmentController environment, float strength)
@@ -365,6 +381,7 @@ namespace LightGreen.Systems
             _sweep.Stop();
             StopLampWalk();
             _lampsReady = false;
+            _sharedFailure = null;
             if (_glowing.Count == 0 && !_scanned && _checked.Count == 0) return;
             _edits.Restore();
             _glowing.Clear();

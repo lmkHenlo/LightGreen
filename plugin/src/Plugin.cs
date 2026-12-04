@@ -217,8 +217,14 @@ namespace LightGreen
         private void ReadKeys()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || !Settings.Enabled.Value || TypingInUi()) return;
-            if (Pressed(keyboard, Settings.ToggleKey.Value))
+            if (keyboard == null || !Settings.Enabled.Value) return;
+            bool toggle = Pressed(keyboard, Settings.ToggleKey.Value);
+            bool time = _view == View.On && Pressed(keyboard, Settings.TimeKey.Value);
+            bool rain = _view == View.On && Pressed(keyboard, Settings.RainKey.Value);
+            bool filter = _view == View.On && Pressed(keyboard, Settings.FilterKey.Value);
+            if (!toggle && !time && !rain && !filter) return;
+            if (TypingInUi()) return;
+            if (toggle)
             {
                 // On, then HUD only (the game's own look with the [HUD] sizes), then off, then on again.
                 _view = _view == View.On ? View.HudOnly : _view == View.HudOnly ? View.Off : View.On;
@@ -226,7 +232,7 @@ namespace LightGreen
                 Log.LogInfo(state);
                 Notify("toggle", state);
             }
-            if (Pressed(keyboard, Settings.TimeKey.Value) && _view == View.On)
+            if (time)
             {
                 TimeOfDay before = Settings.Time.Value;
                 if (OwnWrite(() => { EnvironmentController.StepTime(); return Settings.Time.Value != before; }))
@@ -236,7 +242,7 @@ namespace LightGreen
                 }
                 Log.LogInfo($"Time of day: {Settings.Time.Value}");
             }
-            if (Pressed(keyboard, Settings.RainKey.Value) && _view == View.On)
+            if (rain)
             {
                 WeatherKind before = Weather.Current;
                 float beforeStrength = Weather.Strength;
@@ -248,7 +254,7 @@ namespace LightGreen
                 }
                 Log.LogInfo($"{Weather.Notice()} (RainKey).");
             }
-            if (Pressed(keyboard, Settings.FilterKey.Value) && _view == View.On)
+            if (filter)
             {
                 bool back = keyboard.shiftKey.isPressed;
                 string before = Settings.Filter.Value;
@@ -270,7 +276,18 @@ namespace LightGreen
             {
                 if (TextChatUi.IsOpen) return true;
                 int imguiControl = GUIUtility.keyboardControl;
-                if (imguiControl != 0 && GUIUtility.QueryStateObject(typeof(TextEditor), imguiControl) != null) return true;
+                if (imguiControl != 0)
+                {
+                    try
+                    {
+                        if (GUIUtility.QueryStateObject(typeof(TextEditor), imguiControl) != null) return true;
+                    }
+                    catch (KeyNotFoundException)
+                    {
+                        // Unity's GUIStateObjects.QueryStateObject indexes its dictionary directly and throws when a
+                        // non-text IMGUI control (button, slider, toggle) owns keyboardControl.
+                    }
+                }
                 EventSystem events = EventSystem.current;
                 GameObject selected = events != null ? events.currentSelectedGameObject : null;
                 if (selected == null) return false;

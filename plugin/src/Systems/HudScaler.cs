@@ -132,7 +132,7 @@ namespace LightGreen.Systems
             {
                 if (!Active)
                 {
-                    if (_held.Count > 0) RestoreAll();
+                    if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreAll();
                     _wasActive = false;
                     return;
                 }
@@ -211,50 +211,62 @@ namespace LightGreen.Systems
             _fullNext = false;
 
             _containers.Clear();
-            List<Root> roots = FindRoots(_containers, _canvases);
-            _canvasCounts.Clear();
-            foreach (Transform canvas in _canvases) _canvasCounts.Add(canvas.hierarchyCount);
-            roots = Expand(Deduplicate(roots));
-
-            _scanTargets.Clear();
-            _scanClaimed.Clear();
-            _scanPartOf.Clear();
-            foreach (Root root in roots)
+            try
             {
-                _scanClaimed.Add(root.Transform);
-                _scanPartOf[root.Transform] = root.Part;
-            }
-            foreach (Root root in roots)
-                _scanTargets.Add(new Target
+                List<Root> roots = FindRoots(_containers, _canvases);
+                _canvasCounts.Clear();
+                foreach (Transform canvas in _canvases) _canvasCounts.Add(canvas.hierarchyCount);
+                roots = Expand(Deduplicate(roots));
+
+                _scanTargets.Clear();
+                _scanClaimed.Clear();
+                _scanPartOf.Clear();
+                foreach (Root root in roots)
                 {
-                    Piece = root.Transform, Part = root.Part, AboutPivot = root.AboutPivot,
-                    Outer = Outer(root.Transform, _scanClaimed, _scanPartOf, out HudPart outerPart), OuterPart = outerPart,
-                    Depth = Depth(root.Transform),
-                });
-            // Outer elements first: an inner one is placed against its outer one as scaled this frame.
-            _scanTargets.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+                    _scanClaimed.Add(root.Transform);
+                    _scanPartOf[root.Transform] = root.Part;
+                }
+                foreach (Root root in roots)
+                    _scanTargets.Add(new Target
+                    {
+                        Piece = root.Transform, Part = root.Part, AboutPivot = root.AboutPivot,
+                        Outer = Outer(root.Transform, _scanClaimed, _scanPartOf, out HudPart outerPart), OuterPart = outerPart,
+                        Depth = Depth(root.Transform),
+                    });
+                // Outer elements first: an inner one is placed against its outer one as scaled this frame.
+                _scanTargets.Sort((a, b) => a.Depth.CompareTo(b.Depth));
 
-            // Pieces no longer scaled (a group split differently, or gone) go back as the game had them.
-            // Keep active dynamic container children (lock-on reticles, giant-form timers) so a scan doesn't pop them back to 100%.
-            _scanNow.Clear();
-            foreach (Target target in _scanTargets) _scanNow.Add(target.Piece);
-            foreach (KeyValuePair<HudPart, Transform> container in _containers)
-            {
-                Transform holder = container.Value;
-                if (holder == null) continue;
-                for (int c = 0; c < holder.childCount; c++) _scanNow.Add(holder.GetChild(c));
+                // Pieces no longer scaled (a group split differently, or gone) go back as the game had them.
+                // Keep active dynamic container children (lock-on reticles, giant-form timers) so a scan doesn't pop them back to 100%.
+                _scanNow.Clear();
+                foreach (Target target in _scanTargets) _scanNow.Add(target.Piece);
+                foreach (KeyValuePair<HudPart, Transform> container in _containers)
+                {
+                    Transform holder = container.Value;
+                    if (holder == null) continue;
+                    for (int c = 0; c < holder.childCount; c++) _scanNow.Add(holder.GetChild(c));
+                }
+                _scanStale.Clear();
+                foreach (Transform piece in _held.Keys)
+                    if (piece == null || !_scanNow.Contains(piece)) _scanStale.Add(piece);
+                foreach (Transform piece in _scanStale) Restore(piece);
+
+                _targets.Clear();
+                _targets.AddRange(_scanTargets);
+
+                foreach (Root root in roots)
+                    if (_logged.Add(root.Transform.GetInstanceID()))
+                        Plugin.Log.LogInfo($"HUD: {root.Part} is {Path(root.Transform)}.");
             }
-            _scanStale.Clear();
-            foreach (Transform piece in _held.Keys)
-                if (piece == null || !_scanNow.Contains(piece)) _scanStale.Add(piece);
-            foreach (Transform piece in _scanStale) Restore(piece);
-
-            _targets.Clear();
-            _targets.AddRange(_scanTargets);
-
-            foreach (Root root in roots)
-                if (_logged.Add(root.Transform.GetInstanceID()))
-                    Plugin.Log.LogInfo($"HUD: {root.Part} is {Path(root.Transform)}.");
+            finally
+            {
+                ScanRoots.Clear();
+                _scanTargets.Clear();
+                _scanClaimed.Clear();
+                _scanPartOf.Clear();
+                _scanNow.Clear();
+                _scanStale.Clear();
+            }
         }
 
         /// <summary>The HUD's canvases are the ones of the last full look, each with as many objects under it.</summary>
@@ -381,6 +393,7 @@ namespace LightGreen.Systems
                 canvas.GetComponentsInChildren(true, ScanObjectives);
                 foreach (TutorialObjectiveUi objective in ScanObjectives) Add(HudPart.Hints, objective.transform);
             }
+            ScanBars.Clear();
             ScanWinds.Clear();
             ScanRestarts.Clear();
             ScanSpeedBoosts.Clear();
@@ -595,6 +608,11 @@ namespace LightGreen.Systems
         {
             foreach (Transform piece in new List<Transform>(_held.Keys)) Restore(piece);
             _held.Clear();
+            _targets.Clear();
+            _containers.Clear();
+            _canvases.Clear();
+            _canvasCounts.Clear();
+            HudPatches.RestoreMarkers();
         }
 
         private static bool Same(Vector3 a, Vector3 b) =>
