@@ -63,12 +63,18 @@ namespace LightGreen.Core
                 if (node == null || node is string) return node;
                 throw Mismatch(path, "text in quotes", node);
             }
-            if (type == typeof(float)) return (float)Number(node, path);
-            if (type == typeof(double)) return Number(node, path);
+            if (type == typeof(float)) return Float(node, path);
+            if (type == typeof(double))
+            {
+                double d = Number(node, path);
+                if (double.IsNaN(d) || double.IsInfinity(d)) throw new InvalidDataException($"{Where(path)}{d} is out of range");
+                return d;
+            }
             if (type == typeof(int))
             {
                 double d = Number(node, path);
-                if (d < int.MinValue || d > int.MaxValue) throw new InvalidDataException($"{Where(path)}{d} is out of range");
+                if (double.IsNaN(d) || double.IsInfinity(d) || d < int.MinValue || d > int.MaxValue)
+                    throw new InvalidDataException($"{Where(path)}{d} is out of range");
                 return (int)Math.Round(d);
             }
             if (type == typeof(bool))
@@ -89,6 +95,7 @@ namespace LightGreen.Core
             if (IsColor(type)) return ReadColor(type, node, path);
             if (type.IsArray)
             {
+                if (node == null) return null;
                 if (!(node is List<object> items)) throw Mismatch(path, "a list in [ ]", node);
                 Type element = type.GetElementType();
                 Array array = Array.CreateInstance(element, items.Count);
@@ -126,17 +133,17 @@ namespace LightGreen.Core
             if (node is List<object> items)
             {
                 if (items.Count != 3 && items.Count != 4) throw new InvalidDataException($"{Where(path)}a colour needs 3 or 4 numbers, [r, g, b] or [r, g, b, a]");
-                r = (float)Number(items[0], path + "[0]");
-                g = (float)Number(items[1], path + "[1]");
-                b = (float)Number(items[2], path + "[2]");
-                if (items.Count == 4) a = (float)Number(items[3], path + "[3]");
+                r = Float(items[0], path + "[0]");
+                g = Float(items[1], path + "[1]");
+                b = Float(items[2], path + "[2]");
+                if (items.Count == 4) a = Float(items[3], path + "[3]");
             }
             else if (node is List<KeyValuePair<string, object>> members)
             {
                 float Part(string key, float fallback)
                 {
                     int at = members.FindIndex(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase));
-                    return at < 0 ? fallback : (float)Number(members[at].Value, $"{path}.{key}");
+                    return at < 0 ? fallback : Float(members[at].Value, $"{path}.{key}");
                 }
                 r = Part("r", 0f);
                 g = Part("g", 0f);
@@ -150,6 +157,14 @@ namespace LightGreen.Core
             type.GetField("b").SetValue(color, b);
             type.GetField("a").SetValue(color, a);
             return color;
+        }
+
+        private static float Float(object node, string path)
+        {
+            double d = Number(node, path);
+            float f = (float)d;
+            if (float.IsNaN(f) || float.IsInfinity(f)) throw new InvalidDataException($"{Where(path)}{d} is out of range");
+            return f;
         }
 
         private static double Number(object node, string path)
@@ -487,10 +502,11 @@ namespace LightGreen.Core
                 int start = _i;
                 while (_i < _s.Length && "+-0123456789.eE".IndexOf(_s[_i]) >= 0) _i++;
                 string token = _s.Substring(start, _i - start);
-                if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ||
+                    double.IsNaN(v) || double.IsInfinity(v))
                 {
                     _i = start;
-                    throw Error($"\"{token}\" isn't a number (use a dot for decimals)");
+                    throw Error($"\"{token}\" isn't a usable number (use a dot for decimals)");
                 }
                 return v;
             }

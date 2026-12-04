@@ -21,7 +21,8 @@ namespace LightGreen.Presets
         public override object Clamp(object value) =>
             value is string name && name.Trim().Length > 0 ? name : FilterStore.NoFilter;
 
-        public override string ToDescriptionString() => "# Acceptable values: " + string.Join(", ", Current());
+        public override string ToDescriptionString() =>
+            "# Acceptable values: " + string.Join(", ", Current().Select(FilterStore.SanitizeName).Where(n => n.Length > 0));
 
         /// <summary>None, then the loaded filters in F11 order (the built-in ones until the filters file is read).</summary>
         internal static string[] Current()
