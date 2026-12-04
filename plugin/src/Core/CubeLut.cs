@@ -149,13 +149,16 @@ namespace LightGreen.Core
         /// <summary>
         /// Lines out of a <see cref="TextReader"/> without a string each: a reused buffer, and each line a span into it
         /// (valid until the next line). Ends lines as <see cref="TextReader.ReadLine"/> does, at \n, \r or \r\n.
+        /// Capped at <see cref="MaxLineChars"/> so a crafted file without line breaks can't blow up the managed heap.
         /// </summary>
         private sealed class LineReader
         {
+            internal const int MaxLineChars = 1024 * 1024;
             private readonly TextReader _reader;
             private char[] _buffer = new char[64 * 1024];
             private int _start, _end;   // unread characters: _buffer[_start.._end)
             private bool _eof;
+            private int _lineNumber;
 
             internal LineReader(TextReader reader) => _reader = reader;
 
@@ -165,6 +168,8 @@ namespace LightGreen.Core
                 while (true)
                 {
                     while (i < _end && _buffer[i] != '\n' && _buffer[i] != '\r') i++;
+                    if (i - _start > MaxLineChars)
+                        throw Bad(_lineNumber + 1, $"a line longer than {MaxLineChars} characters");
                     if (i < _end)
                     {
                         // A \r at the end of what's read may be half of a \r\n: read on to see (Fill moves the line to
@@ -179,9 +184,12 @@ namespace LightGreen.Core
                         bool crlf = _buffer[i] == '\r' && i + 1 < _end && _buffer[i + 1] == '\n';
                         line = new ReadOnlySpan<char>(_buffer, _start, i - _start);
                         _start = crlf ? i + 2 : i + 1;
+                        _lineNumber++;
                         return true;
                     }
                     int read = i - _start;
+                    if (read > MaxLineChars)
+                        throw Bad(_lineNumber + 1, $"a line longer than {MaxLineChars} characters");
                     bool filled = !_eof && Fill();
                     i = _start + read;
                     if (filled) continue;
@@ -192,6 +200,7 @@ namespace LightGreen.Core
                     }
                     line = new ReadOnlySpan<char>(_buffer, _start, _end - _start);
                     _start = _end;
+                    _lineNumber++;
                     return true;
                 }
             }
@@ -206,7 +215,13 @@ namespace LightGreen.Core
                     _start = 0;
                     _end = kept;
                 }
-                if (_end == _buffer.Length) Array.Resize(ref _buffer, _buffer.Length * 2);
+                if (_end == _buffer.Length)
+                {
+                    int next = Math.Min(_buffer.Length * 2, MaxLineChars + 2);
+                    if (next <= _buffer.Length)
+                        throw Bad(_lineNumber + 1, $"a line longer than {MaxLineChars} characters");
+                    Array.Resize(ref _buffer, next);
+                }
                 int read = _reader.Read(_buffer, _end, _buffer.Length - _end);
                 if (read <= 0)
                 {

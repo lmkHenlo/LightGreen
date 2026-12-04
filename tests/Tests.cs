@@ -114,6 +114,8 @@ namespace LightGreen.Tests
             }
             Check(rising, "curve through rising points never falls");
             Check(Curve.FromPairs(new[] { 0.5f, 0.5f, 0.5f, 0.7f }) == null, "points at the same x give no curve");
+            Check(Curve.FromPairs(new[] { 0f, float.NaN, 1f, 1f }) == null, "curve with NaN y gives no curve");
+            Check(Curve.FromPairs(new[] { 0f, 0f, 1f, float.PositiveInfinity }) == null, "curve with Infinity y gives no curve");
         }
 
         private static void FilterMaths()
@@ -153,6 +155,39 @@ namespace LightGreen.Tests
             catch (InvalidDataException e)
             {
                 Check(e.Message.Contains("line 1, column 15"), "a comma decimal is refused with its place: " + e.Message);
+            }
+
+            FilterFile nullArray = Json.Deserialize<FilterFile>("{\"version\": 1, \"filters\": null}");
+            Check(nullArray.version == 1 && nullArray.filters == null, "explicit null array field reads as null");
+
+            try
+            {
+                Json.Deserialize<PresetFile>("{\"version\": 1, \"biomes\": [{\"biome\": \"Coast\", \"fogStart\": 1e40}]}");
+                Check(false, "a float overflow in JSON is refused");
+            }
+            catch (InvalidDataException e)
+            {
+                Check(e.Message.Contains("out of range"), "a float overflow in JSON is refused: " + e.Message);
+            }
+
+            try
+            {
+                Json.Deserialize<PresetFile>("{\"version\": 1, \"biomes\": [{\"biome\": \"Coast\", \"shadeTint\": [1e40, 0, 0]}]}");
+                Check(false, "a colour channel overflow in JSON is refused");
+            }
+            catch (InvalidDataException e)
+            {
+                Check(e.Message.Contains("out of range"), "a colour channel overflow in JSON is refused: " + e.Message);
+            }
+
+            try
+            {
+                Json.Parse("[1e309]");
+                Check(false, "a double overflow in JSON is refused");
+            }
+            catch (InvalidDataException e)
+            {
+                Check(e.Message.Contains("usable number"), "a double overflow in JSON is refused: " + e.Message);
             }
         }
 
@@ -263,6 +298,13 @@ namespace LightGreen.Tests
             string longTitle = new string('t', 200000);
             Check(CubeLut.Parse("TITLE \"" + longTitle + "\"\nLUT_1D_SIZE 2\n0 0 0\n1 1 1").Title.Length == longTitle.Length,
                   "a line longer than the read buffer");
+            int exactTitleChars = 1024 * 1024 - 8;   // "TITLE \"" + exactTitleChars + "\"" == 1,048,576 chars
+            string exactTitle = new string('e', exactTitleChars);
+            Check(CubeLut.Parse("TITLE \"" + exactTitle + "\"\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n").Title.Length == exactTitleChars,
+                  "a line of exact MaxLineChars length is accepted");
+            Refused("a line over the character limit",
+                    "TITLE \"" + new string('a', 1024 * 1024 - 7) + "\"\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n",
+                    "longer than");
         }
 
         /// <summary>Hands out a text a few characters per read, as a slow stream might.</summary>
@@ -322,6 +364,15 @@ namespace LightGreen.Tests
                 {
                     Check(e.Message.Contains("LightGreen reads files up to"), "a file over its limit is refused: " + e.Message);
                 }
+                try
+                {
+                    using (SafeFile.OpenText(path, 3)) { }
+                    Check(false, "OpenText refuses a file over its limit");
+                }
+                catch (InvalidDataException e)
+                {
+                    Check(e.Message.Contains("LightGreen reads files up to"), "OpenText refuses a file over its limit: " + e.Message);
+                }
                 var file = new JsonFile(Path.Combine(folder, "filters.json"));
                 file.Write(DefaultFilters.Create());
                 var read = (FilterFile)Json.FromTree(typeof(FilterFile), file.Read(), "");
@@ -335,6 +386,18 @@ namespace LightGreen.Tests
                       "a .cube file named with a space before .cube makes a filter without it");
                 Check(FilterStore.CubeName(" Warm  .cube") == "Warm" && FilterStore.CubeName("  .cube") == "",
                       "spaces at either end of a .cube name are dropped; a name of spaces only is no filter");
+                Check(FilterStore.CubeName("Film.v1.2.cube") == "Film.v1.2" &&
+                      FilterStore.CubeName("Film.v1.2.CUBE") == "Film.v1.2" &&
+                      FilterStore.CubeName("Film.v1.2") == "Film.v1.2" &&
+                      FilterStore.CubeName(Path.Combine(folder, "Film.v1.2.cube")) == "Film.v1.2",
+                      "dotted .cube names keep their dots and strip only a trailing .cube");
+                Check(FilterStore.SanitizeName("My\r\n[General]\nFilter\t\x7fName") == "My[General]FilterName",
+                      "control characters and newlines are stripped from filter names");
+                var badPreset = new PhotoFilterPreset { name = "Bad", contrast = float.NaN, saturation = float.PositiveInfinity, fade = float.NaN };
+                var badStrip = new Rgb[8 * 8 * 8];
+                LutBuilder.Fill(FilterStore.ToSpec(badPreset, null), 8, badStrip);
+                Check(badStrip.All(x => !float.IsNaN(x.R) && !float.IsInfinity(x.R) && x.R >= 0f && x.R <= 1f),
+                      "non-finite filter preset fields are sanitized before building the colour table");
             }
             finally
             {

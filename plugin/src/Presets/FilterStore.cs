@@ -24,7 +24,6 @@ namespace LightGreen.Presets
         internal PhotoFilterPreset Preset;
         internal string CubePath;   // the .cube file it uses, or null
         private FilterSpec _spec;
-        private Task<CubeLut> _reading;
 
         /// <summary>
         /// The colour part, or false while its .cube is still being read (call again next frame). A .cube that can't be
@@ -39,18 +38,7 @@ namespace LightGreen.Presets
                 spec = _spec = FilterStore.ToSpec(Preset, null);
                 return true;
             }
-            if (_reading == null)
-            {
-                string path = CubePath;
-                _reading = Task.Run(() => FilterStore.ReadCube(path));
-                return false;
-            }
-            if (!_reading.IsCompleted) return false;
-
-            CubeLut cube = null;
-            if (_reading.Status == TaskStatus.RanToCompletion) cube = _reading.Result;
-            else FilterStore.CubeFailed(this, _reading.Exception?.GetBaseException());
-            _reading = null;
+            if (!FilterStore.TryGetCube(this, out CubeLut cube)) return false;
             spec = _spec = FilterStore.ToSpec(Preset, cube);
             FilterStore.CubeInUse(this);
             return true;
@@ -60,7 +48,6 @@ namespace LightGreen.Presets
         internal void Forget()
         {
             _spec = null;
-            _reading = null;   // a read still going finishes on its own and is dropped
         }
     }
 
@@ -90,14 +77,24 @@ namespace LightGreen.Presets
         private static FilterFile _file = DefaultFilters.Create();
         private static bool _fileWasEmpty;
         private static string _folderFingerprint = "";
+        private struct FolderScan
+        {
+            internal string Fingerprint;
+            internal Exception Error;
+        }
+
         // The .cube folder is looked at on a worker thread: listing it and reading each file's size and time took
         // 10-15 ms with 439 files, once a second, which was a steady hitch.
-        private static Task<string> _folderCheck;
-        private static volatile Exception _folderError;
+        private static Task<FolderScan> _folderCheck;
+        private static int _folderCheckRevision;
         private static float _nextFolderCheck;
         private static int _fromJson;
         private static ManualLogSource _log;
         private static FilterEntry _withCube;   // the one filter whose .cube is in memory
+        // At most one .cube read runs at a time, so stepping past many files doesn't launch a read for each or keep skipped cubes in memory.
+        private static FilterEntry _readingEntry;
+        private static int _readingRevision;
+        private static Task<CubeLut> _readingTask;
 
         internal static void Load(ManualLogSource log)
         {
@@ -162,10 +159,20 @@ namespace LightGreen.Presets
                 _log.LogError($"Couldn't reload the photo filters ({e.Message}); keeping the previous ones.");
             }
 
-            if (FolderChanged()) changed = true;
-            if (!changed) return;
-            Rebuild(announce: false);
-            _log.LogInfo($"Photo filters reloaded: {Summary()}.");
+            try
+            {
+                // Observe and discard any completed .cube read whose filter revision was replaced.
+                if (_readingTask != null && _readingTask.IsCompleted && _readingRevision != Revision)
+                    DropFinishedRead(null);
+                if (FolderChanged()) changed = true;
+                if (!changed) return;
+                Rebuild(announce: false);
+                _log.LogInfo($"Photo filters reloaded: {Summary()}.");
+            }
+            catch (Exception e)
+            {
+                _log.LogError($"Couldn't refresh the photo filters: {e}");
+            }
         }
 
         /// <summary>The filter with this name, or null for None or a name that isn't there.</summary>
@@ -193,8 +200,9 @@ namespace LightGreen.Presets
 
             foreach (PhotoFilterPreset preset in _file.filters)
             {
-                if (preset == null || string.IsNullOrWhiteSpace(preset.name)) continue;
-                string name = preset.name.Trim();
+                if (preset == null) continue;
+                string name = SanitizeName(preset.name);
+                if (name.Length == 0) continue;
                 if (string.Equals(name, NoFilter, StringComparison.OrdinalIgnoreCase) || _entries.ContainsKey(name))
                 {
                     _log.LogWarning($"Photo filters: skipped a second filter called \"{name}\".");
@@ -234,6 +242,50 @@ namespace LightGreen.Presets
             _names.Add(name);
         }
 
+        /// <summary>
+        /// Observes and drops a completed .cube read that is no longer wanted (e.g. player stepped to None, a JSON
+        /// filter, or another .cube, or filters reloaded), so an unused CubeLut isn't retained in memory.
+        /// </summary>
+        internal static void DropFinishedRead(FilterEntry wanted)
+        {
+            if (_readingTask == null || !_readingTask.IsCompleted) return;
+            if (_readingEntry == wanted && _readingRevision == Revision) return;
+            _ = _readingTask.Exception;
+            _readingTask = null;
+            _readingEntry = null;
+        }
+
+        /// <summary>
+        /// Reads at most one .cube file at a time on a worker thread. If the player stepped past an earlier .cube
+        /// before it finished, its result is dropped as soon as it finishes and the newly wanted one starts.
+        /// </summary>
+        internal static bool TryGetCube(FilterEntry entry, out CubeLut cube)
+        {
+            cube = null;
+            if (_readingTask != null)
+            {
+                if (!_readingTask.IsCompleted) return false;
+                Task<CubeLut> done = _readingTask;
+                FilterEntry finishedFor = _readingEntry;
+                int revision = _readingRevision;
+                _readingTask = null;
+                _readingEntry = null;
+                if (finishedFor == entry && revision == Revision)
+                {
+                    if (done.Status == TaskStatus.RanToCompletion) cube = done.Result;
+                    else CubeFailed(entry, done.Exception?.GetBaseException());
+                    return true;
+                }
+                // Stepped past or reloaded while reading: observe any fault and drop the unused cube.
+                _ = done.Exception;
+            }
+            string path = entry.CubePath;
+            _readingEntry = entry;
+            _readingRevision = Revision;
+            _readingTask = Task.Run(() => ReadCube(path));
+            return false;
+        }
+
         /// <summary>Reads and parses a .cube file, line by line and size-capped. Runs on a worker thread: nothing of Unity's.</summary>
         internal static CubeLut ReadCube(string path)
         {
@@ -255,12 +307,17 @@ namespace LightGreen.Presets
         private static Dictionary<string, string> ReadFolder()
         {
             var cubes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            _folderFingerprint = FolderFingerprint();
+            FolderScan scan = ScanFolder(_folderFingerprint);
+            _folderFingerprint = scan.Fingerprint;
+            if (scan.Error != null)
+                CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", scan.Error);
             if (!Directory.Exists(FolderPath)) return cubes;
             string[] files;
             try
             {
-                files = Directory.GetFiles(FolderPath, "*.cube");
+                files = Directory.EnumerateFiles(FolderPath)
+                    .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
             }
             catch (Exception e)
             {
@@ -284,11 +341,34 @@ namespace LightGreen.Presets
         }
 
         /// <summary>
-        /// A .cube file's filter name: its file name without .cube, and without spaces at either end. Names are looked up
-        /// trimmed (Filters.Filter, F11), so "Omega Derry .cube" kept its space and couldn't be picked.
+        /// A .cube file's filter name: its file name without a trailing .cube (keeping any other dots, e.g.
+        /// "Film.v1.2.cube" → "Film.v1.2"), without control characters, and without spaces at either end.
         /// </summary>
-        internal static string CubeName(string path) =>
-            string.IsNullOrWhiteSpace(path) ? "" : Path.GetFileNameWithoutExtension(path.Trim()).Trim();
+        internal static string CubeName(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            string name = Path.GetFileName(path.Trim());
+            if (name.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(0, name.Length - 5);
+            return SanitizeName(name);
+        }
+
+        /// <summary>
+        /// Strips control characters (newlines can break out of BepInEx's "# Acceptable values:" comment line in the
+        /// config file) and trims whitespace at either end.
+        /// </summary>
+        internal static string SanitizeName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            var sb = new StringBuilder(Math.Min(name.Length, 128));
+            foreach (char c in name)
+            {
+                if (c < ' ' || c == '\x7f') continue;
+                sb.Append(c);
+                if (sb.Length == 128) break;
+            }
+            return sb.ToString().Trim();
+        }
 
         /// <summary>
         /// Whether the last look at the folder (on a worker thread, every 2 s) found it changed; starts the next look.
@@ -299,51 +379,58 @@ namespace LightGreen.Presets
             if (_folderCheck != null)
             {
                 if (!_folderCheck.IsCompleted) return false;
-                string found = _folderCheck.Status == TaskStatus.RanToCompletion ? _folderCheck.Result : _folderFingerprint;
+                Task<FolderScan> done = _folderCheck;
+                int startedAt = _folderCheckRevision;
                 _folderCheck = null;
-                Exception error = _folderError;
-                if (error != null)
+                if (done.Status != TaskStatus.RanToCompletion)
                 {
-                    _folderError = null;
-                    CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", error);
+                    Exception fault = done.Exception?.GetBaseException();
+                    if (fault != null) CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", fault);
+                    return false;
                 }
-                return found != _folderFingerprint;
+                FolderScan scan = done.Result;
+                if (scan.Error != null)
+                    CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", scan.Error);
+                // If Rebuild() ran while this scan was in flight, its fingerprint is already newer.
+                if (startedAt != Revision) return false;
+                return scan.Fingerprint != _folderFingerprint;
             }
             if (Time.unscaledTime < _nextFolderCheck) return false;
             _nextFolderCheck = Time.unscaledTime + 2f;
             string previous = _folderFingerprint;
-            _folderCheck = Task.Run(() => FolderFingerprint(previous));
+            string folder = FolderPath;
+            _folderCheckRevision = Revision;
+            _folderCheck = Task.Run(() => ScanFolder(previous, folder));
             return false;
         }
 
         /// <summary>The .cube files' names, sizes and times, to notice a file added, removed or saved.</summary>
-        private static string FolderFingerprint() => FolderFingerprint(_folderFingerprint);
-
-        /// <param name="fallback">What to return when the folder can't be read (the last fingerprint).</param>
-        private static string FolderFingerprint(string fallback)
+        private static FolderScan ScanFolder(string fallback, string folder = null)
         {
+            string dir = folder ?? FolderPath;
             try
             {
-                if (!Directory.Exists(FolderPath)) return "";
+                if (!Directory.Exists(dir)) return new FolderScan { Fingerprint = "" };
                 var sb = new StringBuilder();
-                foreach (string path in Directory.GetFiles(FolderPath, "*.cube").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                foreach (string path in Directory.EnumerateFiles(dir)
+                             .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
                     var info = new FileInfo(path);
                     sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append(';');
                 }
-                return sb.ToString();
+                return new FolderScan { Fingerprint = sb.ToString() };
             }
             catch (Exception e)
             {
-                _folderError = e;   // logged on the game's thread (FolderChanged)
-                return fallback;
+                return new FolderScan { Fingerprint = fallback, Error = e };
             }
         }
 
         internal static FilterSpec ToSpec(PhotoFilterPreset p, CubeLut cube) => new FilterSpec
         {
             Cube = cube,
-            ChannelMixer = p.channelMixer != null && p.channelMixer.Length == 9 ? p.channelMixer : null,
+            ChannelMixer = p.channelMixer != null && p.channelMixer.Length == 9 && p.channelMixer.All(Finite) ? p.channelMixer : null,
             Warmth = Clamp(p.warmth, -1f, 1f),
             Tint = Clamp(p.tint, -1f, 1f),
             Brightness = Clamp(p.brightness, -1f, 1f),
@@ -363,8 +450,10 @@ namespace LightGreen.Presets
             Posterize = p.posterize >= 2 ? Math.Min(p.posterize, 64) : 0,
         };
 
-        private static Rgb ToRgb(Color c) => new Rgb(c.r, c.g, c.b);
+        private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
 
-        private static float Clamp(float v, float min, float max) => float.IsNaN(v) ? 0f : Mathf.Clamp(v, min, max);
+        private static Rgb ToRgb(Color c) => new Rgb(Rgb.Clamp01(c.r), Rgb.Clamp01(c.g), Rgb.Clamp01(c.b));
+
+        private static float Clamp(float v, float min, float max) => !Finite(v) ? 0f : Mathf.Clamp(v, min, max);
     }
 }

@@ -54,6 +54,7 @@ namespace LightGreen.Systems
         {
             string wanted = Settings.Filter.Value;
             FilterEntry entry = FilterStore.Find(wanted);
+            FilterStore.DropFinishedRead(entry);
             if (entry == null && !string.IsNullOrWhiteSpace(wanted) &&
                 !string.Equals(wanted.Trim(), FilterStore.NoFilter, StringComparison.OrdinalIgnoreCase))
                 Plugin.LogChange("filter:missing", $"Photo filter \"{wanted}\" isn't in {System.IO.Path.GetFileName(FilterStore.FilePath)} " +
@@ -197,6 +198,8 @@ namespace LightGreen.Systems
             if (_lut != null) UnityEngine.Object.Destroy(_lut);
             _lut = null;
             _lutSize = 0;
+            _job = null;
+            Active = null;
         }
     }
 }

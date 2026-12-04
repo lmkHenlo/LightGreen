@@ -50,7 +50,12 @@ namespace LightGreen.Core
             if (pairs == null || pairs.Length < 4) return null;
             int n = pairs.Length / 2;
             var points = new (float x, float y)[n];
-            for (int i = 0; i < n; i++) points[i] = (Rgb.Clamp01(pairs[2 * i]), pairs[2 * i + 1]);
+            for (int i = 0; i < n; i++)
+            {
+                float py = pairs[2 * i + 1];
+                if (float.IsNaN(py) || float.IsInfinity(py)) return null;
+                points[i] = (Rgb.Clamp01(pairs[2 * i]), py);
+            }
             Array.Sort(points, (a, b) => a.x.CompareTo(b.x));
 
             // Drop points on the same x as the one before.

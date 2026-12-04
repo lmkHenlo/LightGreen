@@ -107,12 +107,14 @@ if ($Test) {
             ForEach-Object { Write-Host $_.ToString() }
         if (-not $testRes.Success) { throw "The offline checks failed to build." }
         # Run in a PowerShell of their own, so each run loads a fresh copy and nothing stays loaded (or locked) in this one.
-        # LoadFrom finds UnityEngine.CoreModule and BepInEx beside the checks. The exit code is the number that failed.
-        $run = "exit [Reflection.Assembly]::LoadFrom('$testDll').GetType('LightGreen.Tests.Tests').GetMethod('Run').Invoke(`$null, @())"
+        # Pass the DLL path through an environment variable so paths containing apostrophes or special characters can't break quoting.
+        $env:LIGHTGREEN_TEST_DLL = $testDll
+        $run = 'exit [Reflection.Assembly]::LoadFrom($env:LIGHTGREEN_TEST_DLL).GetType("LightGreen.Tests.Tests").GetMethod("Run").Invoke($null, @())'
         & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $run
         if ($LASTEXITCODE -ne 0) { throw "$LASTEXITCODE offline check(s) failed." }
     }
     finally {
+        Remove-Item Env:LIGHTGREEN_TEST_DLL -ErrorAction SilentlyContinue
         Remove-Item $testDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
@@ -132,6 +134,8 @@ if ($Package) {
     # The manifest, the plugin and the assembly must all say the same version.
     $pluginVersion = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'plugin/src/Plugin.cs') -Raw), 'Version = "([^"]+)"').Groups[1].Value
     if ($pluginVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, Plugin.cs says $pluginVersion." }
+    $asmVersion = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'plugin/src/AssemblyInfo.cs') -Raw), 'AssemblyInformationalVersion\("([^"]+)"\)').Groups[1].Value
+    if ($asmVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, AssemblyInfo.cs says $asmVersion." }
 
     $staging = Join-Path ([IO.Path]::GetTempPath()) "LightGreen-package-$version"
     if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
