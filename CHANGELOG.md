@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
 ### Changed
 
 - Hotkeys (`F8`–`F11`) are ignored while typing in chat or an input field (such as a config editor overlay), so typing doesn't toggle effects or step filters.
@@ -159,7 +161,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.0...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.2.0...v0.3.0
