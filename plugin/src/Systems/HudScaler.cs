@@ -37,14 +37,28 @@ namespace LightGreen.Systems
     /// </summary>
     internal sealed class HudScaler
     {
-        /// <summary>Whether the [HUD] sizes apply: LightGreen on and ToggleKey at on or HUD only.</summary>
-        internal static bool Active;
+        /// <summary>Whether the [HUD] sizes (or no-HUD override) apply: LightGreen enabled and ToggleKey not at off.</summary>
+        internal static bool Active { get; private set; }
 
-        /// <summary>A HUD group's scale now: its setting while active, 1 otherwise.</summary>
-        internal static float Scale(HudPart part) => Active ? HudMath.Scale(Settings.Hud[(int)part].Value) : 1f;
+        /// <summary>Whether ToggleKey is in a no-HUD mode (hides all HUD groups except Chat, which keeps its [HUD] size).</summary>
+        internal static bool HideAll { get; private set; }
 
-        /// <summary>Whether a HUD group is hidden now (its setting at 0 while active).</summary>
-        internal static bool Hides(HudPart part) => Active && Settings.Hud[(int)part].Value <= 0;
+        /// <summary>Updates Active and HideAll during Update(), restoring markers before PreLateUpdate when leaving no-HUD.</summary>
+        internal static void SetState(bool active, bool hideAll)
+        {
+            bool leavingHideAll = HideAll && (!hideAll || !active);
+            Active = active;
+            HideAll = active && hideAll;
+            if (leavingHideAll) HudPatches.RestoreMarkers();
+        }
+
+        /// <summary>A HUD group's scale now: hidden while HideAll (except Chat), its setting while active, 1 otherwise.</summary>
+        internal static float Scale(HudPart part) =>
+            !Active ? 1f : HideAll && part != HudPart.Chat ? HudMath.Hidden : HudMath.Scale(Settings.Hud[(int)part].Value);
+
+        /// <summary>Whether a HUD group is hidden now (HideAll except Chat, or its setting at 0 while active).</summary>
+        internal static bool Hides(HudPart part) =>
+            Active && ((HideAll && part != HudPart.Chat) || Settings.Hud[(int)part].Value <= 0);
 
         /// <summary>One element to scale, its group, and the other group's element it sits inside, if any.</summary>
         private struct Target
@@ -89,15 +103,9 @@ namespace LightGreen.Systems
         private readonly HashSet<Transform> _scanNow = new HashSet<Transform>();
         private readonly List<Transform> _scanStale = new List<Transform>();
         private static readonly List<Root> ScanRoots = new List<Root>();
-        private static readonly List<WindInfoUi> ScanWinds = new List<WindInfoUi>();
         private static readonly List<Transform> ScanBars = new List<Transform>();
-        private static readonly List<RestartPrompt> ScanRestarts = new List<RestartPrompt>();
-        private static readonly List<SpeedBoostWheelUi> ScanSpeedBoosts = new List<SpeedBoostWheelUi>();
-        private static readonly List<QuickChatUi> ScanQuickChats = new List<QuickChatUi>();
-        private static readonly List<Reticle> ScanReticles = new List<Reticle>();
-        private static readonly List<TargetReticleUi> ScanTargetReticles = new List<TargetReticleUi>();
-        private static readonly List<TutorialPromptUi> ScanPrompts = new List<TutorialPromptUi>();
-        private static readonly List<TutorialObjectiveUi> ScanObjectives = new List<TutorialObjectiveUi>();
+        private static readonly List<MonoBehaviour> ScanBehaviours = new List<MonoBehaviour>();
+        private static readonly List<WindInfoUi> ScanWinds = new List<WindInfoUi>();
 
         internal void Hook()
         {
@@ -111,6 +119,9 @@ namespace LightGreen.Systems
             if (!_hooked) return;
             Canvas.willRenderCanvases -= OnWillRenderCanvases;
             _hooked = false;
+            Active = false;
+            HideAll = false;
+            _wasActive = false;
             RestoreAll();
         }
 
@@ -120,6 +131,8 @@ namespace LightGreen.Systems
             _scansLeft = ScanDelays.Length;
             _nextScan = Time.unscaledTime + ScanDelays[0];
             _fullNext = true;
+            // Drop cached scene transforms when inactive so map/hole changes while Off never retain old scene objects.
+            if (!Active) ClearCache();
         }
 
         private static readonly int Timing = WorkTiming.Part("HUD sizes");
@@ -132,15 +145,20 @@ namespace LightGreen.Systems
             {
                 if (!Active)
                 {
-                    if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreAll();
+                    if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreHeld();
                     _wasActive = false;
                     return;
                 }
                 if (!_wasActive)
                 {
                     _wasActive = true;
-                    Rescan();
-                    _nextScan = 0f;
+                    // Reuse cached targets across F8 Off toggles on the same hole (chat notices change canvas.hierarchyCount,
+                    // so don't force a rescan unless the cache was cleared on hole/biome change or a target went null).
+                    if (_targets.Count == 0)
+                    {
+                        Rescan();
+                        _nextScan = 0f;
+                    }
                 }
                 if (Time.unscaledTime >= _nextScan) Scan();
 
@@ -261,6 +279,9 @@ namespace LightGreen.Systems
             finally
             {
                 ScanRoots.Clear();
+                ScanBars.Clear();
+                ScanBehaviours.Clear();
+                ScanWinds.Clear();
                 _scanTargets.Clear();
                 _scanClaimed.Clear();
                 _scanPartOf.Clear();
@@ -291,7 +312,6 @@ namespace LightGreen.Systems
         {
             canvases.Clear();
             ScanRoots.Clear();
-            ScanWinds.Clear();
             ScanBars.Clear();
 
             void Add(HudPart part, Transform transform, bool aboutPivot = false, bool own = false, bool whole = false)
@@ -366,42 +386,54 @@ namespace LightGreen.Systems
             if (JumboBurgerGiantFormTimerManager.HasInstance && JumboBurgerGiantFormTimerManager.Instance != null && InCanvases(JumboBurgerGiantFormTimerManager.Instance.transform))
                 containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.GiantTimer, JumboBurgerGiantFormTimerManager.Instance.transform));
 
-            // Query only the few non-singleton HUD types on the active HUD canvas(es).
+            // One single pass over each active HUD canvas for the 8 non-singleton HUD types (avoids 8 separate
+            // traversals or 8 global FindObjectsByType calls while still finding inactive children).
+            ScanWinds.Clear();
             for (int i = 0; i < canvases.Count; i++)
             {
-                Transform canvas = canvases[i];
-                canvas.GetComponentsInChildren(true, ScanWinds);
-                foreach (WindInfoUi wind in ScanWinds)
+                canvases[i].GetComponentsInChildren(true, ScanBehaviours);
+                for (int b = 0; b < ScanBehaviours.Count; b++)
                 {
-                    bool inBar = false;
-                    foreach (Transform bar in ScanBars)
-                        if (wind.transform.IsChildOf(bar)) { inBar = true; break; }
-                    if (!inBar) Add(HudPart.SwingWind, wind.transform);
+                    switch (ScanBehaviours[b])
+                    {
+                        case WindInfoUi wind:
+                            ScanWinds.Add(wind);
+                            break;
+                        case RestartPrompt prompt:
+                            Add(HudPart.RestartPrompt, prompt.transform);
+                            break;
+                        case SpeedBoostWheelUi wheel:
+                            Add(HudPart.SpeedBoost, wheel.transform);
+                            break;
+                        case QuickChatUi quickChat:
+                            Add(HudPart.QuickChat, quickChat.transform, whole: true);
+                            break;
+                        case Reticle reticle:
+                            Add(HudPart.Reticles, reticle.transform, aboutPivot: true);
+                            break;
+                        case TargetReticleUi target:
+                            Add(HudPart.Reticles, target.transform, aboutPivot: true);
+                            break;
+                        case TutorialPromptUi hint:
+                            Add(HudPart.Hints, hint.transform);
+                            break;
+                        case TutorialObjectiveUi objective:
+                            Add(HudPart.Hints, objective.transform);
+                            break;
+                    }
                 }
-                canvas.GetComponentsInChildren(true, ScanRestarts);
-                foreach (RestartPrompt prompt in ScanRestarts) Add(HudPart.RestartPrompt, prompt.transform);
-                canvas.GetComponentsInChildren(true, ScanSpeedBoosts);
-                foreach (SpeedBoostWheelUi wheel in ScanSpeedBoosts) Add(HudPart.SpeedBoost, wheel.transform);
-                canvas.GetComponentsInChildren(true, ScanQuickChats);
-                foreach (QuickChatUi quickChat in ScanQuickChats) Add(HudPart.QuickChat, quickChat.transform, whole: true);
-                canvas.GetComponentsInChildren(true, ScanReticles);
-                foreach (Reticle reticle in ScanReticles) Add(HudPart.Reticles, reticle.transform, aboutPivot: true);
-                canvas.GetComponentsInChildren(true, ScanTargetReticles);
-                foreach (TargetReticleUi target in ScanTargetReticles) Add(HudPart.Reticles, target.transform, aboutPivot: true);
-                canvas.GetComponentsInChildren(true, ScanPrompts);
-                foreach (TutorialPromptUi hint in ScanPrompts) Add(HudPart.Hints, hint.transform);
-                canvas.GetComponentsInChildren(true, ScanObjectives);
-                foreach (TutorialObjectiveUi objective in ScanObjectives) Add(HudPart.Hints, objective.transform);
             }
-            ScanBars.Clear();
+            for (int w = 0; w < ScanWinds.Count; w++)
+            {
+                WindInfoUi wind = ScanWinds[w];
+                bool inBar = false;
+                for (int i = 0; i < ScanBars.Count; i++)
+                    if (wind.transform.IsChildOf(ScanBars[i])) { inBar = true; break; }
+                if (!inBar) Add(HudPart.SwingWind, wind.transform);
+            }
+            ScanBehaviours.Clear();
             ScanWinds.Clear();
-            ScanRestarts.Clear();
-            ScanSpeedBoosts.Clear();
-            ScanQuickChats.Clear();
-            ScanReticles.Clear();
-            ScanTargetReticles.Clear();
-            ScanPrompts.Clear();
-            ScanObjectives.Clear();
+            ScanBars.Clear();
 
             return ScanRoots;
         }
@@ -409,12 +441,24 @@ namespace LightGreen.Systems
         /// <summary>The HUD's canvases: the gameplay screen-space UI (the one shown, or the Driving Range's).</summary>
         private static IEnumerable<Transform> HudCanvases()
         {
+            if (GameplayScreenspaceUiCanvas.HasInstance && GameplayScreenspaceUiCanvas.Instance != null &&
+                GameplayScreenspaceUiCanvas.Instance.gameObject.activeInHierarchy)
+            {
+                yield return GameplayScreenspaceUiCanvas.Instance.transform.root;
+                yield break;
+            }
             var seen = new HashSet<Transform>();
             foreach (GameplayScreenspaceUiCanvas canvas in
                      Object.FindObjectsByType<GameplayScreenspaceUiCanvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (canvas != null && seen.Add(canvas.transform.root)) yield return canvas.transform.root;
             if (seen.Count > 0) yield break;
             // Not found by its component: the progress bar's canvas instead.
+            if (HoleProgressBarUi.HasInstance && HoleProgressBarUi.Instance != null &&
+                HoleProgressBarUi.Instance.gameObject.activeInHierarchy)
+            {
+                yield return HoleProgressBarUi.Instance.transform.root;
+                yield break;
+            }
             foreach (HoleProgressBarUi bar in Object.FindObjectsByType<HoleProgressBarUi>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (bar != null && seen.Add(bar.transform.root)) yield return bar.transform.root;
         }
@@ -604,15 +648,25 @@ namespace LightGreen.Systems
             _held.Remove(piece);
         }
 
-        internal void RestoreAll()
+        private void RestoreHeld()
         {
             foreach (Transform piece in new List<Transform>(_held.Keys)) Restore(piece);
             _held.Clear();
+            HudPatches.RestoreMarkers();
+        }
+
+        private void ClearCache()
+        {
             _targets.Clear();
             _containers.Clear();
             _canvases.Clear();
             _canvasCounts.Clear();
-            HudPatches.RestoreMarkers();
+        }
+
+        internal void RestoreAll()
+        {
+            RestoreHeld();
+            ClearCache();
         }
 
         private static bool Same(Vector3 a, Vector3 b) =>
