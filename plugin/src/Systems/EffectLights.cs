@@ -162,7 +162,8 @@ namespace LightGreen.Systems
                     // Full while the trail plays (after a short rise), then out over Seconds; never past 15 s.
                     level = Mathf.Clamp01((now - a.Start) / 0.05f);
                     if (a.Stopped >= 0f) level *= 1f - (now - a.Stopped) / a.Look.Seconds;
-                    if (level <= 0f || now - a.Start > 15f) { _active.RemoveAt(i); continue; }
+                    if ((a.Stopped >= 0f && level <= 0f) || now - a.Start > 15f) { _active.RemoveAt(i); continue; }
+                    if (level <= 0f) continue;
                 }
                 else
                 {

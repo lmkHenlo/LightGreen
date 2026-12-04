@@ -369,11 +369,12 @@ namespace LightGreen.Systems
         /// <summary>Off: snow prints fade out over a second, and new prints are the game's.</summary>
         public void Restore()
         {
-            if (!_active && _live.Count == 0) return;
+            if (!_active && _live.Count == 0 && _printsByEffect.Count == 0) return;
             _active = false;
             foreach (Entry e in _live)
                 if (!Finished(e)) FadeOut(e.Effect, TrimFadeSeconds);
             _live.Clear();
+            _printsByEffect.Clear();
         }
     }
 }
