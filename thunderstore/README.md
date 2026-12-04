@@ -18,7 +18,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 - **Lens effects.** A lens flare toward a low sun, a miniature (tilt-shift) look for the hole overview flyover, and depth of field in photo mode. Vignette and chromatic aberration are there too, off by default.
 - **Photo filters.** Mono, Sepia, Faded Film, Teal & Orange, Toy Camera and more, stepped through with **F11**, on top of the rest of the look. Your own `.cube` LUTs work too. The HUD isn't filtered.
 - **HUD sizes.** Each part of the HUD (progress bar, wind, markers, item bar, power meter, chat, scoreboard, name tags and more) has its own size from 0 (hidden) to 100 %.
-- **F8** steps between LightGreen on, HUD only (the game's own look with your HUD sizes) and off, to compare with the game's own look.
+- **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back).
 
 ## Table of Contents
 
@@ -56,7 +56,7 @@ Super Battle Golf/
 ## Usage
 
 1. Start a hole. LightGreen is on from the start.
-2. Press **F9** to change the time of day, **F8** to step between LightGreen on, HUD only and off, **F10** to step the weather (clear, rain, cartoon rain, snow), and **F11** to step through the photo filters (**Shift+F11** goes back). Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `General.Notices` moves it to the top-left corner or turns it off.
+2. Press **F9** to change the time of day, **F8** to step views (on, HUD only, off, on no HUD, off no HUD; **Shift+F8** goes back), **F10** to step the weather (clear, rain, cartoon rain, snow), and **F11** to step through the photo filters (**Shift+F11** goes back). Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `General.Notices` moves it to the top-left corner or turns it off.
 3. Change anything else in `BepInEx/config/com.lightgreen.cfg` (in r2modman: **Config editor**). It's reloaded within a second when you save it, so you can tune while you play. For example, to turn rain on:
 
 ```ini
@@ -70,7 +70,7 @@ Rain = 1
 | `General.Notices` | `Chat` | Where LightGreen says what a key or a config edit changed. `Chat`: a line in the game's chat box, seen only by you (with no chat box, the top-left corner). `Screen`: the top-left corner. `Off`: nowhere. |
 | `General.NoticeDelay` | `0.5` | Chat only: seconds (0–2) to wait after the last change before posting, so stepping through filters posts one line. `0` posts each change at once. |
 | `General.TimingLog` | `false` | For finding hitches: every 10 s, logs frames much longer than usual, how much of each was LightGreen's, garbage collections and the managed heap size. Frames where LightGreen takes over 2 ms are logged even when off. |
-| `Keys.ToggleKey` | `F8` | Steps LightGreen while you play: on, HUD only (the game's own look with your HUD sizes), off. |
+| `Keys.ToggleKey` | `F8` | Steps LightGreen while you play (with Shift, the previous step): `on`, `HUD only` (vanilla visuals with `[HUD]` sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), `off, no HUD` (vanilla visuals with the HUD hidden except chat). |
 | `Keys.TimeKey` | `F9` | Steps through the times of day. |
 | `Keys.RainKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again, each as heavy as it last was (or 1). |
 | `Keys.FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). |
@@ -138,7 +138,7 @@ Each part of the HUD has its own size in the `[HUD]` section, in percent: 100 (t
 | `GiantTimer` | The Jumbo Burger giant-form countdown |
 | `Hints` | The game's tip pop-ups ("Cancel Swing") and the tutorial's objective box |
 
-**F8** steps through three views: LightGreen on, then HUD only (the game's own look with your HUD sizes), then off (the game's own look and HUD).
+**F8** steps through five views (**Shift+F8** goes back): `on` (LightGreen with your HUD sizes), `HUD only` (vanilla visuals with your HUD sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), and `off, no HUD` (vanilla visuals with the HUD hidden except chat).
 
 ### Photo filters
 

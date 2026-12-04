@@ -45,6 +45,7 @@ namespace LightGreen
         internal const string ExpectedUnity = "6000.3.27f2";
 
         internal static ManualLogSource Log;
+        private static Plugin _instance;
 
         private readonly FeatureHost _features = new FeatureHost();
         private readonly EnvironmentController _environment = new EnvironmentController();
@@ -61,10 +62,13 @@ namespace LightGreen
         private readonly HudScaler _hud = new HudScaler();
         private Harmony _harmony;
 
-        /// <summary>ToggleKey's steps: LightGreen on; the game's own look with the [HUD] sizes; the game's own look.</summary>
-        private enum View { On, HudOnly, Off }
+        /// <summary>ToggleKey's steps: LightGreen on; HUD only; off; LightGreen with no HUD; vanilla with no HUD.</summary>
+        private enum View { On, HudOnly, Off, OnNoHud, OffNoHud }
+        private const int ViewCount = 5;
 
         private View _view = View.On;
+        private bool VisualsOn => _view == View.On || _view == View.OnNoHud;
+        private bool HideAllHud => _view == View.OnNoHud || _view == View.OffNoHud;
         private float _nextConfigCheck;
         private DateTime _configWriteTime;
         /// <summary>A key press changed a setting and the file isn't saved yet: it is, <see cref="SaveDelay"/> after the last.</summary>
@@ -94,6 +98,7 @@ namespace LightGreen
 
         private void Awake()
         {
+            _instance = this;
             Log = Logger;
             CoreLog.Source = Logger;
             Settings.Bind(Config);
@@ -145,6 +150,7 @@ namespace LightGreen
             new PatchModule(typeof(HudPatches.NameTagPatch), "Hook: HUD name tags").TryApply(_harmony, Log);
             new PatchModule(typeof(HudPatches.PopupPatch), "Hook: HUD pop-up words").TryApply(_harmony, Log);
             BallGlow.Hooked = new PatchModule(typeof(BallGlow.AwakePatch), "Hook: Balls made").TryApply(_harmony, Log);
+            new PatchModule(typeof(ConfigSavePatch), "Hook: Config saves").TryApply(_harmony, Log);
             _hud.Hook();
 
             // A new map or hole: each feature that holds the old one's things lets go of them (IMapAware).
@@ -179,7 +185,7 @@ namespace LightGreen
                                "(Super Battle Golf 1.4.1-823). The game may have updated: some effects may not work until LightGreen does too.");
 
             Log.LogInfo($"{Name} {Version} loaded: {Application.productName} {Application.version}, Unity {Application.unityVersion}. " +
-                        $"{_features.Count} features. {Settings.ToggleKey.Value} compares with the game's own look (on, HUD only, off), " +
+                        $"{_features.Count} features. {Settings.ToggleKey.Value} steps views (on, HUD only, off, on no HUD, off no HUD; Shift goes back), " +
                         $"{Settings.TimeKey.Value} changes the time of day, {Settings.RainKey.Value} steps the weather (clear, rain, cartoon rain, snow), " +
                         $"{Settings.FilterKey.Value} changes the photo filter." +
                         (Settings.Enabled.Value ? "" : " (Off: General.Enabled = false.)"));
@@ -209,10 +215,29 @@ namespace LightGreen
             }
             WorkTiming.Add(HousekeepingTiming, start);
 
-            if (Settings.Enabled.Value && _view == View.On) _features.Apply();
+            if (Settings.Enabled.Value && VisualsOn) _features.Apply();
             else _features.Restore();
-            // The [HUD] sizes are applied just before the HUD is drawn (HudScaler); this says whether they apply.
-            HudScaler.Active = Settings.Enabled.Value && _view != View.Off;
+            // The [HUD] sizes (or no-HUD override) are applied just before the HUD is drawn (HudScaler).
+            SyncHudState();
+        }
+
+        private void SyncHudState()
+        {
+            bool enabled = Settings.Enabled.Value;
+            HudScaler.SetState(enabled && _view != View.Off, HideAllHud);
+        }
+
+        private static string ViewLabel(View view)
+        {
+            switch (view)
+            {
+                case View.On: return "on";
+                case View.HudOnly: return "HUD only";
+                case View.Off: return "off";
+                case View.OnNoHud: return "on, no HUD";
+                case View.OffNoHud: return "off, no HUD";
+                default: return "on";
+            }
         }
 
         private void ReadKeys()
@@ -220,20 +245,24 @@ namespace LightGreen
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || !Settings.Enabled.Value) return;
             bool toggle = Pressed(keyboard, Settings.ToggleKey.Value);
-            bool time = _view == View.On && Pressed(keyboard, Settings.TimeKey.Value);
-            bool rain = _view == View.On && Pressed(keyboard, Settings.RainKey.Value);
-            bool filter = _view == View.On && Pressed(keyboard, Settings.FilterKey.Value);
+            bool visuals = VisualsOn;
+            bool time = visuals && Pressed(keyboard, Settings.TimeKey.Value);
+            bool rain = visuals && Pressed(keyboard, Settings.RainKey.Value);
+            bool filter = visuals && Pressed(keyboard, Settings.FilterKey.Value);
             if (!toggle && !time && !rain && !filter) return;
             if (TypingInUi()) return;
             if (toggle)
             {
-                // On, then HUD only (the game's own look with the [HUD] sizes), then off, then on again.
-                _view = _view == View.On ? View.HudOnly : _view == View.HudOnly ? View.Off : View.On;
-                string state = _view == View.On ? "on" : _view == View.HudOnly ? "HUD only (the game's own look)" : "off (the game's own look)";
-                Log.LogInfo(state);
+                bool back = keyboard.shiftKey.isPressed;
+                int step = back ? -1 : 1;
+                _view = (View)(((int)_view + step + ViewCount) % ViewCount);
+                // Sync HUD flags before Notify so NoticeDelay = 0 reflects the new HUD/chat visibility immediately.
+                SyncHudState();
+                string state = ViewLabel(_view);
+                Log.LogInfo(state + (back ? " (ToggleKey with Shift)" : ""));
                 Notify("toggle", state);
             }
-            if (time)
+            if (time && VisualsOn)
             {
                 TimeOfDay before = Settings.Time.Value;
                 if (OwnWrite(() => { EnvironmentController.StepTime(); return Settings.Time.Value != before; }))
@@ -243,7 +272,7 @@ namespace LightGreen
                 }
                 Log.LogInfo($"Time of day: {Settings.Time.Value}");
             }
-            if (rain)
+            if (rain && VisualsOn)
             {
                 WeatherKind before = Weather.Current;
                 float beforeStrength = Weather.Strength;
@@ -255,7 +284,7 @@ namespace LightGreen
                 }
                 Log.LogInfo($"{Weather.Notice()} (RainKey).");
             }
-            if (filter)
+            if (filter && VisualsOn)
             {
                 bool back = keyboard.shiftKey.isPressed;
                 string before = Settings.Filter.Value;
@@ -320,12 +349,32 @@ namespace LightGreen
         }
 
         /// <summary>
-        /// When an in-game config editor (e.g. ReConfig) edits a LightGreen setting while SaveOnConfigSet is on, BepInEx
-        /// writes the file immediately. Record that write time so ReloadConfigIfEdited doesn't trigger a redundant reload.
+        /// Tracks in-process BepInEx ConfigFile.Save() calls for LightGreen's own config (e.g. ReConfig batch-saving with
+        /// SaveOnConfigSet = false) so ReloadConfigIfEdited doesn't redundantly reload edits already in memory.
         /// </summary>
-        private void OnConfigSettingChanged(object sender, SettingChangedEventArgs args)
+        [HarmonyPatch(typeof(ConfigFile), nameof(ConfigFile.Save))]
+        private static class ConfigSavePatch
         {
-            if (_inOwnWrite || _reloadingConfig || !Config.SaveOnConfigSet) return;
+            private static readonly PatchGuard Guard = new PatchGuard("Config save hook");
+
+            private static void Postfix(ConfigFile __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    Plugin plugin = _instance;
+                    if (plugin == null || !ReferenceEquals(__instance, plugin.Config)) return;
+                    plugin.RecordOwnConfigWrite();
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
+        private void RecordOwnConfigWrite()
+        {
             try
             {
                 if (System.IO.File.Exists(Config.ConfigFilePath))
@@ -335,6 +384,15 @@ namespace LightGreen
             {
                 // Ignored: the regular poll will catch up if needed.
             }
+        }
+
+        /// <summary>
+        /// Fallback for in-game config editors that save synchronously via SaveOnConfigSet if ConfigSavePatch isn't active.
+        /// </summary>
+        private void OnConfigSettingChanged(object sender, SettingChangedEventArgs args)
+        {
+            if (_inOwnWrite || _reloadingConfig || !Config.SaveOnConfigSet) return;
+            RecordOwnConfigWrite();
         }
 
         /// <summary>
@@ -586,6 +644,7 @@ namespace LightGreen
         private void OnDestroy()
         {
             if (_savePending) SaveNow();   // the last key press's change, when the game quits within the delay
+            _instance = null;
             PresetStore.Reloaded -= _environment.OnPresetsReloaded;
             if (Settings.Time != null && _onTimeChanged != null) Settings.Time.SettingChanged -= _onTimeChanged;
             if (Settings.Filter != null && _onFilterChanged != null) Settings.Filter.SettingChanged -= _onFilterChanged;

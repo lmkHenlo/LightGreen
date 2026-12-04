@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Two no-HUD views in the **F8** (`Keys.ToggleKey`) cycle: `on, no HUD` (LightGreen visuals with all gameplay HUD hidden except chat; `F9`–`F11` remain active) and `off, no HUD` (vanilla visuals with all gameplay HUD hidden except chat).
+- **Shift+F8** steps backward through the `Keys.ToggleKey` views (matching **Shift+F11**).
+
+### Changed
+
+- **F8** now cycles `on` → `HUD only` → `off` → `on, no HUD` → `off, no HUD` → `on`, and the `HUD only` and `off` notices no longer append `(the game's own look)`.
+- Faster HUD scans and instant `F8` toggles: non-singleton HUD components are collected in a single canvas pass with O(1) singleton canvas lookup, and stepping `F8` through `off` on the same hole reuses cached HUD targets instead of rescanning.
+
+### Fixed
+
+- In-game config editors that batch edits with `SaveOnConfigSet = false` and call `ConfigFile.Save()` directly (such as ReConfig) no longer trigger redundant `"Config reloaded."` polls a second later.
+
 ## [0.4.1] - 2026-12-04
 
 ### Changed

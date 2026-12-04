@@ -126,8 +126,9 @@ namespace LightGreen
                 "heap's size. Frames where LightGreen's work took over 2 ms are logged even when this is off.");
 
             ToggleKey = config.Bind("Keys", "ToggleKey", Key.F8,
-                "Steps LightGreen while playing, to compare with the game's own look: on, then HUD only (the game's own look " +
-                "with the [HUD] sizes), then off (the game's own look and HUD), then on again.");
+                "Steps LightGreen while playing (Shift goes back): on, HUD only (vanilla visuals with [HUD] sizes), off " +
+                "(vanilla visuals and HUD), on no HUD (LightGreen with the HUD hidden except chat), off no HUD (vanilla " +
+                "visuals with the HUD hidden except chat).");
             TimeKey = config.Bind("Keys", "TimeKey", Key.F9,
                 "Steps through the times of day (it changes TimeOfDay.Time).");
             RainKey = config.Bind("Keys", "RainKey", Key.F10,
