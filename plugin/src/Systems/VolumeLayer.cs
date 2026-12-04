@@ -375,7 +375,9 @@ namespace LightGreen.Systems
                 if (BaseVolumeField != null && PostProcessingManager.HasInstance && PostProcessingManager.Instance != null)
                 {
                     var baseVol = BaseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
-                    if (baseVol != null && baseVol.enabled) baseProfile = baseVol.sharedProfile != null ? baseVol.sharedProfile : baseVol.profile;
+                    // Match URP's Volume.profileRef without triggering Volume.profile's lazy ScriptableObject creation.
+                    if (baseVol != null && baseVol.enabled)
+                        baseProfile = baseVol.HasInstantiatedProfile() ? baseVol.profile : baseVol.sharedProfile;
                 }
                 int index = CourseManager.CurrentHoleGlobalIndex;
                 var holes = GameManager.AllCourses.allHoles;
