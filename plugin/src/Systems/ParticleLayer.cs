@@ -272,7 +272,7 @@ namespace LightGreen.Systems
                 sheet.numTilesY = spec.Tiles;
                 sheet.animation = ParticleSystemAnimationType.WholeSheet;
                 sheet.frameOverTime = new ParticleSystem.MinMaxCurve(0f);
-                sheet.startFrame = new ParticleSystem.MinMaxCurve(0f, spec.Tiles * spec.Tiles - 0.001f);
+                sheet.startFrame = new ParticleSystem.MinMaxCurve(0f, 0.9999f);
                 sheet.cycleCount = 1;
             }
 

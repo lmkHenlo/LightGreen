@@ -38,7 +38,20 @@ namespace LightGreen.Core
             "_TINTMASKENABLE_ON", "_BLOATENABLE_ON", "_SNOWENABLE_ON", "_FRESNELENABLE_ON",
         };
 
-        internal static bool IsToon(Material m) => m != null && m.shader != null && m.shader.name == ShaderName;
+        private static readonly Dictionary<int, bool> ShaderCache = new Dictionary<int, bool>();
+
+        internal static bool IsToon(Material m)
+        {
+            if (m == null) return false;
+            Shader shader = m.shader;
+            if (shader == null) return false;
+            int id = shader.GetInstanceID();
+            if (ShaderCache.TryGetValue(id, out bool isToon)) return isToon;
+            if (ShaderCache.Count >= 256) ShaderCache.Clear();
+            isToon = shader.name == ShaderName;
+            ShaderCache[id] = isToon;
+            return isToon;
+        }
 
         /// <summary>True when the build has an emissive variant for this material's features (see <see cref="EmissiveBases"/>).</summary>
         internal static bool HasVariant(Material m)

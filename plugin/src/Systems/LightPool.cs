@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using LightGreen.Core;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using Object = UnityEngine.Object;
 
 namespace LightGreen.Systems
 {
@@ -15,18 +18,22 @@ namespace LightGreen.Systems
         internal bool Shadows;
         /// <summary>How much it matters, before distance: higher wins a light when there are too many.</summary>
         internal float Priority;
-        /// <summary>0 for a point light; otherwise a spot light this wide (degrees), pointing straight down.</summary>
+        /// <summary>0 for a point light; otherwise a spot light this wide (degrees), pointing straight down unless HasRotation is set.</summary>
         internal float SpotAngle;
+        /// <summary>True when <see cref="Rotation"/> overrides the default straight-down spot orientation.</summary>
+        internal bool HasRotation;
+        /// <summary>World rotation for a directional spot light (used when <see cref="SpotAngle"/> &gt; 0 and <see cref="HasRotation"/> is true).</summary>
+        internal Quaternion Rotation;
         /// <summary>Set by the pool before it sorts: how much this light wins (see LightPool.Score).</summary>
         internal float Rank;
     }
 
     /// <summary>
-    /// A fixed set of URP lights (point, or spot pointing down) that LightGreen hands out each frame: explosions,
-    /// muzzle flashes, rocket trails, lightning and City lampposts ask for one during the frame, and
-    /// this feature, run after all of them, gives the lights to the most important (by priority, then nearness to
-    /// the camera and brightness). The few most important that ask for it cast shadows through URP's extra-light
-    /// shadow atlas. Lights nobody asked for are switched off. The game's own lights are never touched.
+    /// A fixed set of URP lights (point, or spot pointing down or aimed by Rotation) that LightGreen hands out each
+    /// frame: explosions, muzzle flashes, projectiles, beams, cart headlights, lightning and City lampposts ask for one
+    /// during the frame, and this feature, run after all of them, gives the lights to the most important (by priority,
+    /// then nearness to the camera and brightness). The few most important that ask for it cast shadows through URP's
+    /// extra-light shadow atlas. Lights nobody asked for are switched off. The game's own lights are never touched.
     ///
     /// URP only draws these with the game's Dynamic Lighting setting on (its other pipeline assets have no extra
     /// lights); with it off they cost nothing and show nothing.
@@ -45,6 +52,7 @@ namespace LightGreen.Systems
             internal bool Active;
             internal Vector3 Position;
             internal LightType Type;
+            internal Quaternion Rotation;
             internal float SpotAngle;
             internal Color Color;
             internal float Intensity;
@@ -60,6 +68,24 @@ namespace LightGreen.Systems
         private bool _broken;
 
         public string Name => "Light pool";
+
+        /// <summary>True when the pool is healthy and the active URP asset draws additional lights.</summary>
+        internal bool CanRender
+        {
+            get
+            {
+                if (_broken) return false;
+                try
+                {
+                    UniversalRenderPipelineAsset asset = UniversalRenderPipeline.asset;
+                    return asset != null && asset.additionalLightsRenderingMode != LightRenderingMode.Disabled;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
 
         /// <summary>Asks for a light this frame. Ignored outside a hole, with LightGreen off, or if the pool failed.</summary>
         internal void Request(LightRequest request)
@@ -118,17 +144,26 @@ namespace LightGreen.Systems
                     light.transform.position = r.Position;
                     s.Position = r.Position;
                 }
-                if (!s.Active || s.Type != type)
+                bool typeChanged = !s.Active || s.Type != type;
+                if (typeChanged)
                 {
                     light.type = type;
-                    if (type == LightType.Spot) light.transform.rotation = DownRotation;
                     s.Type = type;
                 }
-                if (type == LightType.Spot && (!s.Active || !Mathf.Approximately(s.SpotAngle, r.SpotAngle)))
+                if (type == LightType.Spot)
                 {
-                    light.spotAngle = r.SpotAngle;
-                    light.innerSpotAngle = r.SpotAngle * 0.6f;
-                    s.SpotAngle = r.SpotAngle;
+                    Quaternion wantedRotation = r.HasRotation ? r.Rotation : DownRotation;
+                    if (typeChanged || s.Rotation != wantedRotation)
+                    {
+                        light.transform.rotation = wantedRotation;
+                        s.Rotation = wantedRotation;
+                    }
+                    if (typeChanged || !Mathf.Approximately(s.SpotAngle, r.SpotAngle))
+                    {
+                        light.spotAngle = r.SpotAngle;
+                        light.innerSpotAngle = r.SpotAngle * 0.6f;
+                        s.SpotAngle = r.SpotAngle;
+                    }
                 }
                 if (!s.Active || s.Color != r.Color)
                 {
@@ -171,7 +206,7 @@ namespace LightGreen.Systems
         private static readonly System.Comparison<LightRequest> ByRank = (a, b) => b.Rank.CompareTo(a.Rank);
 
         private static float Score(LightRequest r, Vector3 eye) =>
-            r.Priority * 1000f + r.Intensity * r.Range / (1f + Vector3.Distance(r.Position, eye) / 30f);
+            r.Priority * 1000f + Mathf.Log(1f + r.Intensity * r.Range) * 4f / (1f + Vector3.Distance(r.Position, eye) / 30f);
 
         private void EnsureLights()
         {

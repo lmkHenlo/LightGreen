@@ -167,7 +167,7 @@ namespace LightGreen.Presets
         /// Raised when the defaults change. A presets file with an older version is backed up and replaced,
         /// so tuned defaults reach players who never edited it.
         /// </summary>
-        internal const int Version = 6;
+        internal const int Version = 7;
 
         internal static PresetFile Create() => new PresetFile
         {
@@ -180,6 +180,7 @@ namespace LightGreen.Presets
                 new BiomePreset { biome = "Desert", shadeTint = new Color(0.85f, 0.55f, 0.45f), shadeTintStrength = 0.35f, fogStart = 0.7f, fogEnd = 0.6f, fogColorBlend = 0.5f, temperature = 2f, saturation = 1f, contrast = 2f },
                 new BiomePreset { biome = "Snow", shadeTint = new Color(0.55f, 0.55f, 1f), shadeTintStrength = 0.4f, fogStart = 0.75f, fogEnd = 0.65f, fogColorBlend = 0.5f, temperature = -4f, saturation = 2f, glints = 2.5f },
                 new BiomePreset { biome = "City", shadeTint = new Color(0.6f, 0.5f, 0.95f), shadeTintStrength = 0.3f, fogStart = 0.85f, fogEnd = 0.75f, fogColorBlend = 0.4f, saturation = 2f, contrast = 3f, rim = 1.2f },
+                new BiomePreset { biome = "Lava", shadeTint = new Color(0.95f, 0.48f, 0.36f), shadeTintStrength = 0.25f, fogStart = 0.9f, fogEnd = 0.85f, fogColorBlend = 0.2f, temperature = 1f, saturation = 2f, contrast = 2f, waterSpecular = 0.4f },
                 new BiomePreset { biome = "Unknown", shadeTintStrength = 0.2f },
             },
             times = new[]

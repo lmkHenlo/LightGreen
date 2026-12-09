@@ -77,9 +77,11 @@ namespace LightGreen.Presets
         private static FilterFile _file = DefaultFilters.Create();
         private static bool _fileWasEmpty;
         private static string _folderFingerprint = "";
+        private static string[] _lastCubeFiles = Array.Empty<string>();
         private struct FolderScan
         {
             internal string Fingerprint;
+            internal string[] Files;
             internal Exception Error;
         }
 
@@ -164,9 +166,14 @@ namespace LightGreen.Presets
                 // Observe and discard any completed .cube read whose filter revision was replaced.
                 if (_readingTask != null && _readingTask.IsCompleted && _readingRevision != Revision)
                     DropFinishedRead(null);
-                if (FolderChanged()) changed = true;
+                FolderScan? folderScan = null;
+                if (FolderChanged(out FolderScan scanned))
+                {
+                    folderScan = scanned;
+                    changed = true;
+                }
                 if (!changed) return;
-                Rebuild(announce: false);
+                Rebuild(announce: false, preScanned: folderScan);
                 _log.LogInfo($"Photo filters reloaded: {Summary()}.");
             }
             catch (Exception e)
@@ -186,14 +193,15 @@ namespace LightGreen.Presets
         {
             object tree = Disk.Read();
             var loaded = (FilterFile)Json.FromTree(typeof(FilterFile), tree, "");
+            if (loaded == null) throw new InvalidDataException("expected an object in { }, found null");
             _fileWasEmpty = !Json.HasKey(tree, "filters");
             loaded.filters = loaded.filters ?? Array.Empty<PhotoFilterPreset>();
             _file = loaded;
         }
 
-        private static void Rebuild(bool announce)
+        private static void Rebuild(bool announce, FolderScan? preScanned = null)
         {
-            var cubes = ReadFolder();
+            var cubes = ReadFolder(preScanned);
             _names.Clear();
             _entries.Clear();
             _withCube = null;
@@ -304,27 +312,19 @@ namespace LightGreen.Presets
         }
 
         /// <summary>The .cube files in the folder, by file name without .cube: their paths, not read yet.</summary>
-        private static Dictionary<string, string> ReadFolder()
+        private static Dictionary<string, string> ReadFolder(FolderScan? preScanned = null)
         {
             var cubes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            FolderScan scan = ScanFolder(_folderFingerprint);
-            _folderFingerprint = scan.Fingerprint;
+            FolderScan scan = preScanned ?? ScanFolder(_folderFingerprint);
             if (scan.Error != null)
                 CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", scan.Error);
-            if (!Directory.Exists(FolderPath)) return cubes;
-            string[] files;
-            try
+            else
             {
-                files = Directory.EnumerateFiles(FolderPath)
-                    .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
+                _folderFingerprint = scan.Fingerprint;
+                _lastCubeFiles = scan.Files ?? Array.Empty<string>();
             }
-            catch (Exception e)
-            {
-                _log.LogWarning($"Couldn't list {FolderPath}: {e.Message}");
-                return cubes;
-            }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            string[] files = _lastCubeFiles;
+            if (files == null || files.Length == 0) return cubes;
             foreach (string path in files)
             {
                 string name = CubeName(path);
@@ -338,6 +338,23 @@ namespace LightGreen.Presets
                 cubes[name] = path;
             }
             return cubes;
+        }
+
+        /// <summary>Releases cached .cube data and static references when the plugin unloads.</summary>
+        internal static void Shutdown()
+        {
+            _withCube?.Forget();
+            _withCube = null;
+            if (_readingTask != null && _readingTask.IsCompleted) DropFinishedRead(null);
+            _readingEntry = null;
+            _readingTask = null;
+            _folderCheck = null;
+            _names.Clear();
+            _entries.Clear();
+            _folderFingerprint = "";
+            _lastCubeFiles = Array.Empty<string>();
+            Revision = 0;
+            _log = null;
         }
 
         /// <summary>
@@ -374,8 +391,9 @@ namespace LightGreen.Presets
         /// Whether the last look at the folder (on a worker thread, every 2 s) found it changed; starts the next look.
         /// Only file names, sizes and times are read there, nothing of Unity's.
         /// </summary>
-        private static bool FolderChanged()
+        private static bool FolderChanged(out FolderScan scan)
         {
+            scan = default;
             if (_folderCheck != null)
             {
                 if (!_folderCheck.IsCompleted) return false;
@@ -388,9 +406,12 @@ namespace LightGreen.Presets
                     if (fault != null) CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", fault);
                     return false;
                 }
-                FolderScan scan = done.Result;
+                scan = done.Result;
                 if (scan.Error != null)
+                {
                     CoreLog.FailedOnce("filters:folder", $"Photo filters: couldn't look through {FolderPath} for changes", scan.Error);
+                    return false;
+                }
                 // If Rebuild() ran while this scan was in flight, its fingerprint is already newer.
                 if (startedAt != Revision) return false;
                 return scan.Fingerprint != _folderFingerprint;
@@ -410,20 +431,22 @@ namespace LightGreen.Presets
             string dir = folder ?? FolderPath;
             try
             {
-                if (!Directory.Exists(dir)) return new FolderScan { Fingerprint = "" };
+                if (!Directory.Exists(dir)) return new FolderScan { Fingerprint = "", Files = Array.Empty<string>() };
+                string[] files = Directory.EnumerateFiles(dir)
+                    .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
                 var sb = new StringBuilder();
-                foreach (string path in Directory.EnumerateFiles(dir)
-                             .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
-                             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                foreach (string path in files)
                 {
                     var info = new FileInfo(path);
                     sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append(';');
                 }
-                return new FolderScan { Fingerprint = sb.ToString() };
+                return new FolderScan { Fingerprint = sb.ToString(), Files = files };
             }
             catch (Exception e)
             {
-                return new FolderScan { Fingerprint = fallback, Error = e };
+                return new FolderScan { Fingerprint = fallback, Files = Array.Empty<string>(), Error = e };
             }
         }
 

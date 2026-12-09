@@ -54,7 +54,7 @@ namespace LightGreen.Core
             // Values change every frame during a time-of-day blend; keep the lookup from growing without end.
             internal void Remember(T value, T stock)
             {
-                if (_stock.Count > 4096)
+                if (_stock.Count + _ambiguous.Count > 4096)
                 {
                     _stock.Clear();
                     _ambiguous.Clear();
@@ -237,13 +237,12 @@ namespace LightGreen.Core
             if (!IsInstanceCopy(m)) return false;
             int id = PropId(property);
             if (!m.HasProperty(id)) return false;
-            Stock s = For(m);
-            if (s.Colors.ContainsKey(id)) return false;
+            if (_stock.TryGetValue(m, out Stock existing) && existing.Colors.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
             Color originalValue = original != null && original.HasProperty(id) ? original.GetColor(id) : default;
             if (!Origin(_colorOrigins, original != null ? _stock[original].Colors : null, id,
                     m.GetColor(id), originalValue, out Color stock)) return false;
-            s.Colors[id] = stock;
+            For(m).Colors[id] = stock;
             return true;
         }
 
@@ -252,13 +251,12 @@ namespace LightGreen.Core
             if (!IsInstanceCopy(m)) return false;
             int id = PropId(property);
             if (!m.HasProperty(id)) return false;
-            Stock s = For(m);
-            if (s.Vectors.ContainsKey(id)) return false;
+            if (_stock.TryGetValue(m, out Stock existing) && existing.Vectors.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
             Vector4 originalValue = original != null && original.HasProperty(id) ? original.GetVector(id) : default;
             if (!Origin(_vectorOrigins, original != null ? _stock[original].Vectors : null, id,
                     m.GetVector(id), originalValue, out Vector4 stock)) return false;
-            s.Vectors[id] = stock;
+            For(m).Vectors[id] = stock;
             return true;
         }
 
@@ -267,13 +265,12 @@ namespace LightGreen.Core
             if (!IsInstanceCopy(m)) return false;
             int id = PropId(property);
             if (!m.HasProperty(id)) return false;
-            Stock s = For(m);
-            if (s.Floats.ContainsKey(id)) return false;
+            if (_stock.TryGetValue(m, out Stock existing) && existing.Floats.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
             float originalValue = original != null && original.HasProperty(id) ? ReadFloat(original, id) : 0f;
             if (!Origin(_floatOrigins, original != null ? _stock[original].Floats : null, id,
                     ReadFloat(m, id), originalValue, out float stock)) return false;
-            s.Floats[id] = stock;
+            For(m).Floats[id] = stock;
             return true;
         }
 

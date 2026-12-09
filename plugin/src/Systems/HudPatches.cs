@@ -25,7 +25,8 @@ namespace LightGreen.Systems
             if (settings == WorldspaceIconManager.BallIconSettings) return HudPart.BallMarker;
             if (settings == WorldspaceIconManager.TeammateIconSettings) return HudPart.TeammateMarkers;
             if (settings == WorldspaceIconManager.ObjectiveIconSettings || settings == WorldspaceIconManager.BallDispenserIconSettings ||
-                settings == WorldspaceIconManager.HomingWarningIconSettings) return HudPart.OtherMarkers;
+                settings == WorldspaceIconManager.HomingWarningIconSettings || settings == WorldspaceIconManager.BallDeflectionIconSettings ||
+                settings == WorldspaceIconManager.CustomizationMenuIconSettings) return HudPart.OtherMarkers;
             return null;
         }
 

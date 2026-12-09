@@ -51,6 +51,7 @@ namespace LightGreen.Core
         private static DateTime _longestAt;
         private static float _nextReport = ReportEvery;
         private static double _usualMs = 16.7;   // a slow-moving average of the frame time
+        private static int _consecutiveLong;
         private static double _longOverMs;
 
         /// <summary>A part to time, by the name the log uses. Call once, at start.</summary>
@@ -118,10 +119,19 @@ namespace LightGreen.Core
                 Array.Copy(Ticks, WorstTicks, _parts);
             }
             // Long next to the usual frame: 4 ms frames hitch at 10 ms, 16.7 ms ones at 42 ms. The average follows
-            // slowly (about 2 s at 240 fps) and isn't pulled up by the long frames themselves.
+            // slowly (about 2 s at 240 fps) and isn't pulled up by isolated hitches, but adapts if frame times stay
+            // steadily above the threshold (e.g. a system running below 24 fps).
             double longOver = Math.Max(_usualMs * 2.5, _usualMs + 6.0);
             bool isLong = frame > longOver && LogLongFrames;
-            if (frame <= longOver && frame > 0) _usualMs += (frame - _usualMs) * 0.002;
+            if (frame <= longOver && frame > 0)
+            {
+                _consecutiveLong = 0;
+                _usualMs += (frame - _usualMs) * 0.002;
+            }
+            else if (frame > longOver && ++_consecutiveLong >= 30)
+            {
+                _usualMs += (frame - _usualMs) * 0.05;
+            }
             if (isLong)
             {
                 _long++;

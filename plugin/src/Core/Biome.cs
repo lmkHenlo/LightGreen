@@ -13,6 +13,7 @@ namespace LightGreen.Core
         Desert,
         Snow,
         City,
+        Lava,
 
         /// <summary>A hole in a folder LightGreen doesn't know, for example after a game update.</summary>
         Unknown,
@@ -58,6 +59,7 @@ namespace LightGreen.Core
                 case "Desert": return Biome.Desert;
                 case "Snow": return Biome.Snow;
                 case "City": return Biome.City;
+                case "Lava": return Biome.Lava;
                 default: return Biome.Unknown;
             }
         }

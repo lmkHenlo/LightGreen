@@ -12,6 +12,9 @@ namespace LightGreen.Presets
     /// </summary>
     internal sealed class FilterChoices : AcceptableValueList<string>
     {
+        private static int _cachedRevision = -1;
+        private static string[] _cachedValues;
+
         internal FilterChoices() : base(Current()) { }
 
         public override string[] AcceptableValues => Current();
@@ -24,13 +27,23 @@ namespace LightGreen.Presets
         public override string ToDescriptionString() =>
             "# Acceptable values: " + string.Join(", ", Current().Select(FilterStore.SanitizeName).Where(n => n.Length > 0));
 
+        internal static void Invalidate()
+        {
+            _cachedRevision = -1;
+            _cachedValues = null;
+        }
+
         /// <summary>None, then the loaded filters in F11 order (the built-in ones until the filters file is read).</summary>
         internal static string[] Current()
         {
+            int rev = FilterStore.Revision;
+            if (_cachedValues != null && _cachedRevision == rev) return _cachedValues;
             var names = new List<string> { FilterStore.NoFilter };
-            if (FilterStore.Names.Count > 0) names.AddRange(FilterStore.Names);
+            if (rev > 0) names.AddRange(FilterStore.Names);
             else names.AddRange(DefaultFilters.Create().filters.Select(f => f.name));
-            return names.ToArray();
+            _cachedValues = names.ToArray();
+            _cachedRevision = rev;
+            return _cachedValues;
         }
     }
 }

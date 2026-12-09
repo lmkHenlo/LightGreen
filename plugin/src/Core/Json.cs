@@ -90,7 +90,13 @@ namespace LightGreen.Core
                         if (string.Equals(name, s.Trim(), StringComparison.OrdinalIgnoreCase)) return Enum.Parse(type, name);
                     throw new InvalidDataException($"{Where(path)}\"{s}\" isn't one of {string.Join(", ", Enum.GetNames(type))}");
                 }
-                return Enum.ToObject(type, (int)Math.Round(Number(node, path)));
+                double d = Number(node, path);
+                if (double.IsNaN(d) || double.IsInfinity(d) || d < int.MinValue || d > int.MaxValue)
+                    throw new InvalidDataException($"{Where(path)}{d} is out of range");
+                int raw = (int)Math.Round(d);
+                if (!Enum.IsDefined(type, raw))
+                    throw new InvalidDataException($"{Where(path)}{raw} isn't one of {string.Join(", ", Enum.GetNames(type))}");
+                return Enum.ToObject(type, raw);
             }
             if (IsColor(type)) return ReadColor(type, node, path);
             if (type.IsArray)
@@ -103,6 +109,7 @@ namespace LightGreen.Core
                 return array;
             }
 
+            if (node == null && !type.IsValueType) return null;
             if (!(node is List<KeyValuePair<string, object>> members)) throw Mismatch(path, "an object in { }", node);
             object instance = Activator.CreateInstance(type);   // field defaults for anything the file leaves out
             foreach (FieldInfo field in Fields(type))

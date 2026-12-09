@@ -89,6 +89,7 @@ namespace LightGreen.Systems
 
         // The game's own values (baseVolume layered under courseVolume), which grading adds to.
         private static readonly FieldInfo BaseVolumeField = AccessTools.Field(typeof(PostProcessingManager), "baseVolume");
+        private static readonly FieldInfo CourseVolumeField = AccessTools.Field(typeof(PostProcessingManager), "courseVolume");
         private VolumeProfile _baseProfile;
         private VolumeProfile _courseProfile;
         private float _courseContrast, _courseSaturation, _courseExposure, _courseTemperature, _courseTint, _courseVignette;
@@ -176,10 +177,13 @@ namespace LightGreen.Systems
                 _fog.active = false;
             }
 
-            // Lens flare, strongest with a low sun. Inactive when disabled so lower volumes keep their own flare.
+            // Lens flare, strongest with a low sun. Inactive when disabled, at night/in dark caves, or in VR so lower
+            // volumes keep their own flare and glowing lava/night lights don't cast solar streaks.
             float lowSun = 1f - Mathf.InverseLerp(20f, 60f, env.SunElevation);
             float sunUp = Mathf.Clamp01(env.SunElevation / 3f); // no flare once the sun has set
-            float flare = vrComfort ? 0f : Settings.LensFlare.Value * time.lensFlare * Mathf.Lerp(0.3f, 1f, lowSun) * sunUp;
+            float daylight = 1f - Mathf.Clamp01(env.Darkness);
+            float clearSky = 1f - 0.8f * overcast;
+            float flare = vrComfort ? 0f : Settings.LensFlare.Value * time.lensFlare * Mathf.Lerp(0.3f, 1f, lowSun) * sunUp * daylight * clearSky;
             if (flare > 0.001f)
             {
                 _flare.intensity.Override(flare);
@@ -372,17 +376,34 @@ namespace LightGreen.Systems
             VolumeProfile profile = null;
             try
             {
-                if (BaseVolumeField != null && PostProcessingManager.HasInstance && PostProcessingManager.Instance != null)
+                if (PostProcessingManager.HasInstance && PostProcessingManager.Instance != null)
                 {
-                    var baseVol = BaseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
-                    // Match URP's Volume.profileRef without triggering Volume.profile's lazy ScriptableObject creation.
-                    if (baseVol != null && baseVol.enabled)
-                        baseProfile = baseVol.HasInstantiatedProfile() ? baseVol.profile : baseVol.sharedProfile;
+                    if (BaseVolumeField != null)
+                    {
+                        var baseVol = BaseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
+                        // Match URP's Volume.profileRef without triggering Volume.profile's lazy ScriptableObject creation.
+                        if (baseVol != null && baseVol.enabled)
+                            baseProfile = baseVol.HasInstantiatedProfile() ? baseVol.profile : baseVol.sharedProfile;
+                    }
+                    if (CourseVolumeField != null)
+                    {
+                        var courseVol = CourseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
+                        if (courseVol != null && courseVol.enabled)
+                            profile = courseVol.HasInstantiatedProfile() ? courseVol.profile : courseVol.sharedProfile;
+                    }
                 }
-                int index = CourseManager.CurrentHoleGlobalIndex;
-                var holes = GameManager.AllCourses.allHoles;
-                if (index >= 0 && index < holes.Count && holes[index] != null && holes[index].ParentCourse != null)
-                    profile = holes[index].ParentCourse.VolumeProfile;
+                if (profile == null)
+                {
+                    int index = CourseManager.CurrentHoleGlobalIndex;
+                    var holes = GameManager.AllCourses.allHoles;
+                    if (index >= 0 && index < holes.Count && holes[index] != null)
+                    {
+                        HoleData hole = holes[index];
+                        profile = hole.PostProcessingVolumeProfileOverride != null
+                            ? hole.PostProcessingVolumeProfileOverride
+                            : hole.ParentCourse != null ? hole.ParentCourse.VolumeProfile : null;
+                    }
+                }
                 if (LightGreen.Core.GameEvents.CurrentBiome == LightGreen.Core.Biome.DrivingRange) profile = null;
             }
             catch (System.Exception e)
