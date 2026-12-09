@@ -81,9 +81,15 @@ namespace LightGreen.Systems
 
         internal Footprints() => _instance = this;
 
+        private struct ChangedPrint
+        {
+            internal ParticleSystem System;
+            internal int OriginalIndex;
+        }
+
         private List<Original> _originals;
         /// <summary>Print particle systems given the snow look, by instance id, to put back as the game had them.</summary>
-        private readonly Dictionary<int, ParticleSystem> _changed = new Dictionary<int, ParticleSystem>();
+        private readonly Dictionary<int, ChangedPrint> _changed = new Dictionary<int, ChangedPrint>();
         private readonly List<int> _gone = new List<int>();
         /// <summary>Size of <see cref="_changed"/> at which the ids of destroyed prints are dropped.</summary>
         private int _pruneAt = PruneFloor;
@@ -189,7 +195,7 @@ namespace LightGreen.Systems
                         main.startColor = _snowColor;
                         fade.enabled = true;
                         fade.color = HoldGradient;
-                        _changed[psId] = ps;
+                        _changed[psId] = new ChangedPrint { System = ps, OriginalIndex = i };
                     }
                     else
                     {
@@ -312,8 +318,8 @@ namespace LightGreen.Systems
         private void PruneChanged()
         {
             _gone.Clear();
-            foreach (KeyValuePair<int, ParticleSystem> pair in _changed)
-                if (pair.Value == null) _gone.Add(pair.Key);
+            foreach (KeyValuePair<int, ChangedPrint> pair in _changed)
+                if (pair.Value.System == null) _gone.Add(pair.Key);
             foreach (int id in _gone) _changed.Remove(id);
             _gone.Clear();
             // Next time at twice what's left, so a pool that really is this big isn't gone through on every step.
@@ -375,6 +381,31 @@ namespace LightGreen.Systems
                 if (!Finished(e)) FadeOut(e.Effect, TrimFadeSeconds);
             _live.Clear();
             _printsByEffect.Clear();
+        }
+
+        /// <summary>Plugin unloading: puts every still-pooled footprint system back before Harmony unpatches.</summary>
+        internal void Destroy()
+        {
+            Restore();
+            if (_originals != null)
+            {
+                foreach (ChangedPrint entry in _changed.Values)
+                {
+                    ParticleSystem ps = entry.System;
+                    if (ps == null || entry.OriginalIndex < 0 || entry.OriginalIndex >= _originals.Count) continue;
+                    Original o = _originals[entry.OriginalIndex];
+                    ParticleSystem.MainModule main = ps.main;
+                    ParticleSystem.ColorOverLifetimeModule fade = ps.colorOverLifetime;
+                    main.startLifetime = o.Lifetime;
+                    main.startColor = o.StartColor;
+                    fade.enabled = o.FadeEnabled;
+                    fade.color = o.Fade;
+                }
+            }
+            _changed.Clear();
+            _generations.Clear();
+            _hooked = false;
+            _instance = null;
         }
     }
 }

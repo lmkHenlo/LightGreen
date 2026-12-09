@@ -40,25 +40,33 @@ namespace LightGreen.Systems
         /// <summary>Whether the [HUD] sizes (or no-HUD override) apply: LightGreen enabled and ToggleKey not at off.</summary>
         internal static bool Active { get; private set; }
 
-        /// <summary>Whether ToggleKey is in a no-HUD mode (hides all HUD groups except Chat, which keeps its [HUD] size).</summary>
+        /// <summary>Whether ToggleKey is in a no-HUD mode (hides all HUD groups; Chat stays visible only while a LightGreen notice fades out).</summary>
         internal static bool HideAll { get; private set; }
 
-        /// <summary>Updates Active and HideAll during Update(), restoring markers before PreLateUpdate when leaving no-HUD.</summary>
-        internal static void SetState(bool active, bool hideAll)
+        /// <summary>While HideAll is active, keeps Chat at its [HUD] size until LightGreen's latest chat notice finishes fading.</summary>
+        private static bool _keepChat;
+
+        /// <summary>Updates Active, HideAll and chat grace visibility during Update(), restoring markers before PreLateUpdate when leaving no-HUD.</summary>
+        internal static void SetState(bool active, bool hideAll, bool keepChat = false)
         {
             bool leavingHideAll = HideAll && (!hideAll || !active);
             Active = active;
             HideAll = active && hideAll;
+            _keepChat = HideAll && keepChat;
             if (leavingHideAll) HudPatches.RestoreMarkers();
         }
 
-        /// <summary>A HUD group's scale now: hidden while HideAll (except Chat), its setting while active, 1 otherwise.</summary>
+        /// <summary>A HUD group's scale now: hidden while HideAll (except Chat during its notice fade), its setting while active, 1 otherwise.</summary>
         internal static float Scale(HudPart part) =>
-            !Active ? 1f : HideAll && part != HudPart.Chat ? HudMath.Hidden : HudMath.Scale(Settings.Hud[(int)part].Value);
+            !Active ? 1f : HideAll && (part != HudPart.Chat || !_keepChat) ? HudMath.Hidden : HudMath.Scale(Settings.Hud[(int)part].Value);
 
-        /// <summary>Whether a HUD group is hidden now (HideAll except Chat, or its setting at 0 while active).</summary>
+        /// <summary>Whether a HUD group is hidden now (HideAll except Chat during its notice fade, or its setting at 0 while active).</summary>
         internal static bool Hides(HudPart part) =>
-            Active && ((HideAll && part != HudPart.Chat) || Settings.Hud[(int)part].Value <= 0);
+            Active && ((HideAll && (part != HudPart.Chat || !_keepChat)) || Settings.Hud[(int)part].Value <= 0);
+
+        /// <summary>Whether a HUD group is explicitly hidden by its own [HUD] setting (ignoring HideAll).</summary>
+        internal static bool HidesBySetting(HudPart part) =>
+            Active && Settings.Hud[(int)part].Value <= 0;
 
         /// <summary>One element to scale, its group, and the other group's element it sits inside, if any.</summary>
         private struct Target
@@ -77,14 +85,28 @@ namespace LightGreen.Systems
             internal Vector3 BasePosition, BaseScale, Position, Scale;
         }
 
+        private readonly struct Container
+        {
+            internal readonly HudPart Part;
+            internal readonly Transform Holder;
+            internal readonly bool SplitTimerBars;
+
+            internal Container(HudPart part, Transform holder, bool splitTimerBars = false)
+            {
+                Part = part;
+                Holder = holder;
+                SplitTimerBars = splitTimerBars;
+            }
+        }
+
         private readonly List<Target> _targets = new List<Target>();
         private readonly Dictionary<Transform, Held> _held = new Dictionary<Transform, Held>();
-        /// <summary>Containers whose children come and go (lock-on markers, giant-form timers), and their group.</summary>
-        private readonly List<KeyValuePair<HudPart, Transform>> _containers = new List<KeyValuePair<HudPart, Transform>>();
+        /// <summary>Containers whose children come and go (world interact prompts, lock-on markers, timer bars), and their group.</summary>
+        private readonly List<Container> _containers = new List<Container>();
         private readonly HashSet<int> _logged = new HashSet<int>();
 
-        /// <summary>After a scene or hole loads the HUD may still be building: looked at again after these delays.</summary>
-        private static readonly float[] ScanDelays = { 0.2f, 1f, 3f, 6f };
+        /// <summary>After a scene or hole loads the HUD may still be building: looked at immediately, then again after these delays.</summary>
+        private static readonly float[] ScanDelays = { 0f, 0.2f, 1f, 3f, 6f };
         private int _scansLeft;
         private float _nextScan;
         private float _lastScan = -10f;
@@ -104,8 +126,9 @@ namespace LightGreen.Systems
         private readonly List<Transform> _scanStale = new List<Transform>();
         private static readonly List<Root> ScanRoots = new List<Root>();
         private static readonly List<Transform> ScanBars = new List<Transform>();
-        private static readonly List<MonoBehaviour> ScanBehaviours = new List<MonoBehaviour>();
         private static readonly List<WindInfoUi> ScanWinds = new List<WindInfoUi>();
+        private static readonly List<SpeedBoostWheelUi> ScanSpeedBoosts = new List<SpeedBoostWheelUi>();
+        private static readonly List<Reticle> ScanReticles = new List<Reticle>();
 
         internal void Hook()
         {
@@ -121,6 +144,7 @@ namespace LightGreen.Systems
             _hooked = false;
             Active = false;
             HideAll = false;
+            _keepChat = false;
             _wasActive = false;
             RestoreAll();
         }
@@ -168,13 +192,17 @@ namespace LightGreen.Systems
                     if (target.Piece == null) gone = true;
                     else Apply(target);
                 }
-                foreach (KeyValuePair<HudPart, Transform> container in _containers)
+                foreach (Container container in _containers)
                 {
-                    if (container.Value == null) { gone = true; continue; }
+                    if (container.Holder == null) { gone = true; continue; }
                     // By index: a foreach over a Transform makes a new enumerator each frame.
-                    Transform holder = container.Value;
+                    Transform holder = container.Holder;
                     for (int c = 0; c < holder.childCount; c++)
-                        Apply(new Target { Piece = holder.GetChild(c), Part = container.Key, AboutPivot = true });
+                    {
+                        Transform child = holder.GetChild(c);
+                        HudPart part = container.SplitTimerBars ? TimerBarPart(child) : container.Part;
+                        Apply(new Target { Piece = child, Part = part, AboutPivot = true });
+                    }
                 }
                 // Something was destroyed: look again, at most every two seconds.
                 if (gone && _scansLeft == 0 && Time.unscaledTime >= _lastScan + 2f)
@@ -223,8 +251,8 @@ namespace LightGreen.Systems
                 ? Time.unscaledTime + ScanDelays[ScanDelays.Length - _scansLeft] - ScanDelays[ScanDelays.Length - _scansLeft - 1]
                 : float.PositiveInfinity;
 
-            // A later look after a load: skip the intermediate ones (1 s, 3 s) if the HUD hasn't changed, but keep the
-            // final 6 s look unconditional so a late-spawning secondary canvas or component isn't missed.
+            // Later looks after a load: skip the intermediate ones (0.2 s, 1 s, 3 s) if the HUD canvases haven't
+            // changed, but keep the initial 0 s and final 6 s looks unconditional.
             if (!_fullNext && _scansLeft > 0 && Unchanged()) return;
             _fullNext = false;
 
@@ -258,9 +286,9 @@ namespace LightGreen.Systems
                 // Keep active dynamic container children (lock-on reticles, giant-form timers) so a scan doesn't pop them back to 100%.
                 _scanNow.Clear();
                 foreach (Target target in _scanTargets) _scanNow.Add(target.Piece);
-                foreach (KeyValuePair<HudPart, Transform> container in _containers)
+                foreach (Container container in _containers)
                 {
-                    Transform holder = container.Value;
+                    Transform holder = container.Holder;
                     if (holder == null) continue;
                     for (int c = 0; c < holder.childCount; c++) _scanNow.Add(holder.GetChild(c));
                 }
@@ -280,8 +308,9 @@ namespace LightGreen.Systems
             {
                 ScanRoots.Clear();
                 ScanBars.Clear();
-                ScanBehaviours.Clear();
                 ScanWinds.Clear();
+                ScanSpeedBoosts.Clear();
+                ScanReticles.Clear();
                 _scanTargets.Clear();
                 _scanClaimed.Clear();
                 _scanPartOf.Clear();
@@ -308,7 +337,7 @@ namespace LightGreen.Systems
         /// MonoBehaviours (which measured 6.7-13 ms on load). Containers of pieces that come and go are added to
         /// <paramref name="containers"/>.
         /// </summary>
-        private static List<Root> FindRoots(List<KeyValuePair<HudPart, Transform>> containers, List<Transform> canvases)
+        private static List<Root> FindRoots(List<Container> containers, List<Transform> canvases)
         {
             canvases.Clear();
             ScanRoots.Clear();
@@ -334,7 +363,7 @@ namespace LightGreen.Systems
                 return false;
             }
 
-            // Direct O(1) lookup for the 15 SingletonBehaviour / SingletonNetworkBehaviour HUD components,
+            // Direct O(1) lookup for the SingletonBehaviour / SingletonNetworkBehaviour HUD components,
             // scoped to the active gameplay HUD canvases so lobby/menu UI isn't scaled when gameplay HUD is inactive.
             if (HoleProgressBarUi.HasInstance && HoleProgressBarUi.Instance != null && InCanvases(HoleProgressBarUi.Instance.transform))
             {
@@ -350,7 +379,6 @@ namespace LightGreen.Systems
                 Add(HudPart.ItemBar, Member(hotkeys, "cycleLeftButtonPrompt"));
                 Add(HudPart.ItemBar, Member(hotkeys, "cycleRightButtonPrompt"));
                 AddAll(HudPart.ItemBar, Members(hotkeys, "hotkeyUis"));
-                AddAll(HudPart.ItemBar, Members(hotkeys, "golfCartSeatIcons"));
                 Add(HudPart.AngleSelector, Member(hotkeys, "swingGroup"));
                 Add(HudPart.AngleSelector, Member(hotkeys, "swingButtonPromptsGroup"));
                 AddAll(HudPart.AngleSelector, Members(hotkeys, "swingButtonPrompts"));
@@ -364,6 +392,10 @@ namespace LightGreen.Systems
                 ButtonPromptManager prompts = ButtonPromptManager.Instance;
                 Add(HudPart.ControlPrompts, Member(prompts, "leftCorner"));
                 Add(HudPart.ControlPrompts, Member(prompts, "center"));
+                // World-space interact prompts ([E] Jumbo Burger, [E] Activate) are pooled and positioned over targets
+                // every frame by TargetReticleUi, so each active child is scaled about its own pivot.
+                Transform worldPrompts = Member(prompts, "world");
+                if (worldPrompts != null) containers.Add(new Container(HudPart.ControlPrompts, worldPrompts));
             }
             if (TextChatUi.HasInstance && TextChatUi.Instance != null && InCanvases(TextChatUi.Instance.transform))
                 Add(HudPart.Chat, TextChatUi.Instance.transform);
@@ -375,64 +407,84 @@ namespace LightGreen.Systems
                 Add(HudPart.VoiceChat, VoiceChatIndicatorsHud.Instance.transform);
             if (HoleInfoUi.HasInstance && HoleInfoUi.Instance != null && InCanvases(HoleInfoUi.Instance.transform))
                 Add(HudPart.HoleBanner, HoleInfoUi.Instance.transform);
+            // Whole: HoleOverviewCameraUi lazily instantiates the biome's HoleOverviewBannerUi under its "All" child
+            // after load; scaling the root whole keeps the banner scaled/hidden from its very first frame without a flash.
+            if (HoleOverviewCameraUi.HasInstance && HoleOverviewCameraUi.Instance != null && InCanvases(HoleOverviewCameraUi.Instance.transform))
+                Add(HudPart.HoleBanner, HoleOverviewCameraUi.Instance.transform, whole: true);
+            if (TeeOffCountdown.HasInstance && TeeOffCountdown.Instance != null && InCanvases(TeeOffCountdown.Instance.transform))
+                Add(HudPart.TeeOffCountdown, TeeOffCountdown.Instance.transform);
+            if (MatchEndCountdown.HasInstance && MatchEndCountdown.Instance != null && InCanvases(MatchEndCountdown.Instance.transform))
+                Add(HudPart.HoleTimer, MatchEndCountdown.Instance.transform);
+            if (NextMatchCountdown.HasInstance && NextMatchCountdown.Instance != null && InCanvases(NextMatchCountdown.Instance.transform))
+                Add(HudPart.HoleTimer, NextMatchCountdown.Instance.transform);
             if (GameObjectiveMessageUi.HasInstance && GameObjectiveMessageUi.Instance != null && InCanvases(GameObjectiveMessageUi.Instance.transform))
                 Add(HudPart.ObjectiveMessage, GameObjectiveMessageUi.Instance.transform);
+            if (OutOfBoundsMessage.HasInstance && OutOfBoundsMessage.Instance != null && InCanvases(OutOfBoundsMessage.Instance.transform))
+                Add(HudPart.StatusMessages, OutOfBoundsMessage.Instance.transform);
+            if (BallStatusMessage.HasInstance && BallStatusMessage.Instance != null && InCanvases(BallStatusMessage.Instance.transform))
+                Add(HudPart.StatusMessages, BallStatusMessage.Instance.transform);
+            if (AheadOfBallMessage.HasInstance && AheadOfBallMessage.Instance != null && InCanvases(AheadOfBallMessage.Instance.transform))
+                Add(HudPart.StatusMessages, AheadOfBallMessage.Instance.transform);
+            if (TeamAutoBalanceMessageUi.HasInstance && TeamAutoBalanceMessageUi.Instance != null && InCanvases(TeamAutoBalanceMessageUi.Instance.transform))
+                Add(HudPart.StatusMessages, TeamAutoBalanceMessageUi.Instance.transform);
+            if (VoteKickUi.HasInstance && VoteKickUi.Instance != null && InCanvases(VoteKickUi.Instance.transform))
+                Add(HudPart.VoteKick, VoteKickUi.Instance.transform);
             if (TeamProgressUi.HasInstance && TeamProgressUi.Instance != null && InCanvases(TeamProgressUi.Instance.transform))
                 Add(HudPart.TeamScore, TeamProgressUi.Instance.transform);
             if (SpectatorButtonPrompts.HasInstance && SpectatorButtonPrompts.Instance != null && InCanvases(SpectatorButtonPrompts.Instance.transform))
                 Add(HudPart.SpectatorPrompts, SpectatorButtonPrompts.Instance.transform);
             if (LockOnTargetUiManager.HasInstance && LockOnTargetUiManager.Instance != null && InCanvases(LockOnTargetUiManager.Instance.transform))
-                containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.Reticles, LockOnTargetUiManager.Instance.transform));
-            if (JumboBurgerGiantFormTimerManager.HasInstance && JumboBurgerGiantFormTimerManager.Instance != null && InCanvases(JumboBurgerGiantFormTimerManager.Instance.transform))
-                containers.Add(new KeyValuePair<HudPart, Transform>(HudPart.GiantTimer, JumboBurgerGiantFormTimerManager.Instance.transform));
+                containers.Add(new Container(HudPart.Reticles, LockOnTargetUiManager.Instance.transform));
+            if (TimerBarUiManager.HasInstance && TimerBarUiManager.Instance != null && InCanvases(TimerBarUiManager.Instance.transform))
+                containers.Add(new Container(HudPart.GiantTimer, TimerBarUiManager.Instance.transform, splitTimerBars: true));
+            if (RestartPrompt.HasInstance && RestartPrompt.Instance != null && InCanvases(RestartPrompt.Instance.transform))
+                Add(HudPart.RestartPrompt, RestartPrompt.Instance.transform);
+            if (TargetReticleUi.HasInstance && TargetReticleUi.Instance != null && InCanvases(TargetReticleUi.Instance.transform))
+                Add(HudPart.Reticles, TargetReticleUi.Instance.transform, aboutPivot: true);
+            if (TutorialPromptUi.HasInstance && TutorialPromptUi.Instance != null && InCanvases(TutorialPromptUi.Instance.transform))
+                Add(HudPart.Hints, TutorialPromptUi.Instance.transform);
+            if (TutorialObjectiveUi.HasInstance && TutorialObjectiveUi.Instance != null && InCanvases(TutorialObjectiveUi.Instance.transform))
+                Add(HudPart.Hints, TutorialObjectiveUi.Instance.transform);
+            if (QuickChat.HasInstance && QuickChat.Instance != null)
+            {
+                Transform quickChat = Member(QuickChat.Instance, "quickChat");
+                if (quickChat != null && InCanvases(quickChat)) Add(HudPart.QuickChat, quickChat, whole: true);
+            }
+            if (ReticleManager.HasInstance && ReticleManager.Instance != null)
+            {
+                Transform disallowed = Member(ReticleManager.Instance, "disallowedReticle");
+                if (disallowed != null && InCanvases(disallowed)) Add(HudPart.Reticles, disallowed, aboutPivot: true);
+            }
 
-            // One single pass over each active HUD canvas for the 8 non-singleton HUD types (avoids 8 separate
-            // traversals or 8 global FindObjectsByType calls while still finding inactive children).
-            ScanWinds.Clear();
+            // Typed queries for the non-singleton HUD components (and all Reticles, even if sibling or reparented):
+            // Unity filters by class ID in C++ instead of marshalling thousands of Image/TMP_Text MonoBehaviours.
             for (int i = 0; i < canvases.Count; i++)
             {
-                canvases[i].GetComponentsInChildren(true, ScanBehaviours);
-                for (int b = 0; b < ScanBehaviours.Count; b++)
+                ScanReticles.Clear();
+                canvases[i].GetComponentsInChildren(true, ScanReticles);
+                for (int r = 0; r < ScanReticles.Count; r++)
+                    if (ScanReticles[r] != null) Add(HudPart.Reticles, ScanReticles[r].transform, aboutPivot: true);
+
+                ScanWinds.Clear();
+                canvases[i].GetComponentsInChildren(true, ScanWinds);
+                for (int w = 0; w < ScanWinds.Count; w++)
                 {
-                    switch (ScanBehaviours[b])
-                    {
-                        case WindInfoUi wind:
-                            ScanWinds.Add(wind);
-                            break;
-                        case RestartPrompt prompt:
-                            Add(HudPart.RestartPrompt, prompt.transform);
-                            break;
-                        case SpeedBoostWheelUi wheel:
-                            Add(HudPart.SpeedBoost, wheel.transform);
-                            break;
-                        case QuickChatUi quickChat:
-                            Add(HudPart.QuickChat, quickChat.transform, whole: true);
-                            break;
-                        case Reticle reticle:
-                            Add(HudPart.Reticles, reticle.transform, aboutPivot: true);
-                            break;
-                        case TargetReticleUi target:
-                            Add(HudPart.Reticles, target.transform, aboutPivot: true);
-                            break;
-                        case TutorialPromptUi hint:
-                            Add(HudPart.Hints, hint.transform);
-                            break;
-                        case TutorialObjectiveUi objective:
-                            Add(HudPart.Hints, objective.transform);
-                            break;
-                    }
+                    WindInfoUi wind = ScanWinds[w];
+                    if (wind == null) continue;
+                    bool inBar = false;
+                    for (int b = 0; b < ScanBars.Count; b++)
+                        if (wind.transform.IsChildOf(ScanBars[b])) { inBar = true; break; }
+                    if (!inBar) Add(HudPart.SwingWind, wind.transform);
                 }
+
+                ScanSpeedBoosts.Clear();
+                canvases[i].GetComponentsInChildren(true, ScanSpeedBoosts);
+                for (int s = 0; s < ScanSpeedBoosts.Count; s++)
+                    if (ScanSpeedBoosts[s] != null) Add(HudPart.SpeedBoost, ScanSpeedBoosts[s].transform);
             }
-            for (int w = 0; w < ScanWinds.Count; w++)
-            {
-                WindInfoUi wind = ScanWinds[w];
-                bool inBar = false;
-                for (int i = 0; i < ScanBars.Count; i++)
-                    if (wind.transform.IsChildOf(ScanBars[i])) { inBar = true; break; }
-                if (!inBar) Add(HudPart.SwingWind, wind.transform);
-            }
-            ScanBehaviours.Clear();
+            ScanReticles.Clear();
             ScanWinds.Clear();
+            ScanSpeedBoosts.Clear();
             ScanBars.Clear();
 
             return ScanRoots;
@@ -673,6 +725,27 @@ namespace LightGreen.Systems
             HudMath.Same(a.x, b.x) && HudMath.Same(a.y, b.y) && HudMath.Same(a.z, b.z);
 
         // ---- Helpers ---------------------------------------------------------------------------------------
+
+        private static readonly AccessTools.FieldRef<TimerBarUi, TimerBarUiSettings> TimerBarSettings = FindTimerBarSettings();
+
+        private static AccessTools.FieldRef<TimerBarUi, TimerBarUiSettings> FindTimerBarSettings()
+        {
+            FieldInfo field = AccessTools.Field(typeof(TimerBarUi), "settings");
+            if (field != null && typeof(TimerBarUiSettings).IsAssignableFrom(field.FieldType))
+                return AccessTools.FieldRefAccess<TimerBarUi, TimerBarUiSettings>(field);
+            CoreLog.Source?.LogWarning("HUD: TimerBarUi.settings isn't in this game version; wall timers will use GiantTimer.");
+            return null;
+        }
+
+        private static HudPart TimerBarPart(Transform child)
+        {
+            if (TimerBarSettings != null && TimerBarUiManager.HasInstance && child.TryGetComponent(out TimerBarUi bar))
+            {
+                TimerBarUiSettings settings = TimerBarSettings(bar);
+                if (settings != null && settings == TimerBarUiManager.WallStaffWallTimerSettings) return HudPart.WallTimer;
+            }
+            return HudPart.GiantTimer;
+        }
 
         private static readonly Dictionary<string, FieldInfo> Fields = new Dictionary<string, FieldInfo>();
 

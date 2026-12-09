@@ -39,10 +39,11 @@ namespace LightGreen.Presets
                 Read();
                 if (_file.version < DefaultPresets.Version || _fileWasEmpty)
                 {
+                    bool wasEmpty = _fileWasEmpty;
                     string backup = Disk.Backup(_file.version);
                     Disk.Write(DefaultPresets.Create());
                     Read();
-                    _log.LogInfo(_fileWasEmpty
+                    _log.LogInfo(wasEmpty
                         ? $"Wrote the full presets to {FilePath}: LightGreen 0.1.1 and earlier saved only the version number there. " +
                           $"The old file is at {backup}."
                         : $"Updated the presets to LightGreen's new defaults (version {DefaultPresets.Version}). Your previous file is at {backup}.");
@@ -78,15 +79,16 @@ namespace LightGreen.Presets
         {
             object tree = Disk.Read();
             var loaded = (PresetFile)Json.FromTree(typeof(PresetFile), tree, "");
+            if (loaded == null) throw new System.IO.InvalidDataException("expected an object in { }, found null");
             // LightGreen 0.1.1 and earlier wrote this file with JsonUtility, which saved only "version".
             _fileWasEmpty = !Json.HasKey(tree, "biomes") && !Json.HasKey(tree, "times");
 
             // Anything the file leaves out keeps LightGreen's default, so an older file keeps working.
             PresetFile defaults = DefaultPresets.Create();
-            var biomes = new List<BiomePreset>(loaded.biomes ?? Array.Empty<BiomePreset>());
+            var biomes = new List<BiomePreset>((loaded.biomes ?? Array.Empty<BiomePreset>()).Where(x => x != null));
             foreach (BiomePreset b in defaults.biomes)
                 if (!biomes.Any(x => string.Equals(x.biome, b.biome, StringComparison.OrdinalIgnoreCase))) biomes.Add(b);
-            var times = new List<TimePreset>(loaded.times ?? Array.Empty<TimePreset>());
+            var times = new List<TimePreset>((loaded.times ?? Array.Empty<TimePreset>()).Where(x => x != null));
             foreach (TimePreset t in defaults.times)
                 if (!times.Any(x => string.Equals(x.name, t.name, StringComparison.OrdinalIgnoreCase))) times.Add(t);
             loaded.biomes = biomes.ToArray();

@@ -152,7 +152,7 @@ namespace LightGreen.Systems
             float level = city ? Mathf.Clamp01(environment.Darkness) * strength : 0f;
             if (level <= 0.01f)
             {
-                if (_glowing.Count > 0 || _scanned) Restore();
+                Restore();
                 return;
             }
 
@@ -198,6 +198,7 @@ namespace LightGreen.Systems
                 _nextScan = Time.unscaledTime + 15f;
                 _edits.ForgetDestroyed();
                 _glowing.RemoveAll(m => m == null);
+                _checked.RemoveWhere(m => m == null);
                 int added = 0;
                 foreach (Material m in _materials.KnownMaterials)
                 {
@@ -217,6 +218,7 @@ namespace LightGreen.Systems
                 _nextScan = Time.unscaledTime + 15f;   // vehicles and props can appear after the hole loads
                 _edits.ForgetDestroyed();
                 _glowing.RemoveAll(m => m == null);
+                _checked.RemoveWhere(m => m == null);
                 _added = 0;
                 _sweep.Start(FindObjectsInactive.Exclude);
             }
@@ -383,7 +385,7 @@ namespace LightGreen.Systems
             StopLampWalk();
             _lampsReady = false;
             _sharedFailure = null;
-            if (_glowing.Count == 0 && !_scanned && _checked.Count == 0) return;
+            if (_glowing.Count == 0 && !_scanned && _checked.Count == 0 && _lamps.Count == 0) return;
             _edits.Restore();
             _glowing.Clear();
             _checked.Clear();

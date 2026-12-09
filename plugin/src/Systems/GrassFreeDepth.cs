@@ -62,7 +62,8 @@ namespace LightGreen.Systems
             }
         }
 
-        private static readonly HashSet<Material> Grass = new HashSet<Material>();
+        private static readonly Dictionary<MonoBehaviour, Material> Grass = new Dictionary<MonoBehaviour, Material>();
+        private static readonly List<MonoBehaviour> GoneGrass = new List<MonoBehaviour>();
         private static readonly Dictionary<Material, int> OriginalQueue = new Dictionary<Material, int>();
         /// <summary>
         /// The passes drawn into the depth. The game's toon shader (roads, buildings, most props) has no DepthOnly
@@ -125,6 +126,7 @@ namespace LightGreen.Systems
         /// <summary>Releases allocated GPU depth textures when ambient occlusion or grass-free depth isn't in use.</summary>
         internal static void ReleaseDepths()
         {
+            PruneGrass();
             if (Depths.Count == 0) return;
             foreach (RTHandle handle in Depths.Values) handle?.Release();
             Depths.Clear();
@@ -156,10 +158,26 @@ namespace LightGreen.Systems
 
         // ---- Grass draw order ------------------------------------------------------------------------------
 
+        /// <summary>Drops materials whose TerrainGrassRenderer was destroyed, so Resources.UnloadUnusedAssets can free them.</summary>
+        private static void PruneGrass()
+        {
+            if (Grass.Count == 0) return;
+            GoneGrass.Clear();
+            foreach (KeyValuePair<MonoBehaviour, Material> entry in Grass)
+                if (entry.Key == null || entry.Value == null) GoneGrass.Add(entry.Key);
+            for (int i = 0; i < GoneGrass.Count; i++)
+            {
+                MonoBehaviour owner = GoneGrass[i];
+                if (Grass.TryGetValue(owner, out Material m) && !ReferenceEquals(m, null)) OriginalQueue.Remove(m);
+                Grass.Remove(owner);
+            }
+            GoneGrass.Clear();
+        }
+
         private static void MarkAll()
         {
-            Grass.RemoveWhere(m => m == null);
-            foreach (Material m in Grass) Mark(m);
+            PruneGrass();
+            foreach (Material m in Grass.Values) Mark(m);
         }
 
         private static void Mark(Material m)
@@ -174,6 +192,7 @@ namespace LightGreen.Systems
             foreach (KeyValuePair<Material, int> entry in OriginalQueue)
                 if (entry.Key != null && entry.Key.renderQueue == GrassQueue) entry.Key.renderQueue = entry.Value;
             OriginalQueue.Clear();
+            PruneGrass();
         }
 
         /// <summary>Notes each terrain's grass material copy as the game makes it (when the terrain is enabled).</summary>
@@ -190,8 +209,16 @@ namespace LightGreen.Systems
                 if (GrassMaterialField == null || Guard.Broken) return;
                 try
                 {
+                    if (!(__instance is MonoBehaviour owner) || owner == null) return;
                     if (!(GrassMaterialField.GetValue(__instance) is Material m) || m == null) return;
-                    Grass.Add(m);
+                    if (Grass.Count > 16) PruneGrass();
+                    if (Grass.TryGetValue(owner, out Material previous) && !ReferenceEquals(previous, null) && !ReferenceEquals(previous, m))
+                    {
+                        if (previous != null && OriginalQueue.TryGetValue(previous, out int orig) && previous.renderQueue == GrassQueue)
+                            previous.renderQueue = orig;
+                        OriginalQueue.Remove(previous);
+                    }
+                    Grass[owner] = m;
                     if (_active) Mark(m);
                 }
                 catch (Exception e)

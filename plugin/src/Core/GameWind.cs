@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace LightGreen.Core
@@ -9,18 +11,57 @@ namespace LightGreen.Core
     /// </summary>
     internal static class GameWind
     {
+        private static bool _broken;
+
         /// <summary>The direction the wind blows toward, world x and z, unit length; zero with no wind.</summary>
         internal static Vector2 Direction
         {
             get
             {
-                Vector3 d = WindManager.CurrentWindDirection;
-                Vector2 flat = new Vector2(d.x, d.z);
-                return flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.zero;
+                if (_broken) return Vector2.zero;
+                try
+                {
+                    Vector2 flat = ReadFlatDirection();
+                    return flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.zero;
+                }
+                catch (Exception e)
+                {
+                    _broken = true;
+                    CoreLog.FailedOnce("game:wind", "Couldn't read the game's wind; weather will fall straight down", e);
+                    return Vector2.zero;
+                }
             }
         }
 
         /// <summary>Wind speed in km/h (the game's unit); 0 with no wind, or where the game has none.</summary>
-        internal static float SpeedKmh => Direction == Vector2.zero ? 0f : Mathf.Max(0f, WindManager.CurrentWindSpeed);
+        internal static float SpeedKmh
+        {
+            get
+            {
+                if (_broken) return 0f;
+                try
+                {
+                    if (ReadFlatDirection().sqrMagnitude <= 1e-6f) return 0f;
+                    return Mathf.Max(0f, ReadSpeed());
+                }
+                catch (Exception e)
+                {
+                    _broken = true;
+                    CoreLog.FailedOnce("game:wind", "Couldn't read the game's wind; weather will fall straight down", e);
+                    return 0f;
+                }
+            }
+        }
+
+        // Kept out of line so a renamed WindManager member throws inside the caller's try/catch rather than at JIT time.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Vector2 ReadFlatDirection()
+        {
+            Vector3 d = WindManager.CurrentWindDirection;
+            return new Vector2(d.x, d.z);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float ReadSpeed() => WindManager.CurrentWindSpeed;
     }
 }

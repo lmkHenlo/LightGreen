@@ -29,6 +29,15 @@ namespace LightGreen.Systems
         private const float MistSkyBlend = 0.6f;
 
         /// <summary>
+        /// The daytime sun as the game's own day skies ("Unlit_Skybox", "Unlit_Skybox Lava 1", etc.) draw it: used when
+        /// LightGreen puts a daytime time of day on a hole whose stock skybox is a night sky (City Night, Snow Night,
+        /// Lava Night, Lava Halloween), so the daytime sun doesn't inherit the stock moon's disc size, phase or scatter.
+        /// </summary>
+        private const float GameSunSize = 0.033f;
+        private const float GameSunMoonCycle = 0f;
+        private const float GameSunScatter = 0.2f;
+
+        /// <summary>
         /// The moon as the game's own night sky ("Unlit_Skybox City Night") draws it, with its sun disc: the disc's size,
         /// its phase, the near-black glow round it and the light scatter. The time of day's own glow colour (bright, made
         /// for a sun below the horizon) round the moon, and its moon phase of 0.5, gave a large pale patch with a flat,
@@ -82,6 +91,7 @@ namespace LightGreen.Systems
             internal bool HasSun;
             internal float SunElevation;
             internal Vector3 SunDirection;
+            internal Vector3 PresetSunDirection;
             internal Vector3 MoonDirection;
 
             public bool Equals(SkyState o) =>
@@ -91,7 +101,7 @@ namespace LightGreen.Systems
                 Darkness == o.Darkness && LightScale == o.LightScale && Biome == o.Biome &&
                 CityNight == o.CityNight && Stars == o.Stars && SunMoved == o.SunMoved &&
                 HasSun == o.HasSun && SunElevation == o.SunElevation &&
-                SunDirection == o.SunDirection && MoonDirection == o.MoonDirection;
+                SunDirection == o.SunDirection && PresetSunDirection == o.PresetSunDirection && MoonDirection == o.MoonDirection;
         }
 
         /// <summary>The sky's horizon colour as shown this frame (the hole's fog colour when there's no sky).</summary>
@@ -144,6 +154,7 @@ namespace LightGreen.Systems
                 HasSun = env.Sun != null,
                 SunElevation = env.SunElevation,
                 SunDirection = env.SunDirection,
+                PresetSunDirection = env.PresetSunDirection,
                 MoonDirection = env.MoonDirection,
             };
             if (_hasSkyState && state.Equals(_lastSkyState) && Time.unscaledTime < _nextSkyRefresh) return;
@@ -201,39 +212,55 @@ namespace LightGreen.Systems
             }
 
             // Night: the sky's own stars, brighter with Effects.Stars, coming out late at dusk (eased) and hidden by the
-            // weather's cloud. 1 is the sky's own night level; the game's own night skies keep theirs, scaled the same.
+            // weather's cloud. 1 is the sky's own night level; in HoleDefault (sunWeight = 0) stock night skies keep
+            // theirs, while daytime presets (sunWeight = 1, starsOut = 0) clear stars even on stock night skies.
             float night = Mathf.Clamp01(state.Night);
+            float sunWeight = Mathf.Clamp01(state.SunWeight);
             float starsOut = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 1f, night));
             float clear = 1f - 0.9f * overcast;
             if (sky.HasProperty("_StarsExposure"))
             {
                 float stock = _sky.StockFloat(sky, "_StarsExposure");
-                float stars = Mathf.Lerp(stock, 1f, starsOut) * Mathf.Max(0f, state.Stars) * clear;
+                float starBase = Mathf.Lerp(stock, starsOut, sunWeight);
+                float stars = starBase * Mathf.Max(0f, state.Stars) * clear;
                 _sky.SetFloat(sky, "_StarsExposure", stock > 0f || starsOut > 0f ? stars : stock);
             }
 
-            // The moon: the shader draws it with the sun's disc, shaded by _MoonCycle, as the game's own night skies do. With
-            // the sun below the horizon (the scene's light is then the moon), the disc stays at the moon's own direction,
-            // growing in over the first degrees after sunset and scaling with sunWeight so Night -> HoleDefault fades it
-            // out in place instead of swinging it across the sky.
-            // Only under LightGreen's own time of day: the game's own night holes keep their own moon.
-            float sunWeight = Mathf.Clamp01(state.SunWeight);
+            // The sun and moon: the shader draws both with the sun's disc, shaded by _MoonCycle. With the sun below the
+            // horizon (the scene's light is then the moon), the disc stays at the moon's own direction, growing in over
+            // the first degrees after sunset and scaling with sunWeight so Night -> HoleDefault fades it out in place.
+            // With the sun above the horizon under a LightGreen time of day (daySun > 0), blend away any stock night
+            // sky's moon phase, oversized disc and moon scatter so daytime cycles draw a round sun on night-sky holes too.
             _moonUp = state.SunMoved && state.HasSun && sunWeight > 0f && state.SunElevation < 0f;
             float moon = _moonUp ? Mathf.SmoothStep(0f, 1f, -state.SunElevation / MoonRise) * sunWeight : 0f;
+            float daySun = !_moonUp && state.SunMoved && state.HasSun ? sunWeight : 0f;
             if (sky.HasProperty("_SunSize"))
             {
                 float stockSize = _sky.StockFloat(sky, "_SunSize");
                 float size;
                 if (_moonUp)
+                {
                     size = MoonSize * moon;
-                else if (state.SunMoved && sunWeight > 0f && state.SunElevation < SunRise)
-                    size = stockSize * Mathf.SmoothStep(0f, 1f, Mathf.Max(0f, state.SunElevation) / SunRise);
+                }
                 else
-                    size = stockSize;
+                {
+                    float sunDisc = Mathf.Lerp(stockSize, GameSunSize, daySun);
+                    size = state.SunMoved && sunWeight > 0f && state.SunElevation < SunRise
+                        ? sunDisc * Mathf.SmoothStep(0f, 1f, Mathf.Max(0f, state.SunElevation) / SunRise)
+                        : sunDisc;
+                }
                 _sky.SetFloat(sky, "_SunSize", size);
             }
-            BlendFloat(sky, "_MoonCycle", GameMoonCycle, moon);
-            BlendFloat(sky, "_LightFuzziness", GameMoonScatter, moon);
+            if (_moonUp)
+            {
+                BlendFloat(sky, "_MoonCycle", GameMoonCycle, moon);
+                BlendFloat(sky, "_LightFuzziness", GameMoonScatter, moon);
+            }
+            else
+            {
+                BlendFloat(sky, "_MoonCycle", GameSunMoonCycle, daySun);
+                BlendFloat(sky, "_LightFuzziness", GameSunScatter, daySun);
+            }
             if (moon > 0f && sky.HasProperty("_SunGradientColor"))
                 _sky.SetColor(sky, "_SunGradientColor", Color.Lerp(sky.GetColor("_SunGradientColor"), GameMoonGlow, moon));
             // Less of the sun's wide glow at night; round the moon, the game's own (its glow colour keeps it faint).
@@ -254,9 +281,29 @@ namespace LightGreen.Systems
             if (sky.HasProperty("_SunDirection") && state.HasSun)
             {
                 Vector4 stock = _sky.StockVector(sky, "_SunDirection");
-                // By day the sun; after sunset the moon (held at its own direction, not the slerped scene light).
-                Vector3 toSun = _moonUp ? state.MoonDirection : state.SunDirection;
-                _sky.SetVector(sky, "_SunDirection", state.SunMoved ? new Vector4(toSun.x, toSun.y, toSun.z, stock.w) : stock);
+                if (sunWeight > 0f && state.SunMoved)
+                {
+                    // By day the sun (slerped once from the skybox's stock _SunDirection to the un-slerped preset
+                    // direction); after sunset the moon (held at its own direction, not the slerped scene light).
+                    Vector3 target = _moonUp ? state.MoonDirection : state.PresetSunDirection;
+                    Vector3 toSun;
+                    if (!_moonUp && sunWeight < 1f)
+                    {
+                        Vector3 stockDir = new Vector3(stock.x, stock.y, stock.z);
+                        toSun = stockDir.sqrMagnitude > 1e-6f
+                            ? Vector3.Slerp(stockDir.normalized, target, sunWeight)
+                            : target;
+                    }
+                    else
+                    {
+                        toSun = target;
+                    }
+                    _sky.SetVector(sky, "_SunDirection", new Vector4(toSun.x, toSun.y, toSun.z, stock.w));
+                }
+                else
+                {
+                    _sky.SetVector(sky, "_SunDirection", stock);
+                }
             }
 
             HorizonColor = sky.HasProperty("_HorizonColor") ? sky.GetColor("_HorizonColor") : _fogColor;

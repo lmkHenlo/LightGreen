@@ -162,24 +162,40 @@ namespace LightGreen.Systems
         {
             if (r == null || !(r is MeshRenderer)) return false;
             Material m = r.sharedMaterial;
-            if (!ToonEmissive.IsToon(m) || _cantGlow.Contains(m)) return false;
-
-            if (!m.IsKeywordEnabled(ToonEmissive.Keyword))
-            {
-                Color stockEmission = m.HasProperty(EmissiveColorId) ? _edits.StockColor(m, ToonEmissive.ColorProperty) : Color.black;
-                if (!ToonEmissive.HasVariant(m) || stockEmission.maxColorComponent > 0.001f)
-                {
-                    _cantGlow.Add(m);
-                    Plugin.LogChange("hole:ballglow:" + m.name,
-                        $"Ball glow: {m.name} doesn't glow (it can't be switched to glow without changing how it's drawn).");
-                    return false;
-                }
-                _edits.SetKeyword(m, ToonEmissive.Keyword, true);
-                if (m.HasProperty(ToonEmissive.Toggle)) _edits.SetFloat(m, ToonEmissive.Toggle, 1f);
-            }
+            if (m == null) return false;
 
             bool known = _glowing.TryGetValue(r, out GlowState state);
-            if (known && state.Material == m && Mathf.Abs(state.Level - level) < 1e-3f) return true;
+            if (known && state.Material == m && m.IsKeywordEnabled(ToonEmissive.Keyword))
+            {
+                if (Mathf.Abs(state.Level - level) < 1e-3f) return true;
+            }
+            else
+            {
+                if (!ToonEmissive.IsToon(m) || _cantGlow.Contains(m)) return false;
+
+                if (!m.IsKeywordEnabled(ToonEmissive.Keyword))
+                {
+                    Color stockEmission = m.HasProperty(EmissiveColorId) ? m.GetColor(EmissiveColorId) : Color.black;
+                    if (!ToonEmissive.HasVariant(m) || stockEmission.maxColorComponent > 0.001f)
+                    {
+                        _cantGlow.Add(m);
+                        Plugin.LogChange("hole:ballglow:" + m.name,
+                            $"Ball glow: {m.name} doesn't glow (it can't be switched to glow without changing how it's drawn).");
+                        return false;
+                    }
+                    _edits.SetKeyword(m, ToonEmissive.Keyword, true);
+                    if (m.HasProperty(ToonEmissive.Toggle)) _edits.SetFloat(m, ToonEmissive.Toggle, 1f);
+                }
+                else if (!_edits.IsTracked(m))
+                {
+                    Color stockEmission = m.HasProperty(EmissiveColorId) ? m.GetColor(EmissiveColorId) : Color.black;
+                    if (stockEmission.maxColorComponent > 0.001f)
+                    {
+                        _cantGlow.Add(m);
+                        return false;
+                    }
+                }
+            }
 
             Color baseColor = m.HasProperty(BaseColorId) ? m.GetColor(BaseColorId)
                 : m.HasProperty(ColorId) ? m.GetColor(ColorId) : Color.white;

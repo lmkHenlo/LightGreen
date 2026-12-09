@@ -11,6 +11,7 @@ namespace LightGreen.Core
     internal static class ChatNotices
     {
         internal const string Name = "LightGreen";
+        private const float DefaultFadeDuration = 6f;
         private static bool _broken;
 
         /// <summary>Posts the line to the chat box; false when there is no chat box right now, or the game's chat has
@@ -35,6 +36,28 @@ namespace LightGreen.Core
                 // Something not ready yet (say, while a scene loads): the top-left corner this time.
                 return false;
             }
+        }
+
+        /// <summary>Seconds a new chat message stays visible before fading completely out.</summary>
+        internal static float FadeDuration()
+        {
+            if (_broken) return DefaultFadeDuration;
+            try
+            {
+                return ReadFadeDuration();
+            }
+            catch (Exception)
+            {
+                return DefaultFadeDuration;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float ReadFadeDuration()
+        {
+            if (!TextChatUi.HasInstance) return 0f;
+            float total = TextChatUi.NewMessageDurationBeforeFadeOut + TextChatUi.MessageFadeOutDuration;
+            return total > 0f ? total : DefaultFadeDuration;
         }
 
         // Kept apart so a missing type or method fails when this is compiled, inside TryPost's try, not TryPost itself.

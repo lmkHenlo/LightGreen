@@ -52,9 +52,18 @@ namespace LightGreen.Systems
                 else
                 {
                     float step = Time.deltaTime / OvercastSeconds;
+                    bool fromClear = weather && _environment.Overcast <= 0f;
                     overcast = Mathf.MoveTowards(_environment.Overcast, overcast, step);
-                    snowy = Mathf.MoveTowards(_environment.Snowy, snowy, step);
-                    misty = Mathf.MoveTowards(_environment.Misty, misty, step);
+                    if (!fromClear)
+                    {
+                        snowy = Mathf.MoveTowards(_environment.Snowy, snowy, step);
+                        misty = Mathf.MoveTowards(_environment.Misty, misty, step);
+                    }
+                    if (!weather && overcast <= 0f)
+                    {
+                        snowy = 0f;
+                        misty = 0f;
+                    }
                 }
                 _environment.SetWeatherSky(overcast, snowy, misty);
                 _touched = overcast > 0f;

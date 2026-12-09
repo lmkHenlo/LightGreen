@@ -49,6 +49,8 @@ namespace LightGreen.Systems
         private Job _job;
         private string _failedName;
         private int _failedRevision = -1;
+        private string _lastMissing;
+        private int _lastMissingRevision = -1;
 
         public void Apply()
         {
@@ -57,8 +59,19 @@ namespace LightGreen.Systems
             FilterStore.DropFinishedRead(entry);
             if (entry == null && !string.IsNullOrWhiteSpace(wanted) &&
                 !string.Equals(wanted.Trim(), FilterStore.NoFilter, StringComparison.OrdinalIgnoreCase))
-                Plugin.LogChange("filter:missing", $"Photo filter \"{wanted}\" isn't in {System.IO.Path.GetFileName(FilterStore.FilePath)} " +
-                                                   $"or the {System.IO.Path.GetFileName(FilterStore.FolderPath)} folder; showing none.");
+            {
+                if (!string.Equals(wanted, _lastMissing, StringComparison.Ordinal) || _lastMissingRevision != FilterStore.Revision)
+                {
+                    _lastMissing = wanted;
+                    _lastMissingRevision = FilterStore.Revision;
+                    Plugin.LogChange("filter:missing", $"Photo filter \"{wanted}\" isn't in {System.IO.Path.GetFileName(FilterStore.FilePath)} " +
+                                                       $"or the {System.IO.Path.GetFileName(FilterStore.FolderPath)} folder; showing none.");
+                }
+            }
+            else
+            {
+                _lastMissing = null;
+            }
 
             Strength = Mathf.Clamp01(Settings.FilterStrength.Value);
             if (entry == null)
@@ -128,21 +141,11 @@ namespace LightGreen.Systems
         /// <summary>Starts working out a filter's table on a worker thread (only when no other one is running).</summary>
         private void Start(FilterEntry entry, FilterSpec spec, int size)
         {
-            if (_lut == null || _lutSize != size)
+            int count = size * size * size;
+            if (_strip == null || _strip.Length != count)
             {
-                if (_lut != null) UnityEngine.Object.Destroy(_lut);
-                // URP's Color Lookup wants a strip size² wide and size high, in a linear (not sRGB) format.
-                _lut = new Texture2D(size * size, size, TextureFormat.RGBA32, false, true)
-                {
-                    name = "LightGreen photo filter",
-                    wrapMode = TextureWrapMode.Clamp,
-                    filterMode = FilterMode.Bilinear,
-                    anisoLevel = 0,
-                    hideFlags = HideFlags.DontSave,
-                };
-                _lutSize = size;
-                _strip = new Rgb[size * size * size];
-                _pixels = new Color32[_strip.Length];
+                _strip = new Rgb[count];
+                _pixels = new Color32[count];
             }
 
             Rgb[] strip = _strip;
@@ -170,6 +173,20 @@ namespace LightGreen.Systems
         /// <summary>A finished table into the texture URP's Color Lookup reads, on the game's thread.</summary>
         private void Upload(Job job)
         {
+            if (_lut == null || _lutSize != job.Size)
+            {
+                if (_lut != null) UnityEngine.Object.Destroy(_lut);
+                // URP's Color Lookup wants a strip size² wide and size high, in a linear (not sRGB) format.
+                _lut = new Texture2D(job.Size * job.Size, job.Size, TextureFormat.RGBA32, false, true)
+                {
+                    name = "LightGreen photo filter",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    anisoLevel = 0,
+                    hideFlags = HideFlags.DontSave,
+                };
+                _lutSize = job.Size;
+            }
             _lut.SetPixels32(_pixels);
             _lut.Apply(false, false);
             _builtName = job.Name;

@@ -15,8 +15,8 @@ namespace LightGreen
     {
         ProgressBar, HoleMarker, BallMarker, RestartPrompt, ItemBar, PowerMeter, SwingWind, AngleSelector,
         ControlPrompts, NameTags, TeammateMarkers, OtherMarkers, PopupText, Chat, KillFeed, Scoreboard, VoiceChat,
-        HoleBanner, ObjectiveMessage, TeamScore, SpeedBoost, SpectatorPrompts, QuickChat, Reticles, GiantTimer,
-        Hints,
+        HoleBanner, TeeOffCountdown, HoleTimer, ObjectiveMessage, StatusMessages, VoteKick, TeamScore, SpeedBoost,
+        SpectatorPrompts, QuickChat, Reticles, GiantTimer, WallTimer, Hints,
     }
 
     /// <summary>LightGreen's settings (BepInEx/config/com.lightgreen.cfg). Each feature adds its own as it's built.</summary>
@@ -27,6 +27,7 @@ namespace LightGreen
         internal static ConfigEntry<float> NoticeDelay;
         internal static ConfigEntry<bool> TimingLog;
         internal static ConfigEntry<Key> ToggleKey;
+        internal static ConfigEntry<Key> HudKey;
         internal static ConfigEntry<Key> TimeKey;
         internal static ConfigEntry<Key> RainKey;
         internal static ConfigEntry<Key> FilterKey;
@@ -86,18 +87,22 @@ namespace LightGreen
             "The swing power meter beside the player.",
             "The wind readout beside the power meter while you swing.",
             "The swing angle, bottom right while you swing (the angle and its steps 1 to 4), and the angle arc shown while you change it.",
-            "Control prompts in the bottom-left corner (\"Adjust Angle\") and in the middle of the screen.",
+            "Control prompts in the bottom-left corner (\"Adjust Angle\"), in the middle of the screen, and over nearby items and objects (\"[E]\").",
             "The names over other players.",
             "The team icons over your teammates (team modes).",
-            "The objective, ball dispenser and homing-missile warning icons.",
+            "The objective, ball dispenser, homing-missile warning, ball deflection and customization icons.",
             "The words that pop up over players (hits, knockouts and the like).",
             "The chat box: new lines, history, the typing field and \"to open chat\". While it's at 0, LightGreen's own messages " +
                 "show in the top-left corner instead.",
             "The game's event messages (knockouts, chip-ins, players finishing).",
             "The scoreboard (Tab).",
             "The icons of players speaking on voice chat.",
-            "The hole's name, number and par at the start of a hole.",
+            "The hole's name, number and par at the start of a hole, including the flyover banner and \"Waiting for players\".",
+            "The tee-off countdown (5 to 1, \"GOLF!\") in the middle of the screen at the start of a hole.",
+            "The hole countdown and \"Overtime\" at the top of the screen, and the \"Next hole in\" countdown after a hole ends.",
             "The title at the start of a match.",
+            "Gameplay status warnings and notices: out of bounds, ball returned, ahead of ball and team auto-balance.",
+            "The vote-kick prompt.",
             "The red and blue team scores and pips (team modes).",
             "The stamina wheel while sprinting.",
             "The previous and next prompts while spectating.",
@@ -105,6 +110,7 @@ namespace LightGreen
             "Item crosshairs (railgun, rocket launcher, pistols and the like), the interact marker and lock-on markers. At 0 you aim " +
                 "those items without a crosshair.",
             "The Jumbo Burger giant-form countdown.",
+            "The Wall Staff wall duration countdown.",
             "The game's tip pop-ups (\"Cancel Swing: press F to cancel a charged swing\") and the tutorial's objective box.",
         };
 
@@ -127,8 +133,11 @@ namespace LightGreen
 
             ToggleKey = config.Bind("Keys", "ToggleKey", Key.F8,
                 "Steps LightGreen while playing (Shift goes back): on, HUD only (vanilla visuals with [HUD] sizes), off " +
-                "(vanilla visuals and HUD), on no HUD (LightGreen with the HUD hidden except chat), off no HUD (vanilla " +
-                "visuals with the HUD hidden except chat).");
+                "(vanilla visuals and HUD), on no HUD (LightGreen with the HUD hidden; chat hides after notices fade), " +
+                "off no HUD (vanilla visuals with the HUD hidden; chat hides after notices fade).");
+            HudKey = config.Bind("Keys", "HudKey", Key.None,
+                "Toggles between HUD and no HUD while keeping the current look (LightGreen stays LightGreen, vanilla stays " +
+                "vanilla). None disables it.");
             TimeKey = config.Bind("Keys", "TimeKey", Key.F9,
                 "Steps through the times of day (it changes TimeOfDay.Time).");
             RainKey = config.Bind("Keys", "RainKey", Key.F10,
@@ -181,9 +190,11 @@ namespace LightGreen
                 "ambient occlusion (HTrace AO), turned on for every course, with the grass blades left out so open grass stays " +
                 "even. Off in VR.");
             EffectLights = Effect(config, "EffectLights", 1f, 4f,
-                "Explosions light the ground and players around them for a moment (the big ones with shadows), muzzle " +
-                "flashes pop, and rocket and freeze-bomb trails carry a light. Gentler with the game's Explosion flashes option off. " +
-                "Needs the game's Dynamic Lighting setting on.");
+                "Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item pickups light their " +
+                "surroundings (the biggest explosions with shadows); fireballs, trails, burning players, shields, railgun " +
+                "charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights at night carry moving " +
+                "lights. Gentler with the game's Explosion flashes option off (camera flashes also soften when the game's " +
+                "Camera flashes option is off or in VR). Needs the game's Dynamic Lighting setting on.");
             BallGlow = Effect(config, "BallGlow", 1f, 3f,
                 "Balls glow evenly all over in the dark, your own the brightest, so they stay easy to find at night. " +
                 "Off in daylight.");

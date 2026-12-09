@@ -58,6 +58,7 @@ namespace LightGreen.Systems
         private TimePreset _to;
         private float _blend = 1f;
         private float _dayPhase;
+        private bool _snapNext = true;
 
         // Day and night brightness (Brightness.Day, Brightness.Night).
         private float _sunScaleApplied = 1f;
@@ -76,6 +77,8 @@ namespace LightGreen.Systems
         internal float SunElevation { get; private set; } = 45f;
         /// <summary>Direction to the sun itself (below the horizon at night, when the scene light is the moon).</summary>
         internal Vector3 SunDirection { get; private set; } = Vector3.up;
+        /// <summary>Target preset sun direction (un-slerped), so the skybox disc slerps once from its stock _SunDirection.</summary>
+        internal Vector3 PresetSunDirection { get; private set; } = Vector3.up;
         /// <summary>Direction to the moon when LightGreen drives the night sky, held steady as the time blends.</summary>
         internal Vector3 MoonDirection { get; private set; } = Vector3.up;
         /// <summary>The sky's horizon colour as shown this frame (the hole's fog colour when there's no sky).</summary>
@@ -286,19 +289,21 @@ namespace LightGreen.Systems
                 float t = Mathf.SmoothStep(0f, 1f, position - Mathf.Floor(position));
                 Current = TimePreset.Lerp(PresetStore.ForTime(DayCycle[i]), PresetStore.ForTime(DayCycle[(i + 1) % DayCycle.Length]), t, _blended);
                 _target = (TimeOfDay)(-1);
+                _snapNext = false;
                 return;
             }
 
             TimeOfDay wanted = Settings.Time.Value;
             if (wanted != _target)
             {
-                bool first = _target == (TimeOfDay)(-1) && _from == null;
+                bool first = _snapNext;
                 // From what's showing: a copy when that's the blend, which the next frames write over.
                 _from = first ? PresetStore.ForTime(wanted) : Current == _blended ? TimePreset.Lerp(Current, Current, 0f) : Current;
                 _to = PresetStore.ForTime(wanted);
                 _target = wanted;
                 _blend = first ? 1f : 0f;
             }
+            _snapNext = false;
 
             float seconds = Settings.TransitionSeconds.Value;
             _blend = seconds <= 0f ? 1f : Mathf.Min(1f, _blend + Time.deltaTime / seconds);
@@ -356,15 +361,20 @@ namespace LightGreen.Systems
                     }
                     rotation = Quaternion.Slerp(_stockSunRotation, light, w);
                     sunColor = Color.Lerp(_stockSunColor, color, w);
-                    sunIntensity = _stockSunIntensity * Mathf.Lerp(1f, intensity, w);
+                    // Lerp directly toward the preset's target intensity (instead of scaling _stockSunIntensity) so holes
+                    // whose stock directional light is 0 (cave holes) or > 1 (dark high-intensity Lava holes) transition cleanly.
+                    sunIntensity = Mathf.Lerp(_stockSunIntensity, intensity, w);
 
                     // Where the sun itself is, for the sky and lens flare, even below the horizon.
-                    SunDirection = Quaternion.Slerp(_stockSunRotation, Quaternion.Euler(elevation, yaw, 0f), w) * Vector3.back;
+                    Quaternion presetSun = Quaternion.Euler(elevation, yaw, 0f);
+                    SunDirection = Quaternion.Slerp(_stockSunRotation, presetSun, w) * Vector3.back;
+                    PresetSunDirection = presetSun * Vector3.back;
                     MoonDirection = Quaternion.Euler(Current.moonElevation, yaw + 180f, 0f) * Vector3.back;
                 }
                 else
                 {
                     SunDirection = -(_stockSunRotation * Vector3.forward);
+                    PresetSunDirection = SunDirection;
                     MoonDirection = SunDirection;
                 }
 
@@ -399,6 +409,7 @@ namespace LightGreen.Systems
             {
                 if (_sunChanged) RestoreSun();
                 SunDirection = -_sun.transform.forward;
+                PresetSunDirection = SunDirection;
                 MoonDirection = SunDirection;
             }
 
@@ -424,6 +435,8 @@ namespace LightGreen.Systems
             Brightness = LightScale = 1f;
             ExposureBoost = 0f;
             _sunScaleApplied = 1f;
+            _snapNext = true;
+            _target = (TimeOfDay)(-1);
             if (!_captured) return;
             RestoreSun();
             // RenderSettings belong to the active scene: only put them back if it's still the same one.

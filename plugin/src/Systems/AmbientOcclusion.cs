@@ -1,8 +1,11 @@
+using System;
+using System.Runtime.CompilerServices;
 using HTraceAO.Rendering.URP.Infrastructure;
 using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 using AOMode = HTraceAO.Rendering.Shared.Globals.AmbientOcclusionMode;
 using AOInjection = HTraceAO.Rendering.Shared.Globals.URPInjectionPoint;
 using AOResolution = HTraceAO.Rendering.Shared.Globals.GTAOResolutionMode;
@@ -81,8 +84,9 @@ namespace LightGreen.Systems
             }
 
             Hook(true);
-            // When grass blades are hidden, URP's own camera depth already has no grass, so skip the extra depth pass.
-            bool grassHidden = _grass != null && _grass.Hidden;
+            // When grass blades are hidden (either by Shading.Grass = false or the game's Grass Quality = Off),
+            // URP's own camera depth already has no grass, so skip the extra depth pass.
+            bool grassHidden = (_grass != null && _grass.Hidden) || VanillaGrassOff();
             GrassFreeDepth.ForOcclusion(!grassHidden);
             if (grassHidden) GrassFreeDepth.ReleaseDepths();
         }
@@ -151,6 +155,31 @@ namespace LightGreen.Systems
             }
             _root = null;
             _profile = null;
+        }
+
+        private static bool _grassQualityBroken;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool ReadVanillaGrassOff() =>
+            GameSettings.IsInitialized && GameSettings.All?.Graphics?.GrassQuality == GameSettings.GraphicsSettings.Quality.Off;
+
+        private static bool VanillaGrassOff()
+        {
+            if (_grassQualityBroken) return false;
+            try
+            {
+                return ReadVanillaGrassOff();
+            }
+            catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
+            {
+                _grassQualityBroken = true;
+                CoreLog.FailedOnce("ao:grassquality", "Couldn't read the game's Grass quality setting", e);
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void EnsureVolume()

@@ -5,7 +5,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-LightGreen adds a time of day you can change (F9), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, light from explosions, muzzle flashes, rocket trails and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
+LightGreen adds a time of day you can change (F9), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, rocket trails, golf cart headlights at night, lava geysers and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ Each effect is a *feature*: it is applied every frame on a hole, and put back ex
 ### Dependencies
 
 - [BepInEx 5](https://github.com/BepInEx/BepInEx) for Windows x64. On Thunderstore this is `BepInEx-BepInExPack-5.4.2305`.
-- Super Battle Golf 1.4.1-823 (Unity 6000.3.27f2). LightGreen logs a warning if the game runs a different Unity version.
+- Super Battle Golf 1.5.0-850 (Unity 6000.3.27f2). LightGreen logs a warning if the game runs a different Unity version.
 - **Client-side only.** Only the players who want the look need the mod. It works in any lobby, whoever hosts.
 
 ### With a mod manager
@@ -86,7 +86,8 @@ AmbientOcclusionQuality = Low
 | `General.Notices` | `Chat` | Where LightGreen says what a key or a config edit changed. `Chat`: a line in the game's chat box, seen only by you (nothing is sent; with no chat box, such as in some menus, the top-left corner). `Screen`: the top-left corner. `Off`: nowhere. |
 | `General.NoticeDelay` | `0.5` | Chat only: seconds (0–2) to wait after the last change before posting, so stepping through filters posts one line, not one per press. A time change then a filter change still post two lines. `0` posts each change at once. |
 | `General.TimingLog` | `false` | For finding hitches: every 10 s, logs the frames that took much longer than usual (whatever the cause) and how much of each was LightGreen's own work, the garbage collections (and whether one fell in that frame) and the managed heap's size. Frames where LightGreen's work takes over 2 ms are logged even when this is off. |
-| `Keys.ToggleKey` | `F8` | Steps LightGreen while playing (with Shift, the previous step): `on`, `HUD only` (vanilla visuals with `[HUD]` sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), `off, no HUD` (vanilla visuals with the HUD hidden except chat). |
+| `Keys.ToggleKey` | `F8` | Steps LightGreen while playing (with Shift, the previous step): `on`, `HUD only` (vanilla visuals with `[HUD]` sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden; chat hides after notices fade), `off, no HUD` (vanilla visuals with the HUD hidden; chat hides after notices fade). |
+| `Keys.HudKey` | `None` | Toggles between HUD and no HUD while keeping the current look (LightGreen stays LightGreen, vanilla stays vanilla). `None` disables it. |
 | `Keys.TimeKey` | `F9` | Steps through the times of day. |
 | `Keys.RainKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again. Each comes back as heavy as it last was (or 1). Saved to `Effects.Rain`, `Effects.CartoonRain` and `Effects.Snow`. |
 | `Keys.FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). Saved to `Filters.Filter`. |
@@ -135,26 +136,31 @@ Each part of the HUD has its own size in the `[HUD]` section, in percent: 100 (t
 | `PowerMeter` | The swing power meter |
 | `SwingWind` | The wind readout beside the power meter while you swing |
 | `AngleSelector` | The swing angle, bottom right while you swing, and the angle arc shown while you change it |
-| `ControlPrompts` | Control prompts such as "Adjust Angle" |
+| `ControlPrompts` | Control prompts in the bottom-left corner ("Adjust Angle"), in the middle of the screen, and over nearby items and objects ("[E]") |
 | `NameTags` | The names over other players |
 | `TeammateMarkers` | The team icons over your teammates |
-| `OtherMarkers` | Objective, ball dispenser and homing-missile warning icons |
+| `OtherMarkers` | Objective, ball dispenser, homing-missile warning, ball deflection and customization icons |
 | `PopupText` | The words that pop up over players |
 | `Chat` | The chat box (at 0, LightGreen's own messages show in the top-left corner instead) |
 | `KillFeed` | The game's event messages: knockouts, chip-ins, players finishing |
 | `Scoreboard` | The scoreboard (Tab) |
 | `VoiceChat` | The icons of players speaking on voice chat |
-| `HoleBanner` | The hole's name, number and par at the start of a hole |
+| `HoleBanner` | The hole's name, number and par at the start of a hole, including the flyover banner and "Waiting for players" |
+| `TeeOffCountdown` | The tee-off countdown (5 to 1, "GOLF!") in the middle of the screen at the start of a hole |
+| `HoleTimer` | The hole countdown and "Overtime" at the top of the screen, and the "Next hole in" countdown after a hole ends |
 | `ObjectiveMessage` | The title at the start of a match |
+| `StatusMessages` | Gameplay status warnings and notices: out of bounds, ball returned, ahead of ball and team auto-balance |
+| `VoteKick` | The vote-kick prompt |
 | `TeamScore` | The team scores and pips in team modes |
 | `SpeedBoost` | The stamina wheel while sprinting |
 | `SpectatorPrompts` | The previous and next prompts while spectating |
 | `QuickChat` | The quick chat wheel |
 | `Reticles` | Item crosshairs, the interact marker and lock-on markers |
 | `GiantTimer` | The Jumbo Burger giant-form countdown |
+| `WallTimer` | The Wall Staff wall duration countdown |
 | `Hints` | The game's tip pop-ups ("Cancel Swing") and the tutorial's objective box |
 
-**F8** steps through five views (**Shift+F8** goes back): `on` (LightGreen with your HUD sizes), `HUD only` (vanilla visuals with your HUD sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), and `off, no HUD` (vanilla visuals with the HUD hidden except chat).
+**F8** steps through five views (**Shift+F8** goes back): `on` (LightGreen with your HUD sizes), `HUD only` (vanilla visuals with your HUD sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden; chat hides after notices fade), and `off, no HUD` (vanilla visuals with the HUD hidden; chat hides after notices fade). You can also bind `Keys.HudKey` (unassigned by default) to toggle directly between HUD and no HUD without changing visuals.
 
 ### Photo filters
 
@@ -197,7 +203,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, written on first la
 ## Known issues
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, effect lights, lightning and City lampposts give no light; everything else still works.
-- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) are turned off automatically when a VR headset is active. `IceGlints` is halved, and `Lightning` uses a single gentle pulse at half brightness.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) are turned off automatically when a VR headset is active. `IceGlints` is halved, `Lightning` uses a single gentle pulse at half brightness, and camera flash lights (`EffectLights`) soften too.
 
 ## Building from source
 
@@ -209,11 +215,11 @@ pwsh ./build.ps1 -BepInExCore "$env:APPDATA\r2modmanPlus-local\SuperBattleGolf\p
 
 This writes `build/plugins/LightGreen.dll` and, with `-InstallTo`, copies it into `<plugins>/LightGreen/`. Pass `-GameDir` if the game isn't in the default Steam folder, `-ManagedDir` to point directly at `Super Battle Golf_Data/Managed`, or `-OutDir` to change the output folder.
 
-Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json`, `Plugin.cs` and `AssemblyInfo.cs` don't all give the same version.
+Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json`, `Plugin.cs`, `AssemblyInfo.cs` and `plugin/LightGreen.csproj` don't all give the same version.
 
 Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset lookup, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand, in `docs/testing.md`.
 
-`plugin/LightGreen.csproj` is for editors (it assumes the default Steam game path and r2modman `Default` profile unless overridden); `build.ps1` does not use it.
+`plugin/LightGreen.csproj` is for editors (it assumes the default Steam game path and `$(GameDir)\BepInEx` unless overridden); `build.ps1` does not use it.
 
 ## Files
 
@@ -235,7 +241,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/PatchModule.cs` | One Harmony patch class per feature, so a hook a game update breaks turns off only that feature. |
 | `plugin/src/Core/GameEvents.cs`, `Biome.cs` | Which biome the hole is, and the game's events LightGreen follows. |
 | `plugin/src/Core/MaterialEdits.cs` | Material changes that can be undone exactly. |
-| `plugin/src/Core/GameFlashes.cs` | The game's Explosion flashes option, which makes LightGreen's flashes gentler. |
+| `plugin/src/Core/GameFlashes.cs` | The game's Explosion flashes and Camera flashes options, which make LightGreen's flashes gentler. |
 | `plugin/src/Core/GameWind.cs` | The game's wind, which the weather drifts with. |
 | `plugin/src/Core/FlakeArt.cs`, `RainArt.cs` | Draw the snowflakes, and cartoon rain's streaks, in code. |
 | `plugin/src/Core/ToonEmissive.cs` | Which toon materials can be switched to glow (City windows, balls). |
@@ -259,7 +265,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Systems/SunShadows.cs` | Sharper, longer sun shadows, never below the game's own. |
 | `plugin/src/Systems/AmbientOcclusion.cs`, `GrassFreeDepth.cs` | Ambient occlusion, worked out without the grass blades. |
 | `plugin/src/Systems/GrassToggle.cs` | Hides the grass blades. |
-| `plugin/src/Systems/EffectLights.cs` | Light from explosions, muzzle flashes and trails. |
+| `plugin/src/Systems/EffectLights.cs` | Dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, trails, armed mines, lava geysers and golf cart headlights. |
 | `plugin/src/Systems/LightningLights.cs` | Light from lightning strikes. |
 | `plugin/src/Systems/CityNight.cs` | City windows, vehicle lights and lampposts at night. |
 | `plugin/src/Systems/BallGlow.cs` | Glowing balls at night. |

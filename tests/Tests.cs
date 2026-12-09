@@ -89,6 +89,18 @@ namespace LightGreen.Tests
             Refused("Infinity entry", "LUT_1D_SIZE 2\nInfinity 0 0\n1 1 1\n", "line 2");
             Refused("number too big for a float", "LUT_1D_SIZE 2\n1e999 0 0\n1 1 1\n", "line 2");
             Refused("NaN in DOMAIN_MAX", "DOMAIN_MAX NaN 1 1\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n", "line 1");
+            Refused("DOMAIN_MAX <= DOMAIN_MIN", "DOMAIN_MIN 0.5 0 0\nDOMAIN_MAX 0.5 1 1\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n", "DOMAIN");
+            Refused("size too small", "LUT_1D_SIZE 1\n0 0 0\n", "line 1");
+            Refused("3D size too big", "LUT_3D_SIZE 200\n0 0 0\n", "line 1");
+            Refused("duplicate size line", "LUT_1D_SIZE 2\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n", "line 2");
+
+            CubeLut domain = CubeLut.Parse("DOMAIN_MIN 0.25 0 0\nDOMAIN_MAX 0.75 1 1\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n");
+            Check(Near(domain.Sample(new Rgb(0.25f, 0f, 0f)).R, 0f) &&
+                  Near(domain.Sample(new Rgb(0.5f, 0.5f, 0.5f)).R, 0.5f) &&
+                  Near(domain.Sample(new Rgb(0.75f, 1f, 1f)).R, 1f), "custom DOMAIN_MIN/DOMAIN_MAX remaps input range");
+
+            CubeLut range = CubeLut.Parse("LUT_1D_INPUT_RANGE 0.2 0.8\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n");
+            Check(Near(range.Sample(new Rgb(0.5f, 0.5f, 0.5f)).G, 0.5f), "LUT_1D_INPUT_RANGE remaps input range");
         }
 
         private static void Clamping()
@@ -132,13 +144,33 @@ namespace LightGreen.Tests
                         worst = Math.Max(worst, Math.Abs(p.R - r / (n - 1f)) + Math.Abs(p.G - g / (n - 1f)) + Math.Abs(p.B - b / (n - 1f)));
                     }
             Check(worst < 1e-5f, "a neutral filter gives the identity table (worst error " + worst + ")");
+
+            // Behavioral probes: verify each major filter stage actually transforms colours rather than returning identity/black.
+            Rgb neg = LutBuilder.Apply(FilterStore.ToSpec(DefaultFilters.Create().filters.First(f => f.name == "Negative"), null), new Rgb(0.2f, 0.7f, 1f));
+            Check(Near(neg.R, 0.8f) && Near(neg.G, 0.3f) && Near(neg.B, 0f), "Negative filter inverts channels");
+
+            Rgb mono = LutBuilder.Apply(FilterStore.ToSpec(DefaultFilters.Create().filters.First(f => f.name == "Mono"), null), new Rgb(0.9f, 0.2f, 0.1f));
+            Check(Near(mono.R, mono.G) && Near(mono.G, mono.B) && mono.R > 0.2f && mono.R < 0.7f, "Mono filter equalizes RGB channels");
+
+            Rgb post = LutBuilder.Apply(new FilterSpec { Posterize = 4 }, new Rgb(0.37f, 0.62f, 0.88f));
+            Check(Near(post.R, 1f / 3f) && Near(post.G, 2f / 3f) && Near(post.B, 1f), "Posterize quantizes into discrete steps");
+
+            Rgb warm = LutBuilder.Apply(new FilterSpec { Warmth = 0.5f }, new Rgb(0.5f, 0.5f, 0.5f));
+            Check(warm.R > warm.B + 0.05f, "Warmth boosts red over blue");
+
+            Rgb grad = LutBuilder.Apply(new FilterSpec { Gradient = new[] { new Rgb(0f, 0f, 1f), new Rgb(1f, 0f, 0f) }, GradientStrength = 1f }, new Rgb(0.5f, 0.5f, 0.5f));
+            Check(Near(grad.R, 0.5f) && Near(grad.G, 0f) && Near(grad.B, 0.5f), "Gradient map interpolates across luminance");
+
+            CubeLut swapRB = CubeLut.Parse("LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n");
+            Rgb swapped = LutBuilder.Apply(new FilterSpec { Cube = swapRB }, new Rgb(0.8f, 0.3f, 0.1f));
+            Check(Near(swapped.R, 0.1f) && Near(swapped.G, 0.3f) && Near(swapped.B, 0.8f), "3D cube stage swaps red and blue");
         }
 
         private static void JsonFiles()
         {
             string presets = Json.Serialize(DefaultPresets.Create());
             PresetFile p = Json.Deserialize<PresetFile>(presets);
-            Check(p.version == DefaultPresets.Version && p.biomes.Length == 7 && p.times.Length == 8, "default presets read back");
+            Check(p.version == DefaultPresets.Version && p.biomes.Length == 8 && p.times.Length == 8, "default presets read back");
             Check(Json.Serialize(p) == presets, "default presets write out the same");
 
             string filters = Json.Serialize(DefaultFilters.Create());
@@ -189,6 +221,53 @@ namespace LightGreen.Tests
             {
                 Check(e.Message.Contains("usable number"), "a double overflow in JSON is refused: " + e.Message);
             }
+
+            // Block comments, escapes, legacy color object, 4-channel alpha color, null reference elements, and enum bounds.
+            object blockTree = Json.Parse("/* header */ { \"text\": \"a\\nb\\\"c\\\\d\\u0041\", \"present\": true }");
+            Check(Json.HasKey(blockTree, "text") && !Json.HasKey(blockTree, "missing"), "Json.HasKey matches keys and rejects absent ones");
+            var escaped = (List<KeyValuePair<string, object>>)blockTree;
+            Check((string)escaped[0].Value == "a\nb\"c\\dA", "JSON string escapes and \\uXXXX decode properly");
+
+            PresetFile legacyColor = Json.Deserialize<PresetFile>("{\"version\": 1, \"biomes\": [{\"biome\": \"Coast\", \"shadeTint\": {\"r\": 0.25, \"g\": 0.5, \"b\": 0.75, \"a\": 0.4}}]}");
+            Color sc = legacyColor.biomes[0].shadeTint;
+            Check(Near(sc.r, 0.25f) && Near(sc.g, 0.5f) && Near(sc.b, 0.75f) && Near(sc.a, 0.4f), "legacy {r,g,b,a} colour object reads back");
+
+            PresetFile rgbaColor = Json.Deserialize<PresetFile>("{\"version\": 1, \"biomes\": [{\"biome\": \"Coast\", \"shadeTint\": [0.1, 0.2, 0.3, 0.4]}]}");
+            Check(Near(rgbaColor.biomes[0].shadeTint.a, 0.4f), "4-channel [r,g,b,a] colour preserves alpha");
+
+            FilterFile nullElement = Json.Deserialize<FilterFile>("{\"version\": 4, \"filters\": [null]}");
+            Check(nullElement.filters != null && nullElement.filters.Length == 1 && nullElement.filters[0] == null, "null object inside class array reads as null");
+            Check(Json.Deserialize<PresetFile>("null") == null, "top-level null class JSON deserializes to null");
+
+            Check((TimeOfDay)Json.Deserialize<TimeOfDay>("\"Night\"") == TimeOfDay.Night &&
+                  (TimeOfDay)Json.Deserialize<TimeOfDay>("7") == TimeOfDay.Night, "enum parses by name and valid integer");
+            try
+            {
+                Json.Deserialize<TimeOfDay>("999");
+                Check(false, "undefined numeric enum value is refused");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "undefined numeric enum value is refused");
+            }
+            try
+            {
+                Json.Deserialize<TimeOfDay>("1e30");
+                Check(false, "overflowing numeric enum value is refused");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "overflowing numeric enum value is refused");
+            }
+            try
+            {
+                Json.Parse("/* unclosed comment");
+                Check(false, "unclosed block comment is refused");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "unclosed block comment is refused");
+            }
         }
 
         private static void BuiltInFilters()
@@ -209,7 +288,12 @@ namespace LightGreen.Tests
         private static void Hud()
         {
             Check(HudMath.Scale(0) == HudMath.Hidden && HudMath.Scale(100) == 1f && HudMath.Scale(50) == 0.5f, "HUD sizes from percent");
+            Check(HudMath.Scale(-25) == HudMath.Hidden && HudMath.Scale(150) == 1f, "HUD scale clamps below 0 and above 100");
             Check(HudMath.Edge(0f, 0f) == 0f && HudMath.Edge(1f, 1f) == 1f && HudMath.Edge(0.5f, 0.5f) == 0.5f, "HUD edges a piece shrinks toward");
+            Check(HudMath.Edge(0f, 0.3f) == 0f && HudMath.Edge(0.7f, 1f) == 1f && HudMath.Edge(0.2f, 0.8f) == 0.5f, "HUD asymmetric anchors pick edge or centre");
+            Check(!HudMath.Stretched(0.5f, 0.5f) && HudMath.Stretched(0f, 1f) && !HudMath.Stretched(0.2f, 0.8f), "HUD stretched-anchor detection");
+            Check(Near(HudMath.Toward(100f, 200f, 0.5f), 150f) && Near(HudMath.Toward(50f, 100f, 0f), 100f), "HudMath.Toward shifts coordinate toward still point");
+            Check(HudMath.Same(1000f, 1000.05f) && !HudMath.Same(1000f, 1001f) && HudMath.Same(0f, 5e-5f), "HudMath.Same compares with relative tolerance");
         }
 
         private static void WeatherArt()
@@ -255,6 +339,18 @@ namespace LightGreen.Tests
             var colors = new MaterialEdits.Origins<Color>();
             colors.Remember(Color.red, Color.white);
             Check(colors.TryGet(Color.red, out Color c) && c == Color.white, "colours too");
+
+            // Regression check: _ambiguous growth must also obey the 4096 cap (not only _stock.Count).
+            var cap = new MaterialEdits.Origins<int>();
+            for (int i = 0; i < 4200; i++)
+            {
+                cap.Remember(i, 1);
+                cap.Remember(i, 2);   // marks i ambiguous and removes it from _stock
+            }
+            cap.Remember(99999, 42);
+            Check(cap.TryGet(99999, out int s) && s == 42 && !cap.TryGet(0, out _), "Origins caps combined _stock and _ambiguous entries");
+            cap.Remember(0, 7);
+            Check(cap.TryGet(0, out int afterReset) && afterReset == 7, "Origins cleared old ambiguous entries once cap was hit");
         }
 
         private static void CubeLines()
@@ -355,6 +451,7 @@ namespace LightGreen.Tests
                 SafeFile.WriteText(path, "second");
                 Check(File.ReadAllText(path) == "second" && !File.Exists(path + ".tmp"), "a file written twice holds the second text and leaves no temp file");
                 Check(SafeFile.ReadText(path, 100) == "second", "a small file reads under its limit");
+                Check(SafeFile.ReadText(path, 6) == "second", "a file at its exact byte limit reads cleanly");
                 try
                 {
                     SafeFile.ReadText(path, 3);
@@ -418,8 +515,27 @@ namespace LightGreen.Tests
             BiomePreset snow = PresetStore.ForBiome(Biome.Snow);
             Check(snow != null && string.Equals(snow.biome, "Snow", StringComparison.OrdinalIgnoreCase), "the Snow biome's preset");
             Check(ReferenceEquals(snow, PresetStore.ForBiome(Biome.Snow)), "the same preset each time (no new one each frame)");
+            BiomePreset lava = PresetStore.ForBiome(Biome.Lava);
+            Check(lava != null && string.Equals(lava.biome, "Lava", StringComparison.OrdinalIgnoreCase), "the Lava biome's preset");
+            Check(ReferenceEquals(lava, PresetStore.ForBiome(Biome.Lava)), "the Lava preset is cached");
+            Check(BiomeDetection.FromScenePath("Assets/Scenes/Holes/Coast/Cove.unity") == Biome.Coast &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/Forest/TreeHouse.unity") == Biome.Forest &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/Desert/Dunes.unity") == Biome.Desert &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/Snow/Snow 13.unity") == Biome.Snow &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/City/Causeway.unity") == Biome.City &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/Lava/Heatwave.unity") == Biome.Lava &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Driving range.unity") == Biome.DrivingRange &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/Holes/FutureBiome/Test.unity") == Biome.Unknown &&
+                  BiomeDetection.FromScenePath("Assets/Scenes/MainMenu.unity") == Biome.None &&
+                  BiomeDetection.FromScenePath("") == Biome.None,
+                  "BiomeDetection.FromScenePath resolves all biomes, DrivingRange, Unknown and non-hole scenes");
             TimePreset noon = PresetStore.ForTime(TimeOfDay.Noon);
             Check(noon != null && noon.name == "Noon" && ReferenceEquals(noon, PresetStore.ForTime(TimeOfDay.Noon)), "the Noon preset, the same each time");
+
+            TimePreset holeDefault = PresetStore.ForTime(TimeOfDay.HoleDefault);
+            TimePreset halfFromDefault = TimePreset.Lerp(holeDefault, noon, 0.5f);
+            Check(Near(halfFromDefault.sunWeight, 0.5f) && Near(halfFromDefault.sunElevation, noon.sunElevation),
+                  "TimePreset.Lerp from HoleDefault keeps target sun angles while blending sunWeight");
 
             var blend = new TimePreset();
             TimePreset night = PresetStore.ForTime(TimeOfDay.Night);

@@ -4,7 +4,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-Version 0.4.2, tested on Super Battle Golf 1.4.1-823 with BepInEx 5.4.23.5.
+Version 0.4.2, tested on Super Battle Golf 1.5.0-850 with BepInEx 5.4.23.5.
 
 LightGreen changes how the game looks for you, using the game's own shaders and effects so it keeps the bright cel-shaded style:
 
@@ -12,7 +12,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 - **Colour and atmosphere.** Each biome gets its own slight colour grading, distant terrain fades toward the horizon colour, and shadows lean toward the biome's hue: cool in Snow, warm in Desert. Players and their cosmetics keep their colours.
 - **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
-- **Light from effects.** Explosions light the ground and players around them for a moment (the big ones with shadows), muzzle flashes pop, and rocket and freeze-bomb trails carry a light. The Thunderstorm item's strikes light where they land and flicker.
+- **Light from effects.** Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item pickups light their surroundings (the biggest explosions with shadows); fireballs, trails, burning players, shields, railgun charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights at night carry moving lights. The Thunderstorm item's strikes light where they land and flicker.
 - **Night.** A moon where the moonlight comes from, and brighter stars (`Effects.Stars`) that come out late at dusk. Balls glow evenly, your own the brightest. On City holes made dark with F9, building windows and vehicle lights glow, lampposts light the street, bright lights bloom, and the horizon has a faint warm glow.
 - **Weather.** Footprints in snow last longer (45 seconds) and show as blue-grey dents. Rain, cartoon rain or snow (off by default; **F10** steps clear, rain, cartoon rain, snow): rain brings streaks, splashes and a grey overcast sky with thicker cloud; cartoon rain brings bold white streaks and a soft blue mist; snow brings soft, round cartoon flakes, a few big ones drifting past the camera, a bright, pale blue sky and slightly colder colours.
 - **Lens effects.** A lens flare toward a low sun, a miniature (tilt-shift) look for the hole overview flyover, and depth of field in photo mode. Vignette and chromatic aberration are there too, off by default.
@@ -34,7 +34,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 ### Dependencies
 
 - [BepInEx 5](https://github.com/BepInEx/BepInEx) for Windows x64 (`BepInEx-BepInExPack-5.4.2305`, installed for you by mod managers).
-- Super Battle Golf 1.4.1-823 (Unity 6000.3.27f2).
+- Super Battle Golf 1.5.0-850 (Unity 6000.3.27f2).
 - **Client-side only.** Only you need the mod. It works in any lobby, whoever hosts, and other players see no difference.
 
 ### With a mod manager
@@ -70,7 +70,8 @@ Rain = 1
 | `General.Notices` | `Chat` | Where LightGreen says what a key or a config edit changed. `Chat`: a line in the game's chat box, seen only by you (with no chat box, the top-left corner). `Screen`: the top-left corner. `Off`: nowhere. |
 | `General.NoticeDelay` | `0.5` | Chat only: seconds (0–2) to wait after the last change before posting, so stepping through filters posts one line. `0` posts each change at once. |
 | `General.TimingLog` | `false` | For finding hitches: every 10 s, logs frames much longer than usual, how much of each was LightGreen's, garbage collections and the managed heap size. Frames where LightGreen takes over 2 ms are logged even when off. |
-| `Keys.ToggleKey` | `F8` | Steps LightGreen while you play (with Shift, the previous step): `on`, `HUD only` (vanilla visuals with `[HUD]` sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), `off, no HUD` (vanilla visuals with the HUD hidden except chat). |
+| `Keys.ToggleKey` | `F8` | Steps LightGreen while you play (with Shift, the previous step): `on`, `HUD only` (vanilla visuals with `[HUD]` sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden; chat hides after notices fade), `off, no HUD` (vanilla visuals with the HUD hidden; chat hides after notices fade). |
+| `Keys.HudKey` | `None` | Toggles between HUD and no HUD while keeping the current look (LightGreen stays LightGreen, vanilla stays vanilla). `None` disables it. |
 | `Keys.TimeKey` | `F9` | Steps through the times of day. |
 | `Keys.RainKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again, each as heavy as it last was (or 1). |
 | `Keys.FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). |
@@ -119,26 +120,31 @@ Each part of the HUD has its own size in the `[HUD]` section, in percent: 100 (t
 | `PowerMeter` | The swing power meter |
 | `SwingWind` | The wind readout beside the power meter while you swing |
 | `AngleSelector` | The swing angle, bottom right while you swing, and the angle arc shown while you change it |
-| `ControlPrompts` | Control prompts such as "Adjust Angle" |
+| `ControlPrompts` | Control prompts in the bottom-left corner ("Adjust Angle"), in the middle of the screen, and over nearby items and objects ("[E]") |
 | `NameTags` | The names over other players |
 | `TeammateMarkers` | The team icons over your teammates |
-| `OtherMarkers` | Objective, ball dispenser and homing-missile warning icons |
+| `OtherMarkers` | Objective, ball dispenser, homing-missile warning, ball deflection and customization icons |
 | `PopupText` | The words that pop up over players |
 | `Chat` | The chat box (at 0, LightGreen's own messages show in the top-left corner instead) |
 | `KillFeed` | The game's event messages: knockouts, chip-ins, players finishing |
 | `Scoreboard` | The scoreboard (Tab) |
 | `VoiceChat` | The icons of players speaking on voice chat |
-| `HoleBanner` | The hole's name, number and par at the start of a hole |
+| `HoleBanner` | The hole's name, number and par at the start of a hole, including the flyover banner and "Waiting for players" |
+| `TeeOffCountdown` | The tee-off countdown (5 to 1, "GOLF!") in the middle of the screen at the start of a hole |
+| `HoleTimer` | The hole countdown and "Overtime" at the top of the screen, and the "Next hole in" countdown after a hole ends |
 | `ObjectiveMessage` | The title at the start of a match |
+| `StatusMessages` | Gameplay status warnings and notices: out of bounds, ball returned, ahead of ball and team auto-balance |
+| `VoteKick` | The vote-kick prompt |
 | `TeamScore` | The team scores and pips in team modes |
 | `SpeedBoost` | The stamina wheel while sprinting |
 | `SpectatorPrompts` | The previous and next prompts while spectating |
 | `QuickChat` | The quick chat wheel |
 | `Reticles` | Item crosshairs, the interact marker and lock-on markers |
 | `GiantTimer` | The Jumbo Burger giant-form countdown |
+| `WallTimer` | The Wall Staff wall duration countdown |
 | `Hints` | The game's tip pop-ups ("Cancel Swing") and the tutorial's objective box |
 
-**F8** steps through five views (**Shift+F8** goes back): `on` (LightGreen with your HUD sizes), `HUD only` (vanilla visuals with your HUD sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden except chat), and `off, no HUD` (vanilla visuals with the HUD hidden except chat).
+**F8** steps through five views (**Shift+F8** goes back): `on` (LightGreen with your HUD sizes), `HUD only` (vanilla visuals with your HUD sizes), `off` (vanilla visuals and HUD), `on, no HUD` (LightGreen with the HUD hidden; chat hides after notices fade), and `off, no HUD` (vanilla visuals with the HUD hidden; chat hides after notices fade). `Keys.HudKey` (unset by default) toggles directly between HUD and no HUD while keeping your current look.
 
 ### Photo filters
 
@@ -179,7 +185,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, which you can edit 
 ## Notes
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, explosions, lightning and City lampposts give no light; everything else still works.
-- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, and `Lightning` is a single gentle pulse at half brightness.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, and camera flash lights (`EffectLights`) soften too.
 - **Frame rate.** Ambient occlusion and the sharper shadows cost some frames per second. If yours drops, try `Quality.AmbientOcclusionQuality = Low`, `Quality.SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
 - **The time of day is only yours:** other players see the hole as the game has it.
 - **The weather is off by default.** It's only a look; rain could be mistaken for the Thunderstorm item, and the big snowflakes near the camera can briefly hide the ball. Only one falls at a time, and nothing settles on the ground.

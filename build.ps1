@@ -131,23 +131,32 @@ if ($Package) {
     $store = Join-Path $PSScriptRoot 'thunderstore'
     $manifest = Get-Content (Join-Path $store 'manifest.json') -Raw | ConvertFrom-Json
     $version = $manifest.version_number
-    # The manifest, the plugin and the assembly must all say the same version.
+    # The manifest, the plugin, the assembly attributes and the csproj must all say the same version.
     $pluginVersion = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'plugin/src/Plugin.cs') -Raw), 'Version = "([^"]+)"').Groups[1].Value
     if ($pluginVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, Plugin.cs says $pluginVersion." }
-    $asmVersion = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'plugin/src/AssemblyInfo.cs') -Raw), 'AssemblyInformationalVersion\("([^"]+)"\)').Groups[1].Value
-    if ($asmVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, AssemblyInfo.cs says $asmVersion." }
+    $asmInfo = Get-Content (Join-Path $PSScriptRoot 'plugin/src/AssemblyInfo.cs') -Raw
+    $asmInfoVersion = [regex]::Match($asmInfo, 'AssemblyInformationalVersion\("([^"]+)"\)').Groups[1].Value
+    if ($asmInfoVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, AssemblyInfo.cs AssemblyInformationalVersion says $asmInfoVersion." }
+    $asmVersion = [regex]::Match($asmInfo, 'AssemblyVersion\("([^"]+)"\)').Groups[1].Value
+    if ($asmVersion -ne "$version.0") { throw "Version mismatch: thunderstore/manifest.json says $version, AssemblyInfo.cs AssemblyVersion says $asmVersion." }
+    $asmFileVersion = [regex]::Match($asmInfo, 'AssemblyFileVersion\("([^"]+)"\)').Groups[1].Value
+    if ($asmFileVersion -ne "$version.0") { throw "Version mismatch: thunderstore/manifest.json says $version, AssemblyInfo.cs AssemblyFileVersion says $asmFileVersion." }
+    $csprojVersion = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'plugin/LightGreen.csproj') -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+    if ($csprojVersion -ne $version) { throw "Version mismatch: thunderstore/manifest.json says $version, LightGreen.csproj says $csprojVersion." }
 
-    $staging = Join-Path ([IO.Path]::GetTempPath()) "LightGreen-package-$version"
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    $staging = Join-Path ([IO.Path]::GetTempPath()) "LightGreen-package-$version-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Path $staging | Out-Null
-    Copy-Item (Join-Path $store 'manifest.json'), (Join-Path $store 'README.md'), (Join-Path $store 'icon.png') $staging
-    Copy-Item (Join-Path $PSScriptRoot 'CHANGELOG.md') $staging
-    Copy-Item $out $staging
-    Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $staging
+    try {
+        Copy-Item (Join-Path $store 'manifest.json'), (Join-Path $store 'README.md'), (Join-Path $store 'icon.png') $staging
+        Copy-Item (Join-Path $PSScriptRoot 'CHANGELOG.md') $staging
+        Copy-Item $out $staging
+        Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $staging
 
-    $zip = Join-Path (Split-Path $OutDir) "$($manifest.author)-$($manifest.name)-$version.zip"
-    if (Test-Path $zip) { Remove-Item $zip -Force }
-    Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip
-    Remove-Item $staging -Recurse -Force
-    Write-Host "Packed $zip"
+        $zip = Join-Path (Split-Path $OutDir) "$($manifest.author)-$($manifest.name)-$version.zip"
+        if (Test-Path $zip) { Remove-Item $zip -Force }
+        Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip
+        Write-Host "Packed $zip"
+    } finally {
+        if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    }
 }

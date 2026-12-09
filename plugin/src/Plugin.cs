@@ -39,7 +39,7 @@ namespace LightGreen
         public const string Version = "0.4.2";
 
         /// <summary>
-        /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.4.1-823). A different
+        /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.0-850). A different
         /// one means the game has updated, which is when hooks and material names are most likely to change.
         /// </summary>
         internal const string ExpectedUnity = "6000.3.27f2";
@@ -67,6 +67,7 @@ namespace LightGreen
         private const int ViewCount = 5;
 
         private View _view = View.On;
+        private View _lastVanillaHudView = View.Off;
         private bool VisualsOn => _view == View.On || _view == View.OnNoHud;
         private bool HideAllHud => _view == View.OnNoHud || _view == View.OffNoHud;
         private float _nextConfigCheck;
@@ -74,6 +75,8 @@ namespace LightGreen
         /// <summary>A key press changed a setting and the file isn't saved yet: it is, <see cref="SaveDelay"/> after the last.</summary>
         private bool _savePending;
         private float _saveDue;
+        private int _saveRetries;
+        private const int MaxSaveRetries = 5;
         private bool _inOwnWrite;
         private bool _reloadingConfig;
         private bool _suppressNotices;
@@ -95,17 +98,20 @@ namespace LightGreen
         private readonly Dictionary<string, string> _pendingNotices = new Dictionary<string, string>();
         private readonly List<string> _pendingKinds = new List<string>();
         private float _noticesDueAt;
+        // Time.timeAsDouble deadline until which Chat stays visible in no-HUD modes so LightGreen's notice can fade out.
+        private double _chatVisibleUntil;
 
         private void Awake()
         {
+            useGUILayout = false;
             _instance = this;
             Log = Logger;
             CoreLog.Source = Logger;
-            Settings.Bind(Config);
-            _filterChoicesWritten = string.Join(", ", FilterChoices.Current());   // Bind just wrote these
             PresetStore.Load(Log);
             FilterStore.Load(Log);
-            SyncFilterChoices();
+            Settings.Bind(Config);
+            _filterChoicesWritten = string.Join(", ", FilterChoices.Current());   // Bind just wrote these
+            _filterRevisionSeen = FilterStore.Revision;
             GameEvents.Hook(Log);
             _harmony = new Harmony(Guid);
 
@@ -123,7 +129,7 @@ namespace LightGreen
             _occlusion = new AmbientOcclusion(_grass);
             _features.Add(_occlusion);
             // The lights: each asks the pool for this frame's lights, then the pool hands them out.
-            _features.Add(new EffectLights(_lightPool));
+            _features.Add(new EffectLights(_lightPool, _environment));
             _features.Add(new LightningLights(_lightPool));
             _features.Add(new CityNight(_lightPool, _environment, materials));
             _features.Add(new BallGlow(_environment));
@@ -137,7 +143,7 @@ namespace LightGreen
             _features.Add(_snow);
             _features.Add(_footprints);
 
-            new PatchModule(typeof(EffectLights.PlayedPatch), "Hook: Effects played").TryApply(_harmony, Log);
+            EffectLights.ApplyPatches(_harmony, Log);
             new PatchModule(typeof(LightningLights.StrikePatch), "Hook: Lightning strikes").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.StepPatch), "Hook: Footsteps").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.EffectPatch), "Hook: Footprint effects").TryApply(_harmony, Log);
@@ -182,10 +188,11 @@ namespace LightGreen
 
             if (Application.unityVersion != ExpectedUnity)
                 Log.LogWarning($"The game runs Unity {Application.unityVersion}; this LightGreen was made for {ExpectedUnity} " +
-                               "(Super Battle Golf 1.4.1-823). The game may have updated: some effects may not work until LightGreen does too.");
+                               "(Super Battle Golf 1.5.0-850). The game may have updated: some effects may not work until LightGreen does too.");
 
+            string hudKeyNote = Settings.HudKey.Value != Key.None ? $", {Settings.HudKey.Value} toggles HUD/no HUD" : "";
             Log.LogInfo($"{Name} {Version} loaded: {Application.productName} {Application.version}, Unity {Application.unityVersion}. " +
-                        $"{_features.Count} features. {Settings.ToggleKey.Value} steps views (on, HUD only, off, on no HUD, off no HUD; Shift goes back), " +
+                        $"{_features.Count} features. {Settings.ToggleKey.Value} steps views (on, HUD only, off, on no HUD, off no HUD; Shift goes back){hudKeyNote}, " +
                         $"{Settings.TimeKey.Value} changes the time of day, {Settings.RainKey.Value} steps the weather (clear, rain, cartoon rain, snow), " +
                         $"{Settings.FilterKey.Value} changes the photo filter." +
                         (Settings.Enabled.Value ? "" : " (Off: General.Enabled = false.)"));
@@ -224,7 +231,11 @@ namespace LightGreen
         private void SyncHudState()
         {
             bool enabled = Settings.Enabled.Value;
-            HudScaler.SetState(enabled && _view != View.Off, HideAllHud);
+            bool hideAll = enabled && HideAllHud;
+            if (!hideAll) _chatVisibleUntil = 0d;
+            bool chatOpen = hideAll && CheckChatOpen();
+            bool keepChat = hideAll && (Time.timeAsDouble < _chatVisibleUntil || chatOpen);
+            HudScaler.SetState(enabled && _view != View.Off, hideAll, keepChat);
         }
 
         private static string ViewLabel(View view)
@@ -245,21 +256,51 @@ namespace LightGreen
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || !Settings.Enabled.Value) return;
             bool toggle = Pressed(keyboard, Settings.ToggleKey.Value);
+            bool hud = Pressed(keyboard, Settings.HudKey.Value);
             bool visuals = VisualsOn;
             bool time = visuals && Pressed(keyboard, Settings.TimeKey.Value);
             bool rain = visuals && Pressed(keyboard, Settings.RainKey.Value);
             bool filter = visuals && Pressed(keyboard, Settings.FilterKey.Value);
-            if (!toggle && !time && !rain && !filter) return;
+            if (!toggle && !hud && !time && !rain && !filter) return;
             if (TypingInUi()) return;
             if (toggle)
             {
                 bool back = keyboard.shiftKey.isPressed;
                 int step = back ? -1 : 1;
                 _view = (View)(((int)_view + step + ViewCount) % ViewCount);
+                if (_view == View.HudOnly) _lastVanillaHudView = View.HudOnly;
+                else if (_view == View.Off || _view == View.OffNoHud) _lastVanillaHudView = View.Off;
                 // Sync HUD flags before Notify so NoticeDelay = 0 reflects the new HUD/chat visibility immediately.
                 SyncHudState();
                 string state = ViewLabel(_view);
                 Log.LogInfo(state + (back ? " (ToggleKey with Shift)" : ""));
+                Notify("toggle", state);
+            }
+            else if (hud)
+            {
+                switch (_view)
+                {
+                    case View.On:
+                        _view = View.OnNoHud;
+                        break;
+                    case View.OnNoHud:
+                        _view = View.On;
+                        break;
+                    case View.HudOnly:
+                        _lastVanillaHudView = View.HudOnly;
+                        _view = View.OffNoHud;
+                        break;
+                    case View.Off:
+                        _lastVanillaHudView = View.Off;
+                        _view = View.OffNoHud;
+                        break;
+                    case View.OffNoHud:
+                        _view = _lastVanillaHudView;
+                        break;
+                }
+                SyncHudState();
+                string state = ViewLabel(_view);
+                Log.LogInfo(state + " (HudKey)");
                 Notify("toggle", state);
             }
             if (time && VisualsOn)
@@ -301,25 +342,29 @@ namespace LightGreen
 
         private static bool _chatOpenBroken;
 
-        /// <summary>Kept out of line so a game update renaming TextChatUi.IsOpen throws inside TypingInUi's try/catch.</summary>
+        /// <summary>Kept out of line so a game update renaming TextChatUi.IsOpen throws inside CheckChatOpen's try/catch.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool IsChatOpen() => TextChatUi.IsOpen;
+
+        private static bool CheckChatOpen()
+        {
+            if (_chatOpenBroken) return false;
+            try
+            {
+                return IsChatOpen();
+            }
+            catch (Exception e)
+            {
+                _chatOpenBroken = true;
+                CoreLog.FailedOnce("keys:chat", "Couldn't check whether the chat box is open", e);
+                return false;
+            }
+        }
 
         /// <summary>True when the player is typing in chat, a uGUI input field, or an IMGUI text box (e.g. config overlays).</summary>
         private static bool TypingInUi()
         {
-            if (!_chatOpenBroken)
-            {
-                try
-                {
-                    if (IsChatOpen()) return true;
-                }
-                catch (Exception e)
-                {
-                    _chatOpenBroken = true;
-                    CoreLog.FailedOnce("keys:chat", "Couldn't check whether the chat box is open", e);
-                }
-            }
+            if (CheckChatOpen()) return true;
             try
             {
                 int imguiControl = GUIUtility.keyboardControl;
@@ -416,6 +461,7 @@ namespace LightGreen
             }
             if (!changed) return false;
             _savePending = true;
+            _saveRetries = 0;
             _saveDue = Time.unscaledTime + SaveDelay;
             return true;
         }
@@ -424,17 +470,16 @@ namespace LightGreen
         /// Writes the config file now, preserving any external edit made during the debounce window before applying the
         /// pending hotkey changes, and records the new timestamp as LightGreen's own write.
         /// </summary>
-        private void SaveNow()
+        private void SaveNow(bool allowRetry = true)
         {
             _savePending = false;
             bool dirtyTime = _dirtyTime, dirtyWeather = _dirtyWeather, dirtyFilter = _dirtyFilter;
-            _dirtyTime = _dirtyWeather = _dirtyFilter = false;
             try
             {
                 if (_configWriteTime != default && System.IO.File.Exists(Config.ConfigFilePath))
                 {
                     DateTime onDisk = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
-                    if (onDisk != _configWriteTime && (dirtyTime || dirtyWeather || dirtyFilter))
+                    if (onDisk != _configWriteTime)
                     {
                         bool saving = Config.SaveOnConfigSet;
                         Config.SaveOnConfigSet = false;
@@ -458,10 +503,21 @@ namespace LightGreen
                     }
                 }
                 Config.Save();
+                _dirtyTime = _dirtyWeather = _dirtyFilter = false;
+                _saveRetries = 0;
                 _configWriteTime = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
+            }
+            catch (System.IO.IOException e) when (allowRetry && _saveRetries < MaxSaveRetries)
+            {
+                _saveRetries++;
+                _savePending = true;
+                _saveDue = Time.unscaledTime + SaveDelay;
+                Log.LogWarning($"Couldn't save the config file ({e.Message}); retrying ({_saveRetries}/{MaxSaveRetries}).");
             }
             catch (Exception e)
             {
+                _dirtyTime = _dirtyWeather = _dirtyFilter = false;
+                _saveRetries = 0;
                 Log.LogWarning($"Couldn't save the config file: {e}");
             }
         }
@@ -556,6 +612,7 @@ namespace LightGreen
             _nextConfigCheck = Time.unscaledTime + 1f;
             try
             {
+                if (!System.IO.File.Exists(Config.ConfigFilePath)) return;
                 DateTime written = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
                 if (_configWriteTime == default)
                 {
@@ -609,14 +666,22 @@ namespace LightGreen
         private void FlushNotices()
         {
             var onScreen = new List<string>();
+            bool postedToChat = false;
             foreach (string kind in _pendingKinds)
             {
                 string text = _pendingNotices[kind];
-                // With the chat box hidden ([HUD] Chat at 0), the corner instead.
-                if (HudScaler.Hides(HudPart.Chat) || !ChatNotices.TryPost(text)) onScreen.Add(text);
+                // With the chat box hidden by [HUD] Chat = 0, show in the corner instead. In no-HUD modes with Chat > 0,
+                // post to chat and keep it visible until the notice finishes fading out.
+                if (HudScaler.HidesBySetting(HudPart.Chat) || !ChatNotices.TryPost(text)) onScreen.Add(text);
+                else postedToChat = true;
             }
             _pendingKinds.Clear();
             _pendingNotices.Clear();
+            if (postedToChat && HideAllHud)
+            {
+                _chatVisibleUntil = Time.timeAsDouble + ChatNotices.FadeDuration();
+                SyncHudState();
+            }
             if (onScreen.Count > 0) ShowOnScreen(string.Join("  ·  ", onScreen));
         }
 
@@ -643,7 +708,7 @@ namespace LightGreen
 
         private void OnDestroy()
         {
-            if (_savePending) SaveNow();   // the last key press's change, when the game quits within the delay
+            if (_savePending) SaveNow(allowRetry: false);   // the last key press's change, when the game quits within the delay
             _instance = null;
             PresetStore.Reloaded -= _environment.OnPresetsReloaded;
             if (Settings.Time != null && _onTimeChanged != null) Settings.Time.SettingChanged -= _onTimeChanged;
@@ -659,10 +724,18 @@ namespace LightGreen
             _rain?.Destroy();
             _snow?.Destroy();
             _cartoonRain?.Destroy();
+            _footprints.Destroy();
             ParticleLayer.DestroyShared();
             _hud.Unhook();
             _harmony?.UnpatchSelf();
             GameEvents.Unhook();
+            FilterStore.Shutdown();
+            FilterChoices.Invalidate();
+            Logged.Clear();
+            MissingKeys.Clear();
+            _keysFor = null;
+            _chatOpenBroken = false;
+            CoreLog.Source = null;
         }
     }
 }

@@ -200,7 +200,7 @@ namespace LightGreen.Systems
                             _sweepToon++;
                         }
                     }
-                    else if (shader == WaterShader)
+                    else if (shader == WaterShader && !IsSelfLitFluid(m))
                     {
                         AdoptWater(m);
                         _water.Add(m);
@@ -304,6 +304,14 @@ namespace LightGreen.Systems
         }
 
         // ---- Water ---------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Lava ("Lava.mat") and self-lit cave ponds ("Lava Pond_Cave.mat") share the "Water 2.0" shader with HDR
+        /// emissive colours and _SceneLightInfluence = 0; skip them so water tuning doesn't crush molten lava glow.
+        /// </summary>
+        private static bool IsSelfLitFluid(Material m) =>
+            (m.HasProperty("_LavaBubbleEnabled") && m.GetFloat("_LavaBubbleEnabled") > 0.5f) ||
+            (m.HasProperty("_SceneLightInfluence") && m.GetFloat("_SceneLightInfluence") <= 0.001f);
 
         private void ApplyWater(Material m, Values v)
         {
