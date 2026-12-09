@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- **Super Battle Golf 1.5.0-850 & Lava biome support:** added `Biome.Lava` with a dedicated Lava preset (`DefaultPresets.Version` bumped to 7), self-lit lava material exclusion in `MaterialTuner`, cave volume profile support, and compatibility with SBG 1.5.0's `EnvironmentController` intensity lerp and vanilla grass-off AO check.
+- **Expanded `[HUD]` coverage & dedicated HUD toggle:**
+  - Added `[HUD]` scale settings for `TeeOffCountdown`, `HoleTimer`, `StatusMessages`, `VoteKick`, and `WallTimer` (`TimerBarUiManager`), and folded world `[E]` interaction prompts into `ControlPrompts`, the flyover banner into `HoleBanner`, `BallDeflection` and `CustomizationMenu` into `OtherMarkers`, and `disallowedReticle` into `Reticles`.
+  - Added `Keys.HudKey` (unassigned by default) to toggle between HUD and no-HUD while staying in the current look (LightGreen or vanilla).
+- **Expanded dynamic effect lighting (`Effects.EffectLights`):**
+  - Golf cart high-beam spotlights at night (dual beams on nearby local and remote carts within 60 m, single centered beam farther out), replacing the vanilla cartoon cone meshes and weak stock spotlights while dynamic lighting is active and restoring them cleanly when turned off.
+  - Travelling shadowed Fireball light and boosted Fireball charge glow, warm amber-orange Railgun charge/beam/overload/hit lights (team-aware for Blue team), and a cool-blue `ElectromagnetShield` tint light that illuminates the shield without blowing out the player.
+  - Dynamic lights for Orbital Laser, Flash Camera (softened when `CameraFlashesOff` or VR is active), burning players, Switcheroo projectiles and tethers, Rocket Driver thrusters and hits, armed Mine blinks, Metal and Lava Geysers, overcharged clubs, checkpoints, jump pads, item/mobility/jump boxes, and walls.
+
+### Changed
+
+- In the two no-HUD views (`on, no HUD` and `off, no HUD`), the chat box now hides automatically after LightGreen's notice fades out, and stays visible while typing in chat (`TextChatUi.IsOpen`).
+- Improved runtime performance and reduced per-frame overhead in `BallGlow`, `HudScaler`, `FilterStore`, and `LightPool` (including spotlight rotation support and a bounded `LightPool.Score()` priority tiebreaker).
+
+### Fixed
+
+- Daytime cycles (`F9`) on Lava and other night-sky holes now display the sun instead of the moon.
+- Remote golf carts driven by other players now render both headlight beams instead of a single light.
+- Fixed a one-frame flash of the hole banner in no-HUD mode before it disappeared.
+- Resolved edge-case bugs found during a full codebase audit across presets, JSON/file I/O, HUD scaling, dynamic light pooling, weather, and post-processing lifecycle cleanup.
+
 ## [0.4.2] - 2026-12-04
 
 ### Added
@@ -177,7 +202,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.3.1...v0.4.0
