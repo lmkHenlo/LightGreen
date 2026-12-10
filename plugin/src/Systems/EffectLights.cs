@@ -108,6 +108,7 @@ namespace LightGreen.Systems
         private static readonly Color RailgunBlueHot = new Color(0.82f, 0.95f, 1f);
         private static readonly Color Shield = new Color(0.45f, 0.78f, 1f);
         private static readonly Color ShieldTint = new Color(0.18f, 0.52f, 1f);
+        private static readonly Color WarmPlayerTint = new Color(1f, 0.36f, 0.08f);
         private static readonly Color Storm = new Color(0.68f, 0.84f, 1f);
         private static readonly Color CameraFlash = new Color(0.95f, 0.97f, 1f);
         private static readonly Color Ice = new Color(0.55f, 0.85f, 1f);
@@ -168,7 +169,7 @@ namespace LightGreen.Systems
             [VfxType.ElectromagnetShieldHit] = new EffectLook { Color = Shield, Intensity = 7f, Range = 7f, Seconds = 0.18f, Priority = 2f },
             [VfxType.ElectromagnetShieldEnd] = new EffectLook { Color = Shield, Intensity = 4f, Range = 5f, Seconds = 0.2f, Priority = 1.2f },
             [VfxType.FlashCameraActivation] = new EffectLook { Color = CameraFlash, Intensity = 12f, Range = 12f, Seconds = 0.15f, VrSoft = true, Priority = 2.5f },
-            [VfxType.FireBurningStart] = new EffectLook { Color = Fire, Intensity = 7f, Range = 7f, Seconds = 0.25f, Priority = 1.8f },
+            [VfxType.FireBurningStart] = new EffectLook { Color = WarmPlayerTint, Intensity = 3.5f, Range = 7f, Seconds = 0.25f, HeightOffset = 1.5f, Priority = 1.8f },
             [VfxType.FireballActivation] = new EffectLook { Color = Fire, Intensity = 5f, Range = 5f, Seconds = 0.25f, Priority = 1.5f },
             [VfxType.RocketDriverRegularHit] = new EffectLook { Color = Fire, Intensity = 6f, Range = 6f, Seconds = 0.25f, Priority = 1.8f },
             [VfxType.RocketDriverGolfCartHit] = new EffectLook { Color = Fire, Intensity = 7f, Range = 7f, Seconds = 0.25f, Priority = 1.8f },
@@ -201,13 +202,13 @@ namespace LightGreen.Systems
             [VfxType.RocketDriverTrail] = new EffectLook { Color = Fire, Intensity = 2.5f, Range = 4f, Seconds = 0.25f, Follows = true, Priority = 1f },
             [VfxType.FreezeBombTrail] = new EffectLook { Color = Ice, Intensity = 2.5f, Range = 4f, Seconds = 0.25f, Follows = true, Priority = 1f },
             [VfxType.LavaSpitterProjectile] = new EffectLook { Color = Lava, Intensity = 3.5f, Range = 5.5f, Seconds = 0.25f, Follows = true, Priority = 1f },
-            [VfxType.FireBurningIdle] = new EffectLook { Color = Fire, Intensity = 5f, Range = 6f, Seconds = 0.25f, Follows = true, Priority = 1.3f },
+            [VfxType.FireBurningIdle] = new EffectLook { Color = WarmPlayerTint, Intensity = 2.2f, Range = 6.5f, Seconds = 0.25f, Follows = true, HeightOffset = 1.6f, Priority = 1.3f },
             [VfxType.OrbitalLaserAnticipation] = new EffectLook { Color = Laser, Intensity = 8f, Range = 11f, Seconds = 0.3f, Follows = true, Priority = 2f },
             [VfxType.ElectromagnetShield] = new EffectLook { Color = ShieldTint, Intensity = 1.6f, Range = 6.5f, Seconds = 0.25f, Follows = true, HeightOffset = 1.6f, Priority = 1.2f },
             [VfxType.RailgunChargeUpEquipment] = new EffectLook { Color = RailgunWarm, Intensity = 5.5f, Range = 6.5f, Seconds = 0.25f, Follows = true, TeamBlueRailgun = true, Priority = 1.4f },
             [VfxType.ThunderstormStrikeAnticipation] = new EffectLook { Color = Storm, Intensity = 5f, Range = 7f, Seconds = 0.2f, Follows = true, Priority = 2.2f },
-            [VfxType.SwingOverchargedClub] = new EffectLook { Color = Gold, Intensity = 3f, Range = 4.5f, Seconds = 0.2f, Follows = true, Priority = 0.9f },
-            [VfxType.JumboBurgerGiantSwingOverchargedClub] = new EffectLook { Color = Gold, Intensity = 4.5f, Range = 6f, Seconds = 0.2f, Follows = true, Priority = 0.9f },
+            [VfxType.SwingOverchargedClub] = new EffectLook { Color = WarmPlayerTint, Intensity = 1.4f, Range = 5f, Seconds = 0.2f, Follows = true, HeightOffset = 0.9f, Priority = 0.9f },
+            [VfxType.JumboBurgerGiantSwingOverchargedClub] = new EffectLook { Color = WarmPlayerTint, Intensity = 2.0f, Range = 6.5f, Seconds = 0.2f, Follows = true, HeightOffset = 1.4f, Priority = 0.9f },
         };
 
         /// <summary>A light being shown: where, which look, since when.</summary>
@@ -1217,10 +1218,10 @@ namespace LightGreen.Systems
                 float p = Mathf.Clamp01(t.Power);
                 pool.Request(new LightRequest
                 {
-                    Position = t.Vfx.transform.position,
-                    Color = Fire,
-                    Intensity = Mathf.Lerp(1.5f, 5f, p) * strength,
-                    Range = Mathf.Lerp(4f, 6.5f, p),
+                    Position = t.Vfx.transform.position + Vector3.up * 0.9f,
+                    Color = WarmPlayerTint,
+                    Intensity = Mathf.Lerp(0.8f, 1.9f, p) * strength,
+                    Range = Mathf.Lerp(4.5f, 6.5f, p),
                     Priority = 1.1f,
                 });
             }
