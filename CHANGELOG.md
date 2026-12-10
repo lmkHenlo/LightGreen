@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Changed
+
+- Tuned dynamic lighting on burning players (`FireBurningStart`, `FireBurningIdle`), overcharged club swings (`SwingOverchargedClub`, `JumboBurgerGiantSwingOverchargedClub`), and Rocket Driver thrusters to use a warmer amber-orange tint, softer intensity, and higher vertical lift so they illuminate player models warmly without blowing out their colours.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
@@ -202,7 +208,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.0...v0.4.1
