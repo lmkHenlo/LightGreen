@@ -11,9 +11,10 @@ namespace LightGreen.Systems
     /// <summary>
     /// Dynamic lights from gameplay effects and active objects: explosions (mine, rocket, orbital laser, fireball,
     /// overloaded railgun, electromagnet shield break) light the ground and players around them with shadows; muzzle
-    /// flashes, hits, bursts, camera flashes, armed mine blinks and item box spawns pop; trails, burning players,
-    /// shields, charged clubs, flying fireballs, railgun overloads, switcheroo projectiles/tethers, rocket driver
-    /// thrusters, lava geysers and golf cart headlights at night carry moving lights with them.
+    /// flashes, hits, bursts, camera flashes, armed mine blinks and item box spawns/pickups pop; active item boxes
+    /// softly light the ground beneath them; trails, burning players, shields, charged clubs, flying fireballs,
+    /// railgun overloads, switcheroo projectiles/tethers, rocket driver thrusters, lava geysers and golf cart
+    /// headlights at night carry moving lights with them.
     ///
     /// Pooled VFX pass through VfxPersistentData.TryGetPooledVfxInternal followed by PoolableParticleSystem.Play(bool),
     /// while non-pooled projectiles, equipment, vehicles and geysers are tracked via isolated Harmony postfixes.
@@ -52,6 +53,7 @@ namespace LightGreen.Systems
             new PatchModule(typeof(GeyserAnticipationPatch), "Hook: Lava geyser anticipation").TryApply(harmony, log);
             new PatchModule(typeof(GeyserEruptionPatch), "Hook: Lava geyser eruption").TryApply(harmony, log);
             new PatchModule(typeof(GeyserStopPatch), "Hook: Lava geyser stop").TryApply(harmony, log);
+            new PatchModule(typeof(ItemBoxPatch), "Hook: Item boxes").TryApply(harmony, log);
         }
 
         public void Apply()
@@ -95,6 +97,8 @@ namespace LightGreen.Systems
         }
 
         private const int MaxTracked = 64;
+        private const int MaxItemBoxes = 128;
+        private const float ItemBoxLightDistance = 100f;
 
         private static readonly Color Fire = new Color(1f, 0.58f, 0.28f);
         private static readonly Color FireballTravel = new Color(1f, 0.46f, 0.14f);
@@ -109,16 +113,16 @@ namespace LightGreen.Systems
         private static readonly Color Shield = new Color(0.45f, 0.78f, 1f);
         private static readonly Color ShieldTint = new Color(0.18f, 0.52f, 1f);
         private static readonly Color WarmPlayerTint = new Color(1f, 0.36f, 0.08f);
-        private static readonly Color Storm = new Color(0.68f, 0.84f, 1f);
-        private static readonly Color CameraFlash = new Color(0.95f, 0.97f, 1f);
+        private static readonly Color Storm = new Color(0.18f, 0.68f, 1f);
+        private static readonly Color CameraFlash = new Color(1f, 0.85f, 0.62f);
         private static readonly Color Ice = new Color(0.55f, 0.85f, 1f);
+        private static readonly Color IceImpact = new Color(0.24f, 0.68f, 1f);
         private static readonly Color Arcane = new Color(0.72f, 0.45f, 1f);
-        private static readonly Color Gold = new Color(1f, 0.72f, 0.3f);
         private static readonly Color Emerald = new Color(0.4f, 1f, 0.65f);
         private static readonly Color Cyan = new Color(0.55f, 0.9f, 1f);
-        private static readonly Color BoxGold = new Color(1f, 0.85f, 0.4f);
-        private static readonly Color BoxCyan = new Color(0.45f, 0.9f, 1f);
-        private static readonly Color BoxGreen = new Color(0.45f, 1f, 0.55f);
+        private static readonly Color BoxRegular = new Color(0.68f, 0.56f, 1f);
+        private static readonly Color BoxMobility = new Color(1f, 0.48f, 0.45f);
+        private static readonly Color BoxJump = new Color(1f, 0.78f, 0.25f);
         private static readonly Color MineRed = new Color(1f, 0.3f, 0.15f);
         private static readonly Color MineBlinkFallback = new Color(1f, 0.18f, 0.12f);
         private static readonly Color WallGold = new Color(1f, 0.78f, 0.45f);
@@ -156,7 +160,7 @@ namespace LightGreen.Systems
             [VfxType.RocketLauncherBackBlast] = new EffectLook { Color = Flash, Intensity = 5f, Range = 6f, Seconds = 0.15f, Priority = 2f },
             [VfxType.DuelingPistolMuzzle] = new EffectLook { Color = Flash, Intensity = 5f, Range = 4f, Seconds = 0.08f, Priority = 2f },
             [VfxType.FreezeBombMuzzle] = new EffectLook { Color = Ice, Intensity = 4f, Range = 4f, Seconds = 0.12f, Priority = 2f },
-            [VfxType.FreezeBombImpact] = new EffectLook { Color = Ice, Intensity = 8f, Range = 8f, Seconds = 0.35f, Priority = 2f },
+            [VfxType.FreezeBombImpact] = new EffectLook { Color = IceImpact, Intensity = 5.5f, Range = 7.5f, Seconds = 0.35f, HeightOffset = 0.9f, Priority = 2f },
             [VfxType.IceFrozenEntityBreak] = new EffectLook { Color = Ice, Intensity = 4.5f, Range = 5.5f, Seconds = 0.25f, Priority = 1.4f },
             [VfxType.FreezeBombPlatformBreak] = new EffectLook { Color = Ice, Intensity = 4.5f, Range = 5.5f, Seconds = 0.25f, Priority = 1.4f },
             [VfxType.RailgunShoot] = new EffectLook { Color = RailgunWarm, Intensity = 8f, Range = 8f, Seconds = 0.15f, Priority = 2f },
@@ -185,21 +189,21 @@ namespace LightGreen.Systems
             [VfxType.SwitcherooTeleport] = new EffectLook { Color = Arcane, Intensity = 9f, Range = 9f, Seconds = 0.35f, Priority = 2f },
             [VfxType.SwitcherooTetherRingSpawn] = new EffectLook { Color = Arcane, Intensity = 5f, Range = 5.5f, Seconds = 0.25f, Priority = 1.5f },
             [VfxType.SwitcherooTetherBreak] = new EffectLook { Color = Arcane, Intensity = 5f, Range = 5.5f, Seconds = 0.25f, Priority = 1.5f },
-            [VfxType.MineArmedStart] = new EffectLook { Color = MineRed, Intensity = 3.5f, Range = 4f, Seconds = 0.25f, Priority = 1.2f },
+            [VfxType.MineArmedStart] = new EffectLook { Color = MineRed, Intensity = 1.8f, Range = 3f, Seconds = 0.25f, Priority = 1.2f },
             [VfxType.WallSpawn] = new EffectLook { Color = WallGold, Intensity = 5f, Range = 7f, Seconds = 0.3f, Priority = 1.5f },
             [VfxType.WallDestroy] = new EffectLook { Color = WallGold, Intensity = 5f, Range = 7f, Seconds = 0.3f, Priority = 1.5f },
             [VfxType.CheckpointActivation] = new EffectLook { Color = Emerald, Intensity = 6f, Range = 7f, Seconds = 0.4f, Priority = 1.5f },
             [VfxType.JumpPadActivation] = new EffectLook { Color = Cyan, Intensity = 5f, Range = 6f, Seconds = 0.25f, Priority = 1.3f },
-            [VfxType.ItemBoxSpawn] = new EffectLook { Color = BoxGold, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
-            [VfxType.ItemBoxAcquire] = new EffectLook { Color = BoxGold, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
-            [VfxType.MobilityBoxSpawn] = new EffectLook { Color = BoxCyan, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
-            [VfxType.MobilityBoxAcquire] = new EffectLook { Color = BoxCyan, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
-            [VfxType.JumpBoxSpawn] = new EffectLook { Color = BoxGreen, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
-            [VfxType.JumpBoxAcquire] = new EffectLook { Color = BoxGreen, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.ItemBoxSpawn] = new EffectLook { Color = BoxRegular, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.ItemBoxAcquire] = new EffectLook { Color = BoxRegular, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.MobilityBoxSpawn] = new EffectLook { Color = BoxMobility, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.MobilityBoxAcquire] = new EffectLook { Color = BoxMobility, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.JumpBoxSpawn] = new EffectLook { Color = BoxJump, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
+            [VfxType.JumpBoxAcquire] = new EffectLook { Color = BoxJump, Intensity = 4f, Range = 4.5f, Seconds = 0.25f, Priority = 1f },
 
             // Trails and sustained effects: a moving light while the effect plays.
             [VfxType.RocketLauncherRocketTrail] = new EffectLook { Color = Fire, Intensity = 4f, Range = 6f, Seconds = 0.25f, Follows = true, Priority = 1f },
-            [VfxType.RocketDriverTrail] = new EffectLook { Color = Fire, Intensity = 2.5f, Range = 4f, Seconds = 0.25f, Follows = true, Priority = 1f },
+            [VfxType.RocketDriverTrail] = new EffectLook { Color = WarmPlayerTint, Intensity = 1.9f, Range = 5f, Seconds = 0.25f, Follows = true, HeightOffset = 0.9f, Priority = 1f },
             [VfxType.FreezeBombTrail] = new EffectLook { Color = Ice, Intensity = 2.5f, Range = 4f, Seconds = 0.25f, Follows = true, Priority = 1f },
             [VfxType.LavaSpitterProjectile] = new EffectLook { Color = Lava, Intensity = 3.5f, Range = 5.5f, Seconds = 0.25f, Follows = true, Priority = 1f },
             [VfxType.FireBurningIdle] = new EffectLook { Color = WarmPlayerTint, Intensity = 2.2f, Range = 6.5f, Seconds = 0.25f, Follows = true, HeightOffset = 1.6f, Priority = 1.3f },
@@ -271,6 +275,19 @@ namespace LightGreen.Systems
             internal bool Erupting;
         }
 
+        private struct ItemBoxState
+        {
+            internal ItemSpawnerVisuals Visuals;
+            internal ItemSpawnerVisualType Type;
+        }
+
+        private struct MineState
+        {
+            internal MineVfx Vfx;
+            internal Color Color;
+            internal float Pitch;
+        }
+
         /// <summary>Pooled VFX instances checked out with a mapped light, waiting for Play(bool) after positioning.</summary>
         private readonly Dictionary<int, EffectLook> _pending = new Dictionary<int, EffectLook>();
         /// <summary>Effects seen by the play/blink postfixes since the last frame (only while EffectLights is active).</summary>
@@ -287,6 +304,8 @@ namespace LightGreen.Systems
         private readonly List<CartState> _headlights = new List<CartState>();
         private readonly List<ThrusterState> _thrusters = new List<ThrusterState>();
         private readonly List<GeyserState> _geysers = new List<GeyserState>();
+        private readonly List<ItemBoxState> _itemBoxes = new List<ItemBoxState>();
+        private readonly List<MineState> _mines = new List<MineState>();
 
         // The one EffectLights (made by the plugin), for the static patches.
         private static EffectLights _instance;
@@ -548,7 +567,7 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>Pulses a brief ground light whenever an armed landmine blinks.</summary>
+        /// <summary>Tracks armed landmines as they blink so their ground light matches MineVfx.emission 1:1.</summary>
         [HarmonyPatch(typeof(MineVfx), "PlayArmedBlink")]
         internal static class MineBlinkPatch
         {
@@ -560,15 +579,21 @@ namespace LightGreen.Systems
                 try
                 {
                     EffectLights lights = _instance;
-                    if (lights == null || !lights._listening || __instance == null) return;
+                    if (lights == null || __instance == null) return;
                     float pitch = Mathf.Clamp01(normalizedSoundPitch);
                     Color blinkColor = NormalizeHdr(___litColor, MineBlinkFallback);
+                    if (MineEmission != null)
+                    {
+                        if (GameEvents.InHole) lights.TrackMine(__instance, blinkColor, pitch);
+                        return;
+                    }
+                    if (!lights._listening) return;
                     lights._incoming.Add(new Active
                     {
                         Look = MineBlinkLook,
                         Color = blinkColor,
-                        Intensity = Mathf.Lerp(2.5f, 4f, pitch),
-                        Range = Mathf.Lerp(2.8f, 4f, pitch),
+                        Intensity = Mathf.Lerp(0.75f, 1.35f, pitch),
+                        Range = Mathf.Lerp(2f, 2.8f, pitch),
                         Position = __instance.transform.position,
                         Start = Time.time,
                     });
@@ -657,6 +682,28 @@ namespace LightGreen.Systems
                     EffectLights lights = _instance;
                     if (lights == null || __instance == null) return;
                     lights.RemoveGeyser(__instance);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
+        /// <summary>Tracks active item boxes on the course so each casts a soft ground glow in its own colour.</summary>
+        [HarmonyPatch(typeof(ItemSpawnerVisuals), "Awake")]
+        internal static class ItemBoxPatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Item box light hook");
+
+            private static void Postfix(ItemSpawnerVisuals __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    EffectLights lights = _instance;
+                    if (lights == null || __instance == null) return;
+                    lights.TrackItemBox(__instance);
                 }
                 catch (Exception e)
                 {
@@ -929,6 +976,56 @@ namespace LightGreen.Systems
         }
 
         private static readonly FieldInfo GeyserTypeField = AccessTools.Field(typeof(Geyser), "type");
+        private static readonly FieldInfo ItemBoxTypeField = AccessTools.Field(typeof(ItemSpawnerVisuals), "type");
+        private static readonly AccessTools.FieldRef<MineVfx, float> MineEmission = TryBindMineEmission();
+
+        private static AccessTools.FieldRef<MineVfx, float> TryBindMineEmission()
+        {
+            try { return AccessTools.FieldRefAccess<MineVfx, float>("emission"); }
+            catch (Exception) { return null; }
+        }
+
+        private void TrackMine(MineVfx vfx, Color color, float pitch)
+        {
+            for (int i = _mines.Count - 1; i >= 0; i--)
+            {
+                if (_mines[i].Vfx == vfx)
+                {
+                    MineState state = _mines[i];
+                    state.Color = color;
+                    state.Pitch = pitch;
+                    _mines[i] = state;
+                    return;
+                }
+                if (_mines[i].Vfx == null) _mines.RemoveAt(i);
+            }
+            if (_mines.Count < MaxTracked)
+                _mines.Add(new MineState { Vfx = vfx, Color = color, Pitch = pitch });
+        }
+
+        private void TrackItemBox(ItemSpawnerVisuals visuals)
+        {
+            for (int i = _itemBoxes.Count - 1; i >= 0; i--)
+            {
+                if (_itemBoxes[i].Visuals == visuals) return;
+                if (_itemBoxes[i].Visuals == null) _itemBoxes.RemoveAt(i);
+            }
+            if (_itemBoxes.Count >= MaxItemBoxes) return;
+            ItemSpawnerVisualType type = ItemBoxTypeField != null
+                ? (ItemSpawnerVisualType)ItemBoxTypeField.GetValue(visuals)
+                : ItemSpawnerVisualType.Regular;
+            _itemBoxes.Add(new ItemBoxState { Visuals = visuals, Type = type });
+        }
+
+        private static Color ItemBoxColor(ItemSpawnerVisualType type)
+        {
+            switch (type)
+            {
+                case ItemSpawnerVisualType.Mobility: return BoxMobility;
+                case ItemSpawnerVisualType.Jump: return BoxJump;
+                default: return BoxRegular;
+            }
+        }
 
         private static bool IsLavaGeyser(GeyserVfx vfx)
         {
@@ -1029,6 +1126,8 @@ namespace LightGreen.Systems
             UpdateHeadlights(pool, strength);
             UpdateThrusters(pool, strength);
             UpdateGeysers(pool, strength);
+            UpdateMines(pool, strength);
+            UpdateItemBoxes(pool, strength);
         }
 
         private void UpdateFireballs(LightPool pool, float strength)
@@ -1244,6 +1343,51 @@ namespace LightGreen.Systems
             }
         }
 
+        private void UpdateMines(LightPool pool, float strength)
+        {
+            if (_mines.Count == 0 || MineEmission == null) return;
+            for (int i = _mines.Count - 1; i >= 0; i--)
+            {
+                MineState m = _mines[i];
+                if (m.Vfx == null || !m.Vfx.isActiveAndEnabled) { _mines.RemoveAt(i); continue; }
+                float em = Mathf.Clamp01(MineEmission(m.Vfx));
+                if (em <= 0.01f) continue;
+                pool.Request(new LightRequest
+                {
+                    Position = m.Vfx.transform.position + Vector3.up * 0.35f,
+                    Color = m.Color,
+                    Intensity = Mathf.Lerp(0.75f, 1.35f, m.Pitch) * em * strength,
+                    Range = Mathf.Lerp(2f, 2.8f, m.Pitch),
+                    Priority = 0.9f,
+                });
+            }
+        }
+
+        private void UpdateItemBoxes(LightPool pool, float strength)
+        {
+            if (_itemBoxes.Count == 0) return;
+            Camera camera = GameManager.Camera;
+            Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
+            bool haveEye = camera != null;
+            float maxDistSq = ItemBoxLightDistance * ItemBoxLightDistance;
+            for (int i = _itemBoxes.Count - 1; i >= 0; i--)
+            {
+                ItemBoxState box = _itemBoxes[i];
+                if (box.Visuals == null) { _itemBoxes.RemoveAt(i); continue; }
+                if (!box.Visuals.isActiveAndEnabled || !box.Visuals.HasBox) continue;
+                Vector3 pos = box.Visuals.EffectSourcePosition;
+                if (haveEye && (pos - eye).sqrMagnitude > maxDistSq) continue;
+                pool.Request(new LightRequest
+                {
+                    Position = pos,
+                    Color = ItemBoxColor(box.Type),
+                    Intensity = 1.4f * strength,
+                    Range = 4.2f,
+                    Priority = 0.55f,
+                });
+            }
+        }
+
         private void RestoreCartHeadlights()
         {
             for (int i = _headlights.Count - 1; i >= 0; i--)
@@ -1270,6 +1414,10 @@ namespace LightGreen.Systems
             _headlights.Clear();
             _thrusters.Clear();
             _geysers.Clear();
+            _mines.Clear();
+            // ItemSpawnerVisuals.Awake can run during scene load before BiomeChanged fires; prune destroyed boxes rather than wiping live ones.
+            for (int i = _itemBoxes.Count - 1; i >= 0; i--)
+                if (_itemBoxes[i].Visuals == null) _itemBoxes.RemoveAt(i);
         }
 
         private void PruneTracked()
@@ -1297,6 +1445,10 @@ namespace LightGreen.Systems
                 if (_thrusters[i].Vfx == null || !_thrusters[i].Vfx.isActiveAndEnabled) _thrusters.RemoveAt(i);
             for (int i = _geysers.Count - 1; i >= 0; i--)
                 if (_geysers[i].Vfx == null || !_geysers[i].Vfx.isActiveAndEnabled) _geysers.RemoveAt(i);
+            for (int i = _mines.Count - 1; i >= 0; i--)
+                if (_mines[i].Vfx == null || !_mines[i].Vfx.isActiveAndEnabled) _mines.RemoveAt(i);
+            for (int i = _itemBoxes.Count - 1; i >= 0; i--)
+                if (_itemBoxes[i].Visuals == null) _itemBoxes.RemoveAt(i);
         }
 
         public void Restore()
