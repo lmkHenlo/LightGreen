@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
+### Added
+
+- Soft, low-priority ground lighting beneath active item boxes (`ItemSpawnerVisuals`) within 100 m, colour-matched to each box type's in-game palette (lavender-periwinkle Regular boxes, coral pink-red Mobility boxes, warm golden-yellow Jump boxes) and hidden while taken/respawning.
+
+### Changed
+
+- Extended longer-lasting, surface-matched footprints (`Effects.Footprints`, `Effects.FootprintSeconds`, `Effects.FootprintMax`) from snow only to all 4 vanilla footprint surface groups: snow (cool blue-grey), sand (warm shaded ochre), dirt paths (deep earthy umber), and volcanic ash/lava roads (dark charcoal ash), preserving vanilla surface eligibility and smoke-bomb invisibility protection.
+- Synced armed landmine dynamic lighting 1:1 to `MineVfx.emission` so each light pulse matches the mine's actual blink duration, and softened blink and arming intensities to read like a realistic LED indicator.
+- Matched item box spawn/pickup flash colours (`ItemBox*`, `MobilityBox*`, `JumpBox*`) to each box's real in-game colour.
+- Tuned `FlashCameraActivation` to a warmer halogen-style flash, `ThunderstormStrikeAnticipation` to a more saturated electric cyan-blue matching the lightning bolts, `RocketDriverTrail` to match the warm Rocket Driver swing thruster without blowing out the player model, and `FreezeBombImpact` to a richer icy blue matching Freeze Bomb travel.
+
 ## [0.5.1] - 2026-12-09
 
 ### Changed
@@ -208,7 +221,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.1...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.1...v0.4.2
