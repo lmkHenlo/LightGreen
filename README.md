@@ -5,7 +5,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-LightGreen adds a time of day you can change (F9), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, rocket trails, golf cart headlights at night, lava geysers and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
+LightGreen adds a time of day you can change (F9), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, rocket trails, item boxes, golf cart headlights at night, lava geysers and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, sand, dirt and volcanic ash, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ LightGreen was built and tested in three phases, recorded in [docs/testing.md](d
 
 1. **World look:** time of day, colour grading, distance haze, lens flare, tilt-shift for the hole overview, photo depth of field, vignette, chromatic aberration, shadow tint, water and ice tuning, sharper sun shadows.
 2. **Light:** ambient occlusion, a grass switch, effect lights, ball glow, lightning, City at night.
-3. **Weather:** longer-lasting footprints in snow, and optional rain without wet surfaces.
+3. **Weather:** longer-lasting footprints in snow, sand, dirt and volcanic ash, and optional rain without wet surfaces.
 
 Later releases (the rain key, day and night brightness, photo filters, chat notices, snow, cartoon rain, HUD sizes and the night sky) were tested the same way, in the same file.
 
@@ -105,8 +105,8 @@ AmbientOcclusionQuality = Low
 | `Effects.CartoonRain` | `0` | Cartoon rain on every course: bold, bright white streaks, easier to see than `Effects.Rain` but still rain, and a soft blue mist that keeps the colours bright. 0–3, how heavy. One weather at a time, as for snow. |
 | `Effects.Snow` | `0` | Cartoon snow on every course: soft, round flakes drifting with the wind, a few big ones close by, a bright, pale blue sky and blue-white fog, and slightly colder colours. Nothing settles on the ground. 0–3, how heavy. Only one weather shows at a time: turning one on turns the others off, and if more than one is on when the game starts, snow is kept, then cartoon rain. |
 | `Effects.BallGlowOwnOnly` | `false` | Only your own ball glows. |
-| `Effects.FootprintSeconds` | `45` | How long a footprint in snow lasts, 2–180 seconds (the game's last about 2). |
-| `Effects.FootprintMax` | `300` | Most footprints in snow at once, 20–2000; past it the oldest fade. |
+| `Effects.FootprintSeconds` | `45` | How long a footprint lasts, 2–180 seconds (the game's last about 2). |
+| `Effects.FootprintMax` | `300` | Most footprints at once, 20–2000; past it the oldest fade. |
 | `Shading.Grass` | `true` | `false` hides the game's grass blades (the terrain's colour shows instead). |
 | `Quality.SunShadowResolution` | `4096` | Sun shadow map size (0, 2048, 4096, 8192); 0 keeps the game's. Never lower than the size the game's own Shadow quality option sets: shadows only get sharper. |
 | `Quality.SunShadowDistance` | `200` | How far (metres) the sun casts shadows, 0–500; 0 keeps the game's. Never shorter than the game's own. |
@@ -272,7 +272,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Systems/LightPool.cs` | Hands the lights out each frame. |
 | `plugin/src/Systems/Weather.cs`, `WeatherSky.cs` | Which weather is on: one at a time, and F10's order; the sky under it, for all three. |
 | `plugin/src/Systems/FallingWeather.cs`, `Rain.cs`, `CartoonRain.cs`, `Snow.cs`, `ParticleLayer.cs` | What the falling weathers share; rain, cartoon rain, snow; and their particles. |
-| `plugin/src/Systems/Footprints.cs` | Longer-lasting footprints in snow. |
+| `plugin/src/Systems/Footprints.cs` | Longer-lasting, surface-matched footprints on snow, sand, dirt paths and volcanic ash/lava roads. |
 
 ## Maintainers
 

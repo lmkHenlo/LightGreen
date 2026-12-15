@@ -7,11 +7,11 @@ using UnityEngine;
 namespace LightGreen.Systems
 {
     /// <summary>
-    /// Longer-lasting footprints in snow. The game already leaves a footprint (VfxType.CharacterFootprint)
-    /// on terrain that takes them; it fades after about two seconds and is a faint brown. On snow terrain
-    /// this keeps each print for Effects.FootprintSeconds, in a cool blue-grey shadow tone that reads on
-    /// white, and fades it out over the last fifth of its life. Sand and other ground keep the game's
-    /// prints.
+    /// Longer-lasting, surface-matched footprints on every ground type that takes them. The game already leaves a
+    /// footprint (VfxType.CharacterFootprint) on snow, sand, dirt paths and volcanic ash/roads; it fades after about
+    /// two seconds and uses one faint brown tone everywhere. This keeps each print for Effects.FootprintSeconds in a
+    /// shadow dent colour matched to its surface (blue-grey in snow, warm shaded ochre in sand, deep umber on dirt
+    /// paths, dark charcoal in volcanic ash/lava roads), and fades it out over the last fifth of its life.
     /// <para>
     /// Trails pile up with many players (large lobbies), so there is a cap (Effects.FootprintMax): past it the
     /// oldest prints fade out over a second. Prints are cleared when the hole changes. A player hidden by
@@ -20,7 +20,7 @@ namespace LightGreen.Systems
     /// <para>
     /// How: a prefix on PlayerMovementVfx.ShowFootprint notes which ground the step is on; a prefix on the
     /// game's effect-playing method adds a callback for footprint effects that sets the print's lifetime,
-    /// colour and fade before it plays. Prints that aren't on snow (or with the effect off) get the game's
+    /// colour and fade before it plays. Prints on unstyled surfaces (or with the effect off) get the game's
     /// own values back, since the effects are pooled and reused. On in VR.
     /// </para>
     /// <para>
@@ -50,8 +50,15 @@ namespace LightGreen.Systems
         private const float Hold = 0.8f;
         /// <summary>How long a print trimmed by the cap, or by turning the effect off, takes to fade.</summary>
         private const float TrimFadeSeconds = 1f;
-        /// <summary>The snow print tone: the blue-grey of shadow in a dent in snow.</summary>
+        /// <summary>The game's base dark brown print tone, blended from as contrast rises from 0 to 1.</summary>
+        private static readonly Color BaseShade = new Color(0.15f, 0.07f, 0.03f);
+        /// <summary>Per-surface shadow dent tones: cool blue-grey in snow, warm ochre in sand, umber in dirt, charcoal in ash.</summary>
         private static readonly Color SnowShade = new Color(0.36f, 0.43f, 0.56f);
+        private static readonly Color SandShade = new Color(0.38f, 0.27f, 0.14f);
+        private static readonly Color DirtShade = new Color(0.20f, 0.14f, 0.09f);
+        private static readonly Color LavaShade = new Color(0.10f, 0.09f, 0.11f);
+
+        private enum Surface { None, Snow, Sand, Dirt, Lava }
 
         private struct Original
         {
@@ -73,7 +80,10 @@ namespace LightGreen.Systems
         private bool _active;
         private float _seconds = 45f;
         private Color _snowColor = SnowShade;
-        private bool _step;          // inside ShowFootprint, on snow, for a player you can see
+        private Color _sandColor = SandShade;
+        private Color _dirtColor = DirtShade;
+        private Color _lavaColor = LavaShade;
+        private Surface _step;       // inside ShowFootprint, the surface under a player you can see
         private static readonly Gradient HoldGradient = MakeHoldGradient();
         // The one Footprints (made by the plugin), for the patches and the game's effect callback, which are static.
         private static Footprints _instance;
@@ -88,7 +98,7 @@ namespace LightGreen.Systems
         }
 
         private List<Original> _originals;
-        /// <summary>Print particle systems given the snow look, by instance id, to put back as the game had them.</summary>
+        /// <summary>Print particle systems given LightGreen's look, by instance id, to put back as the game had them.</summary>
         private readonly Dictionary<int, ChangedPrint> _changed = new Dictionary<int, ChangedPrint>();
         private readonly List<int> _gone = new List<int>();
         /// <summary>Size of <see cref="_changed"/> at which the ids of destroyed prints are dropped.</summary>
@@ -104,7 +114,7 @@ namespace LightGreen.Systems
         private bool _loggedFirst;
         private bool _loggedCap;
 
-        /// <summary>Notes whether this step is a snow step for a player the local player can see.</summary>
+        /// <summary>Notes which footprint surface this step is on, for a player the local player can see.</summary>
         [HarmonyPatch(typeof(PlayerMovementVfx), "ShowFootprint")]
         internal static class StepPatch
         {
@@ -114,7 +124,7 @@ namespace LightGreen.Systems
             {
                 Footprints prints = _instance;
                 if (prints == null) return;
-                prints._step = false;
+                prints._step = Surface.None;
                 if (!prints._active || Guard.Broken) return;
                 try
                 {
@@ -123,18 +133,18 @@ namespace LightGreen.Systems
                     PlayerInfo local = GameManager.LocalPlayerInfo;
                     if (local == null) return;
                     if (local != player && !local.CanDetectSmokeBombInvisiblePlayer(player)) return;
-                    prints._step = IsSnow(player.Movement.GroundTerrainDominantGlobalLayer);
+                    prints._step = SurfaceFor(player.Movement.GroundTerrainDominantGlobalLayer);
                 }
                 catch (Exception e)
                 {
-                    prints._step = false;
+                    prints._step = Surface.None;
                     Guard.Fail(e);
                 }
             }
 
             private static Exception Finalizer(Exception __exception)
             {
-                if (_instance != null) _instance._step = false;
+                if (_instance != null) _instance._step = Surface.None;
                 return __exception;
             }
         }
@@ -151,9 +161,48 @@ namespace LightGreen.Systems
             }
         }
 
-        private static bool IsSnow(global::TerrainLayer layer) =>
-            layer == global::TerrainLayer.SnowFairway || layer == global::TerrainLayer.SnowGreen ||
-            layer == global::TerrainLayer.SnowRough || layer == global::TerrainLayer.SnowOutOfBounds;
+        private static Surface SurfaceFor(global::TerrainLayer layer)
+        {
+            switch (layer)
+            {
+                case global::TerrainLayer.SnowFairway:
+                case global::TerrainLayer.SnowGreen:
+                case global::TerrainLayer.SnowRough:
+                case global::TerrainLayer.SnowOutOfBounds:
+                    return Surface.Snow;
+                case global::TerrainLayer.Sand:
+                case global::TerrainLayer.DesertSand:
+                case global::TerrainLayer.SandRough:
+                case global::TerrainLayer.SandOutOfBounds:
+                    return Surface.Sand;
+                case global::TerrainLayer.DirtPath:
+                    return Surface.Dirt;
+                case global::TerrainLayer.LavaAsh:
+                case global::TerrainLayer.LavaRoad:
+                    return Surface.Lava;
+                default:
+                    return Surface.None;
+            }
+        }
+
+        private Color ColorFor(Surface surface)
+        {
+            switch (surface)
+            {
+                case Surface.Snow: return _snowColor;
+                case Surface.Sand: return _sandColor;
+                case Surface.Dirt: return _dirtColor;
+                case Surface.Lava: return _lavaColor;
+                default: return _snowColor;
+            }
+        }
+
+        private static Color MakeColor(Color shade, float t, float alpha)
+        {
+            Color c = Color.Lerp(BaseShade, shade, t);
+            c.a = alpha;
+            return c;
+        }
 
         private static Gradient MakeHoldGradient()
         {
@@ -164,7 +213,7 @@ namespace LightGreen.Systems
             return g;
         }
 
-        /// <summary>Runs just before a footprint effect plays: snow look on snow steps, the game's otherwise.</summary>
+        /// <summary>Runs just before a footprint effect plays: surface-matched look on supported steps, the game's otherwise.</summary>
         private static readonly PatchGuard EffectGuard = new PatchGuard("Footprint effects hook");
 
         private void Configure(PoolableParticleSystem effect)
@@ -173,26 +222,28 @@ namespace LightGreen.Systems
             try
             {
                 if (effect == null) return;
-                bool snow = _active && _step;
-                // Every play counts as a new use, so a tracked snow print that came back as a sand print is let go.
+                Surface surface = _active ? _step : Surface.None;
+                bool styled = surface != Surface.None;
+                // Every play counts as a new use, so a tracked print reused as a vanilla print is let go.
                 int id = effect.GetInstanceID();
                 _generations.TryGetValue(id, out int generation);
                 _generations[id] = ++generation;
                 ParticleSystem[] prints = GetPrints(effect);
                 if (_originals == null) Capture(prints);
+                Color tint = styled ? ColorFor(surface) : default;
                 for (int i = 0; i < prints.Length && i < _originals.Count; i++)
                 {
                     ParticleSystem ps = prints[i];
                     int psId = ps.GetInstanceID();
                     // A print LightGreen never changed keeps the game's values as they are: nothing to put back.
-                    if (!snow && !_changed.Remove(psId)) continue;
+                    if (!styled && !_changed.Remove(psId)) continue;
                     Original o = _originals[i];
                     ParticleSystem.MainModule main = ps.main;
                     ParticleSystem.ColorOverLifetimeModule fade = ps.colorOverLifetime;
-                    if (snow)
+                    if (styled)
                     {
                         main.startLifetime = _seconds;
-                        main.startColor = _snowColor;
+                        main.startColor = tint;
                         fade.enabled = true;
                         fade.color = HoldGradient;
                         _changed[psId] = new ChangedPrint { System = ps, OriginalIndex = i };
@@ -206,9 +257,9 @@ namespace LightGreen.Systems
                     }
                 }
                 // Prints the game destroyed leave their ids behind: drop those, and only those, so every print still
-                // in the pool with the snow look is put back when it's used off snow.
+                // in the pool with LightGreen's look is put back when it's used unstyled.
                 if (_changed.Count > _pruneAt) PruneChanged();
-                if (snow) Track(effect, id, generation);
+                if (styled) Track(effect, id, generation);
             }
             catch (Exception e)
             {
@@ -266,13 +317,13 @@ namespace LightGreen.Systems
             if (!_loggedFirst)
             {
                 _loggedFirst = true;
-                Plugin.LogChange("hole:footprints", $"Footprints: snow prints on this hole last {_seconds:0} s (up to {Settings.FootprintMax.Value}).");
+                Plugin.LogChange("hole:footprints", $"Footprints: prints on this hole last {_seconds:0} s (up to {Settings.FootprintMax.Value}).");
             }
         }
 
-        /// <param name="contrast">How dark the snow prints are; 0 = the game's prints.</param>
-        /// <param name="seconds">How long a snow print lasts.</param>
-        /// <param name="max">How many snow prints there can be at once.</param>
+        /// <param name="contrast">How dark the prints are; 0 = the game's prints.</param>
+        /// <param name="seconds">How long a print lasts.</param>
+        /// <param name="max">How many prints there can be at once.</param>
         private void Update(float contrast, float seconds, int max)
         {
             if (contrast <= 0f)
@@ -284,15 +335,18 @@ namespace LightGreen.Systems
             _active = true;
             _seconds = Mathf.Max(1f, seconds);
             float t = Mathf.Clamp01(contrast);
-            _snowColor = Color.Lerp(new Color(0.15f, 0.07f, 0.03f), SnowShade, t);
-            _snowColor.a = Mathf.Clamp(0.3f + 0.27f * contrast, 0f, 0.85f);
+            float alpha = Mathf.Clamp(0.3f + 0.27f * contrast, 0f, 0.85f);
+            _snowColor = MakeColor(SnowShade, t, alpha);
+            _sandColor = MakeColor(SandShade, t, alpha);
+            _dirtColor = MakeColor(DirtShade, t, alpha);
+            _lavaColor = MakeColor(LavaShade, t, alpha);
 
             int cap = Mathf.Max(1, max);
             while (_live.Count > 0 && Finished(_live.Peek())) _live.Dequeue();
             if (_live.Count > cap)
             {
-                // Compact expired or sand-reused prints before trimming, so dead entries in the middle of the
-                // queue never cause genuinely live snow prints at the head to fade out early.
+                // Compact expired or reused prints before trimming, so dead entries in the middle of the
+                // queue never cause genuinely live prints at the head to fade out early.
                 int count = _live.Count;
                 for (int i = 0; i < count; i++)
                 {
@@ -306,7 +360,7 @@ namespace LightGreen.Systems
                     if (!_loggedCap)
                     {
                         _loggedCap = true;
-                        Plugin.Log.LogInfo($"Footprints: {max} snow prints reached; the oldest fade out.");
+                        Plugin.Log.LogInfo($"Footprints: {max} prints reached; the oldest fade out.");
                     }
                 }
             }
@@ -372,7 +426,7 @@ namespace LightGreen.Systems
             _loggedCap = false;
         }
 
-        /// <summary>Off: snow prints fade out over a second, and new prints are the game's.</summary>
+        /// <summary>Off: styled prints fade out over a second, and new prints are the game's.</summary>
         public void Restore()
         {
             if (!_active && _live.Count == 0 && _printsByEffect.Count == 0) return;

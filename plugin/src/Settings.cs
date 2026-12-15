@@ -190,7 +190,7 @@ namespace LightGreen
                 "ambient occlusion (HTrace AO), turned on for every course, with the grass blades left out so open grass stays " +
                 "even. Off in VR.");
             EffectLights = Effect(config, "EffectLights", 1f, 4f,
-                "Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item pickups light their " +
+                "Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item boxes light their " +
                 "surroundings (the biggest explosions with shadows); fireballs, trails, burning players, shields, railgun " +
                 "charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights at night carry moving " +
                 "lights. Gentler with the game's Explosion flashes option off (camera flashes also soften when the game's " +
@@ -228,14 +228,14 @@ namespace LightGreen
                 "clear, rain, cartoon rain and snow. Only one weather shows at a time: turning one on turns the others off, and " +
                 "if more than one is on when the game starts, snow is kept, then cartoon rain.");
             Footprints = Effect(config, "Footprints", 1f, 2f,
-                "Footprints in snow last longer (Effects.FootprintSeconds) and show as blue-grey dents that read on white, " +
-                "fading out at the end. Sand keeps the game's prints, and so does a player a smoke bomb hides from you. " +
-                "The value is how dark the prints are.");
+                "Footprints on snow, sand, dirt paths and volcanic ash/lava roads last longer (Effects.FootprintSeconds) " +
+                "and show as shadow dents matched to each surface, fading out at the end. A player a smoke bomb hides from " +
+                "you keeps the game's short prints. The value is how dark the prints are.");
             FootprintSeconds = config.Bind("Effects", "FootprintSeconds", 45f,
-                new ConfigDescription("How long a footprint in snow lasts, in seconds (the game's last about 2).",
+                new ConfigDescription("How long a footprint lasts, in seconds (the game's last about 2).",
                     new AcceptableValueRange<float>(2f, 180f)));
             FootprintMax = config.Bind("Effects", "FootprintMax", 300,
-                new ConfigDescription("How many footprints in snow there can be at once; past it the oldest fade out. " +
+                new ConfigDescription("How many footprints there can be at once; past it the oldest fade out. " +
                     "Lower it for big lobbies on a slower PC.", new AcceptableValueRange<int>(20, 2000)));
 
             Grass = config.Bind("Shading", "Grass", true,
