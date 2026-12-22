@@ -38,7 +38,7 @@ namespace LightGreen.Systems
             if (Hooked && off != _settingLogged)
             {
                 _settingLogged = off;
-                Plugin.Log.LogInfo(off ? "Grass: hidden (Shading.Grass = false)." : "Grass: drawn again (Shading.Grass = true).");
+                Plugin.Log.LogInfo(off ? "Grass: hidden ([8. Quality] Grass = false)." : "Grass: drawn again ([8. Quality] Grass = true).");
             }
             _hidden = Hooked && off && GameEvents.InHole;
         }

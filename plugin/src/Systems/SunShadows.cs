@@ -30,15 +30,20 @@ namespace LightGreen.Systems
         {
             internal int Resolution;
             internal float Distance;
+            internal int Cascades;
             internal float Split2;
             internal Vector2 Split3;
             internal Vector3 Split4;
         }
 
+        private static readonly Vector2 DefaultSplit3 = new Vector2(0.1f, 0.3f);
+        private static readonly Vector3 DefaultSplit4 = new Vector3(0.067f, 0.2f, 0.467f);
+
         private readonly Dictionary<UniversalRenderPipelineAsset, Stock> _stock = new Dictionary<UniversalRenderPipelineAsset, Stock>();
         private UniversalRenderPipelineAsset _appliedTo;
         private int _appliedResolution = -1;
         private float _appliedDistance = -1f;
+        private int _appliedCascades = -1;
 
         /// <summary>
         /// The game re-applied its graphics settings: GameSettings.GraphicsSettings.Apply() writes the game's own shadow
@@ -59,7 +64,8 @@ namespace LightGreen.Systems
             if (asset == null) return;
             int resolution = Settings.SunShadowResolution.Value;
             float distance = Settings.SunShadowDistance.Value;
-            if (asset == _appliedTo && resolution == _appliedResolution && Mathf.Approximately(distance, _appliedDistance)) return;
+            int cascades = Settings.SunShadowCascades.Value;
+            if (asset == _appliedTo && resolution == _appliedResolution && Mathf.Approximately(distance, _appliedDistance) && cascades == _appliedCascades) return;
 
             if (!_stock.TryGetValue(asset, out Stock stock))
             {
@@ -67,6 +73,7 @@ namespace LightGreen.Systems
                 {
                     Resolution = asset.mainLightShadowmapResolution,
                     Distance = asset.shadowDistance,
+                    Cascades = asset.shadowCascadeCount,
                     Split2 = asset.cascade2Split,
                     Split3 = asset.cascade3Split,
                     Split4 = asset.cascade4Split,
@@ -75,30 +82,39 @@ namespace LightGreen.Systems
             }
 
             asset.mainLightShadowmapResolution = resolution > 0 ? Mathf.Max(resolution, stock.Resolution) : stock.Resolution;
+            asset.shadowCascadeCount = cascades > 0 ? Mathf.Clamp(cascades, 1, 4) : stock.Cascades;
             if (distance > 0f && distance > stock.Distance)
             {
                 asset.shadowDistance = distance;
                 // Keep the nearest cascade about as many metres deep as the game's, so close shadows stay
                 // as sharp as before while the far ones reach further.
                 float ratio = stock.Distance / distance;
-                asset.cascade2Split = Mathf.Clamp(stock.Split2 * ratio, 0.02f, 0.9f);
-                asset.cascade3Split = new Vector2(Mathf.Clamp(stock.Split3.x * ratio, 0.02f, 0.45f), Mathf.Clamp(stock.Split3.y * ratio, 0.05f, 0.9f));
-                asset.cascade4Split = new Vector3(
-                    Mathf.Clamp(stock.Split4.x * ratio, 0.02f, 0.3f),
-                    Mathf.Clamp(stock.Split4.y * Mathf.Sqrt(ratio), 0.05f, 0.6f),
-                    Mathf.Clamp(stock.Split4.z * Mathf.Sqrt(ratio), 0.1f, 0.9f));
+                float base2 = stock.Split2 > 0.01f && stock.Split2 < 0.99f ? stock.Split2 : 0.4f;
+                Vector2 base3 = stock.Split3.x > 0.001f && stock.Split3.y > stock.Split3.x ? stock.Split3 : DefaultSplit3;
+                Vector3 base4 = stock.Split4.x > 0.001f && stock.Split4.y > stock.Split4.x && stock.Split4.z > stock.Split4.y
+                    ? stock.Split4
+                    : DefaultSplit4;
+                asset.cascade2Split = Mathf.Clamp(base2 * ratio, 0.02f, 0.9f);
+                float s3x = Mathf.Clamp(base3.x * ratio, 0.02f, 0.45f);
+                float s3y = Mathf.Clamp(base3.y * ratio, s3x + 0.03f, 0.9f);
+                asset.cascade3Split = new Vector2(s3x, s3y);
+                float s4x = Mathf.Clamp(base4.x * ratio, 0.02f, 0.3f);
+                float s4y = Mathf.Clamp(base4.y * Mathf.Sqrt(ratio), s4x + 0.03f, 0.6f);
+                float s4z = Mathf.Clamp(base4.z * Mathf.Sqrt(ratio), s4y + 0.05f, 0.9f);
+                asset.cascade4Split = new Vector3(s4x, s4y, s4z);
             }
             else
             {
                 RestoreSplits(asset, stock);
             }
 
-            if (_appliedTo != asset || resolution != _appliedResolution || !Mathf.Approximately(distance, _appliedDistance))
-                Plugin.LogChange("shadows:" + asset.name, $"Sun shadows on {asset.name}: {asset.mainLightShadowmapResolution} px, {asset.shadowDistance:0} m " +
-                                   $"(game: {stock.Resolution} px, {stock.Distance:0} m).");
+            if (_appliedTo != asset || resolution != _appliedResolution || !Mathf.Approximately(distance, _appliedDistance) || cascades != _appliedCascades)
+                Plugin.LogChange("shadows:" + asset.name, $"Sun shadows on {asset.name}: {asset.mainLightShadowmapResolution} px, {asset.shadowDistance:0} m, {asset.shadowCascadeCount} cascades " +
+                                   $"(game: {stock.Resolution} px, {stock.Distance:0} m, {stock.Cascades} cascades).");
             _appliedTo = asset;
             _appliedResolution = resolution;
             _appliedDistance = distance;
+            _appliedCascades = cascades;
         }
 
         private static void RestoreSplits(UniversalRenderPipelineAsset asset, Stock stock)
@@ -116,12 +132,14 @@ namespace LightGreen.Systems
             {
                 if (pair.Key == null) continue;
                 pair.Key.mainLightShadowmapResolution = pair.Value.Resolution;
+                pair.Key.shadowCascadeCount = pair.Value.Cascades;
                 RestoreSplits(pair.Key, pair.Value);
             }
             _stock.Clear();
             _appliedTo = null;
             _appliedResolution = -1;
             _appliedDistance = -1f;
+            _appliedCascades = -1;
         }
     }
 }

@@ -6,9 +6,9 @@ namespace LightGreen.Systems
     internal enum WeatherKind { Clear, Rain, CartoonRain, Snow }
 
     /// <summary>
-    /// Which weather is falling: only one at a time. Effects.Snow, Effects.CartoonRain and Effects.Rain each say how heavy
+    /// Which weather is falling: only one at a time. [4. Weather & Trails] Snow, CartoonRain and Rain each say how heavy
     /// theirs is; <see cref="Start"/> keeps at most one above 0, and should two be on anyway, snow comes first, then cartoon rain.
-    /// Keys.RainKey steps clear, rain, cartoon rain, snow, clear.
+    /// [2. Keys] WeatherKey steps clear, rain, cartoon rain, snow, clear.
     /// </summary>
     internal static class Weather
     {
@@ -16,7 +16,7 @@ namespace LightGreen.Systems
 
         private static readonly WeatherKind[] Falling = { WeatherKind.Rain, WeatherKind.CartoonRain, WeatherKind.Snow };
 
-        // How heavy each weather last was above off, for RainKey to bring it back as it was (1 at first).
+        // How heavy each weather last was above off, for WeatherKey to bring it back as it was (1 at first).
         private static float _lastRain = 1f, _lastCartoonRain = 1f, _lastSnow = 1f;
         private static bool _syncing;
         private static readonly (ConfigEntry<float> Entry, EventHandler Handler)[] _handlers =
@@ -34,7 +34,7 @@ namespace LightGreen.Systems
             {
                 if (other == kept || Entry(other).Value <= On) continue;
                 Entry(other).Value = 0f;
-                Plugin.Log.LogInfo($"Only one weather shows at a time: {Name(kept)} is kept, and Effects.{Entry(other).Definition.Key} is now 0.");
+                Plugin.Log.LogInfo($"Only one weather shows at a time: {Name(kept)} is kept, and [{Entry(other).Definition.Section}] {Entry(other).Definition.Key} is now 0.");
             }
             Remember();
             for (int i = 0; i < Falling.Length; i++)
@@ -74,7 +74,7 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>RainKey: clear, rain, cartoon rain, snow, clear; each comes back as heavy as it last was.</summary>
+        /// <summary>WeatherKey: clear, rain, cartoon rain, snow, clear; each comes back as heavy as it last was.</summary>
         internal static void Step()
         {
             WeatherKind now = Current;
@@ -113,7 +113,7 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>The next weather RainKey goes to.</summary>
+        /// <summary>The next weather WeatherKey goes to.</summary>
         internal static WeatherKind Next(WeatherKind kind) =>
             kind == WeatherKind.Clear ? WeatherKind.Rain
             : kind == WeatherKind.Rain ? WeatherKind.CartoonRain

@@ -47,6 +47,7 @@ namespace LightGreen.Systems
             new PatchModule(typeof(SwitcherooPatch), "Hook: Switcheroo projectiles").TryApply(harmony, log);
             new PatchModule(typeof(SwitcherooTetherDataPatch), "Hook: Switcheroo tethers").TryApply(harmony, log);
             new PatchModule(typeof(SwitcherooTetherAnticipationPatch), "Hook: Switcheroo tether anticipation").TryApply(harmony, log);
+            new PatchModule(typeof(GolfCartAwakePatch), "Hook: Golf carts").TryApply(harmony, log);
             new PatchModule(typeof(GolfCartHeadlightsPatch), "Hook: Golf cart headlights").TryApply(harmony, log);
             new PatchModule(typeof(MineBlinkPatch), "Hook: Armed mine blinks").TryApply(harmony, log);
             new PatchModule(typeof(RocketDriverPatch), "Hook: Rocket driver thrusters").TryApply(harmony, log);
@@ -127,14 +128,31 @@ namespace LightGreen.Systems
         private static readonly Color MineBlinkFallback = new Color(1f, 0.18f, 0.12f);
         private static readonly Color WallGold = new Color(1f, 0.78f, 0.45f);
         private static readonly Color Headlight = new Color(1f, 0.96f, 0.86f);
+        private static readonly Color TailRed = new Color(1f, 0.08f, 0.05f);
+        private static readonly Color BrakeRed = new Color(1f, 0.05f, 0.03f);
         private static readonly Vector3 LeftLampFallback = new Vector3(-0.64f, 0.85f, 1.25f);
         private static readonly Vector3 RightLampFallback = new Vector3(0.64f, 0.85f, 1.25f);
         private static readonly Vector3 CenterLampLocal = new Vector3(0f, 0.85f, 1.4f);
+        private static readonly Vector3 LeftTailLocal = new Vector3(-0.643f, 0.83f, -1.40f);
+        private static readonly Vector3 RightTailLocal = new Vector3(0.643f, 0.83f, -1.40f);
+        private static readonly Vector3 CenterTailLocal = new Vector3(0f, 0.83f, -1.52f);
         private static readonly Quaternion HeadlightLeftRot = Quaternion.Euler(2f, -2f, 0f);
         private static readonly Quaternion HeadlightRightRot = Quaternion.Euler(2f, 2f, 0f);
         private static readonly Quaternion HeadlightCenterRot = Quaternion.Euler(2f, 0f, 0f);
+        // Aimed 18° up so the bottom of the spot cone stays above flat ground behind the cart, and ±12° outward to the sides.
+        private static readonly Quaternion TailLeftRot = Quaternion.Euler(-18f, 12f, 0f);
+        private static readonly Quaternion TailRightRot = Quaternion.Euler(-18f, -12f, 0f);
+        private static readonly Quaternion TailCenterRot = Quaternion.Euler(-18f, 0f, 0f);
+        // Stronger reversing/braking beam pitched 20° up so its longer 14 m range still clears flat ground behind the cart.
+        private static readonly Quaternion BrakeLeftRot = Quaternion.Euler(-20f, 10f, 0f);
+        private static readonly Quaternion BrakeRightRot = Quaternion.Euler(-20f, -10f, 0f);
+        private static readonly Quaternion BrakeCenterRot = Quaternion.Euler(-20f, 0f, 0f);
+        private static readonly int EmissiveTexId = Shader.PropertyToID("_EmissiveTex");
+        private const string EmissiveKeyword = "_EMISSIVEENABLE_ON";
         /// <summary>Remote carts within this many metres of the camera get both headlights; farther, one centred beam.</summary>
         private const float DualBeamDistance = 60f;
+        private const float DualRearDistance = 45f;
+        private const float TailLightDistance = 60f;
         private static readonly EffectLook MineBlinkLook = new EffectLook
         {
             Color = MineBlinkFallback,
@@ -246,6 +264,11 @@ namespace LightGreen.Systems
         private struct CartState
         {
             internal GolfCartVfx Cart;
+            internal GolfCartInfo Info;
+            internal GolfCartMovement Movement;
+            internal MeshRenderer BodyRenderer;
+            internal Texture OrigEmissiveTex;
+            internal bool LensOverridden;
             internal MeshRenderer[] ConeRenderers;
             internal Light[] StockLights;
             internal Transform LeftLamp;
@@ -301,11 +324,15 @@ namespace LightGreen.Systems
         private readonly List<RailgunTeamState> _railgunTeams = new List<RailgunTeamState>();
         private readonly List<SwitcherooProjectile> _switcheroos = new List<SwitcherooProjectile>();
         private readonly List<TetherState> _tethers = new List<TetherState>();
-        private readonly List<CartState> _headlights = new List<CartState>();
+        private readonly List<CartState> _carts = new List<CartState>();
         private readonly List<ThrusterState> _thrusters = new List<ThrusterState>();
         private readonly List<GeyserState> _geysers = new List<GeyserState>();
         private readonly List<ItemBoxState> _itemBoxes = new List<ItemBoxState>();
         private readonly List<MineState> _mines = new List<MineState>();
+        private readonly MaterialPropertyBlock _cartLensBlock = new MaterialPropertyBlock();
+        private Texture2D _cartTailEmissive;
+        private Texture2D _cartBrakeEmissive;
+        private bool _cartLensFailed;
 
         // The one EffectLights (made by the plugin), for the static patches.
         private static EffectLights _instance;
@@ -537,6 +564,28 @@ namespace LightGreen.Systems
                     EffectLights lights = _instance;
                     if (lights == null || __instance == null) return;
                     lights.SetTetherAnticipation(__instance, shown);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
+        /// <summary>Tracks every golf cart on spawn so tail and brake lights work in daytime as well as at night.</summary>
+        [HarmonyPatch(typeof(GolfCartVfx), "Awake")]
+        internal static class GolfCartAwakePatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Golf cart light hook");
+
+            private static void Postfix(GolfCartVfx __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    EffectLights lights = _instance;
+                    if (lights == null || __instance == null) return;
+                    lights.TrackCart(__instance);
                 }
                 catch (Exception e)
                 {
@@ -845,23 +894,14 @@ namespace LightGreen.Systems
             }
         }
 
-        private void SetCartHeadlights(GolfCartVfx cart, bool active)
+        private void TrackCart(GolfCartVfx cart)
         {
-            for (int i = _headlights.Count - 1; i >= 0; i--)
+            for (int i = _carts.Count - 1; i >= 0; i--)
             {
-                if (_headlights[i].Cart == cart)
-                {
-                    if (!active)
-                    {
-                        CartState existing = _headlights[i];
-                        SetCartVanillaVisible(ref existing, visible: true);
-                        _headlights.RemoveAt(i);
-                    }
-                    return;
-                }
-                if (_headlights[i].Cart == null) _headlights.RemoveAt(i);
+                if (_carts[i].Cart == cart) return;
+                if (_carts[i].Cart == null) _carts.RemoveAt(i);
             }
-            if (!active || _headlights.Count >= MaxTracked) return;
+            if (_carts.Count >= MaxTracked) return;
             GameObject container = cart.HeadlightsContainer;
             MeshRenderer[] allRenderers = container != null ? container.GetComponentsInChildren<MeshRenderer>(true) : null;
             Light[] allLights = container != null ? container.GetComponentsInChildren<Light>(true) : null;
@@ -896,14 +936,189 @@ namespace LightGreen.Systems
                     }
                 }
             }
-            _headlights.Add(new CartState
+            GolfCartInfo info = cart.GetComponentInParent<GolfCartInfo>();
+            _carts.Add(new CartState
             {
                 Cart = cart,
+                Info = info,
+                Movement = info != null ? info.Movement : cart.GetComponentInParent<GolfCartMovement>(),
+                BodyRenderer = FindCartBodyRenderer(info),
                 ConeRenderers = enabledRenderers != null ? enabledRenderers.ToArray() : null,
                 StockLights = enabledLights != null ? enabledLights.ToArray() : null,
                 LeftLamp = left,
                 RightLamp = right,
             });
+        }
+
+        private static MeshRenderer FindCartBodyRenderer(GolfCartInfo info)
+        {
+            if (info == null) return null;
+            MeshRenderer[] renderers = info.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr != null && mr.gameObject.name == "Golf_Cart_01") return mr;
+            }
+            return null;
+        }
+
+        private void EnsureCartLensTextures(Texture srcTex)
+        {
+            if (_cartTailEmissive != null || _cartLensFailed || srcTex == null) return;
+            const int size = 512;
+            RenderTexture rt = null;
+            RenderTexture prev = RenderTexture.active;
+            Texture2D temp = null;
+            try
+            {
+                rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                Graphics.Blit(srcTex, rt);
+                RenderTexture.active = rt;
+                temp = new Texture2D(size, size, TextureFormat.RGBA32, false, linear: false);
+                temp.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                temp.Apply(false, false);
+                Color[] srcPixels = temp.GetPixels();
+
+                Color[] tailPixels = new Color[size * size];
+                Color[] brakePixels = new Color[size * size];
+                for (int i = 0; i < srcPixels.Length; i++)
+                {
+                    Color lin = srcPixels[i].linear;
+                    lin.a = 1f;
+                    tailPixels[i] = lin;
+                    brakePixels[i] = lin;
+                }
+
+                // Exact UV island of both rear taillight lenses on Golf_Cart_01 (right side wraps negative U via Repeat).
+                const float uCenter = 0.8805f, uHalf = 0.0195f;
+                const float vCenter = 0.8035f, vHalf = 0.0215f;
+                Color tailOuter = new Color(0.95f, 0.045f, 0.015f, 1f);
+                Color tailCore = new Color(1.85f, 0.22f, 0.05f, 1f);
+                Color brakeOuter = new Color(4.2f, 0.35f, 0.12f, 1f);
+                Color brakeCore = new Color(8.5f, 1.85f, 0.72f, 1f);
+
+                for (int y = 399; y <= 424; y++)
+                {
+                    float v = (y + 0.5f) / size;
+                    float ny = (v - vCenter) / vHalf;
+                    float nyAbs = Mathf.Abs(ny);
+                    float ny4 = nyAbs * nyAbs;
+                    ny4 *= ny4;
+                    int row = y * size;
+                    for (int x = 439; x <= 463; x++)
+                    {
+                        float u = (x + 0.5f) / size;
+                        float nx = (u - uCenter) / uHalf;
+                        float nxAbs = Mathf.Abs(nx);
+                        float nx4 = nxAbs * nxAbs;
+                        nx4 *= nx4;
+                        float box = Mathf.Pow(nx4 + ny4, 0.25f);
+                        float mask = 1f - Mathf.SmoothStep(0.72f, 1.0f, box);
+                        if (mask <= 0f) continue;
+
+                        float r = Mathf.Sqrt(nx * nx + ny * ny);
+                        float core = Mathf.Clamp01(1f - r * 0.85f);
+                        core *= core;
+
+                        int idx = row + x;
+                        Color t = Color.Lerp(tailOuter, tailCore, core) * mask;
+                        Color b = Color.Lerp(brakeOuter, brakeCore, core) * mask;
+                        Color et = tailPixels[idx];
+                        tailPixels[idx] = new Color(Mathf.Max(et.r, t.r), Mathf.Max(et.g, t.g), Mathf.Max(et.b, t.b), 1f);
+                        Color eb = brakePixels[idx];
+                        brakePixels[idx] = new Color(Mathf.Max(eb.r, b.r), Mathf.Max(eb.g, b.g), Mathf.Max(eb.b, b.b), 1f);
+                    }
+                }
+
+                _cartTailEmissive = CreateHdrLensTexture(size, tailPixels);
+                _cartBrakeEmissive = CreateHdrLensTexture(size, brakePixels);
+            }
+            catch (Exception e)
+            {
+                _cartLensFailed = true;
+                CoreLog.FailedOnce("cart:lens", "Couldn't build golf cart tail light lens textures", e);
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                if (rt != null) RenderTexture.ReleaseTemporary(rt);
+                if (temp != null) UnityEngine.Object.Destroy(temp);
+            }
+        }
+
+        private static Texture2D CreateHdrLensTexture(int size, Color[] pixels)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            tex.SetPixels(pixels);
+            tex.Apply(false, makeNoLongerReadable: true);
+            return tex;
+        }
+
+        private void ApplyCartLens(ref CartState state, bool active, bool braking)
+        {
+            if (!active || state.BodyRenderer == null)
+            {
+                RestoreCartLens(ref state);
+                return;
+            }
+            Material mat = state.BodyRenderer.sharedMaterial;
+            if (mat == null || !mat.HasProperty(EmissiveTexId) || !mat.IsKeywordEnabled(EmissiveKeyword))
+            {
+                RestoreCartLens(ref state);
+                return;
+            }
+            Texture matTex = mat.GetTexture(EmissiveTexId);
+            if (matTex != null && matTex != _cartTailEmissive && matTex != _cartBrakeEmissive)
+            {
+                state.OrigEmissiveTex = matTex;
+                EnsureCartLensTextures(matTex);
+            }
+            Texture wanted = braking ? _cartBrakeEmissive : _cartTailEmissive;
+            if (wanted == null) return;
+            state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
+            if (_cartLensBlock.GetTexture(EmissiveTexId) != wanted)
+            {
+                _cartLensBlock.SetTexture(EmissiveTexId, wanted);
+                state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
+            }
+            state.LensOverridden = true;
+        }
+
+        private void RestoreCartLens(ref CartState state)
+        {
+            if (!state.LensOverridden) return;
+            state.LensOverridden = false;
+            if (state.BodyRenderer == null) return;
+            state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
+            Texture restoreTex = state.OrigEmissiveTex != null ? state.OrigEmissiveTex : Texture2D.blackTexture;
+            _cartLensBlock.SetTexture(EmissiveTexId, restoreTex);
+            state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
+        }
+
+        private void SetCartHeadlights(GolfCartVfx cart, bool active)
+        {
+            if (active)
+            {
+                TrackCart(cart);
+                return;
+            }
+            for (int i = _carts.Count - 1; i >= 0; i--)
+            {
+                if (_carts[i].Cart == cart)
+                {
+                    CartState existing = _carts[i];
+                    SetCartVanillaVisible(ref existing, visible: true);
+                    RestoreCartLens(ref existing);
+                    _carts[i] = existing;
+                    return;
+                }
+                if (_carts[i].Cart == null) _carts.RemoveAt(i);
+            }
         }
 
         private static void SetCartVanillaVisible(ref CartState state, bool visible)
@@ -978,10 +1193,17 @@ namespace LightGreen.Systems
         private static readonly FieldInfo GeyserTypeField = AccessTools.Field(typeof(Geyser), "type");
         private static readonly FieldInfo ItemBoxTypeField = AccessTools.Field(typeof(ItemSpawnerVisuals), "type");
         private static readonly AccessTools.FieldRef<MineVfx, float> MineEmission = TryBindMineEmission();
+        private static readonly AccessTools.FieldRef<GolfCartMovement, int> CartForwardInput = TryBindCartForwardInput();
 
         private static AccessTools.FieldRef<MineVfx, float> TryBindMineEmission()
         {
             try { return AccessTools.FieldRefAccess<MineVfx, float>("emission"); }
+            catch (Exception) { return null; }
+        }
+
+        private static AccessTools.FieldRef<GolfCartMovement, int> TryBindCartForwardInput()
+        {
+            try { return AccessTools.FieldRefAccess<GolfCartMovement, int>("forwardInput"); }
             catch (Exception) { return null; }
         }
 
@@ -1123,7 +1345,7 @@ namespace LightGreen.Systems
             UpdateRailguns(pool, strength);
             UpdateSwitcheroos(pool, strength);
             UpdateTethers(pool, strength);
-            UpdateHeadlights(pool, strength);
+            UpdateCartLights(pool, strength);
             UpdateThrusters(pool, strength);
             UpdateGeysers(pool, strength);
             UpdateMines(pool, strength);
@@ -1223,15 +1445,16 @@ namespace LightGreen.Systems
             }
         }
 
-        private void UpdateHeadlights(LightPool pool, float strength)
+        private void UpdateCartLights(LightPool pool, float strength)
         {
-            if (_headlights.Count == 0) return;
+            if (_carts.Count == 0) return;
             if (!pool.CanRender)
             {
                 RestoreCartHeadlights();
                 return;
             }
-            float dark = _environment != null ? Mathf.Lerp(0.2f, 1f, Mathf.InverseLerp(0f, 0.45f, _environment.Darkness)) : 1f;
+            float nightFactor = _environment != null ? Mathf.InverseLerp(0f, 0.45f, _environment.Darkness) : 1f;
+            float dark = Mathf.Lerp(0.2f, 1f, nightFactor);
             GolfCartVfx localCartVfx = null;
             PlayerInfo local = GameManager.LocalPlayerInfo;
             if (local != null && local.ActiveGolfCartSeat.IsValid())
@@ -1240,70 +1463,189 @@ namespace LightGreen.Systems
             Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
             bool haveEye = camera != null;
 
-            for (int i = _headlights.Count - 1; i >= 0; i--)
+            for (int i = _carts.Count - 1; i >= 0; i--)
             {
-                CartState state = _headlights[i];
+                CartState state = _carts[i];
                 GolfCartVfx cart = state.Cart;
-                if (cart == null || !cart.isActiveAndEnabled || cart.HeadlightsContainer == null || !cart.HeadlightsAreOn)
+                if (cart == null)
                 {
-                    SetCartVanillaVisible(ref state, visible: true);
-                    _headlights.RemoveAt(i);
+                    _carts.RemoveAt(i);
                     continue;
                 }
-                SetCartVanillaVisible(ref state, visible: false);
-                _headlights[i] = state;
+                if (!cart.isActiveAndEnabled)
+                {
+                    SetCartVanillaVisible(ref state, visible: true);
+                    RestoreCartLens(ref state);
+                    _carts[i] = state;
+                    continue;
+                }
+                if (state.Info == null)
+                {
+                    state.Info = cart.GetComponentInParent<GolfCartInfo>();
+                    if (state.Info != null && state.Movement == null) state.Movement = state.Info.Movement;
+                }
+                if (state.Movement == null)
+                    state.Movement = state.Info != null ? state.Info.Movement : cart.GetComponentInParent<GolfCartMovement>();
+                if (state.BodyRenderer == null && state.Info != null)
+                    state.BodyRenderer = FindCartBodyRenderer(state.Info);
+
+                bool headlightsOn = cart.HeadlightsContainer != null && cart.HeadlightsAreOn;
+                SetCartVanillaVisible(ref state, visible: !headlightsOn);
 
                 Transform tr = cart.transform;
-                Quaternion baseRot = Quaternion.LookRotation(tr.forward, tr.up);
                 bool isLocal = cart == localCartVfx;
-                // Nearby carts get the real left/right pair; far ones (where the two beams merge anyway) one centred
-                // beam, so a big lobby doesn't spend the whole light pool on headlights.
-                bool dual = isLocal || !haveEye || (tr.position - eye).sqrMagnitude <= DualBeamDistance * DualBeamDistance;
-                if (dual)
+                float distSq = haveEye ? (tr.position - eye).sqrMagnitude : 0f;
+
+                if (headlightsOn)
                 {
-                    Vector3 forwardBias = tr.forward * 0.15f;
-                    Vector3 leftPos = (state.LeftLamp != null ? state.LeftLamp.position : tr.TransformPoint(LeftLampFallback)) + forwardBias;
-                    Vector3 rightPos = (state.RightLamp != null ? state.RightLamp.position : tr.TransformPoint(RightLampFallback)) + forwardBias;
-                    float intensity = 95f * dark * strength;
-                    pool.Request(new LightRequest
+                    Quaternion baseRot = Quaternion.LookRotation(tr.forward, tr.up);
+                    // Nearby carts get the real left/right pair; far ones (where the two beams merge anyway) one centred
+                    // beam, so a big lobby doesn't spend the whole light pool on headlights.
+                    bool dual = isLocal || !haveEye || distSq <= DualBeamDistance * DualBeamDistance;
+                    if (dual)
                     {
-                        Position = leftPos,
-                        Color = Headlight,
-                        Intensity = intensity,
-                        Range = 48f,
-                        SpotAngle = 56f,
-                        HasRotation = true,
-                        Rotation = baseRot * HeadlightLeftRot,
-                        Shadows = isLocal,
-                        Priority = isLocal ? 1.8f : 1.4f,
-                    });
-                    pool.Request(new LightRequest
+                        Vector3 forwardBias = tr.forward * 0.15f;
+                        Vector3 leftPos = (state.LeftLamp != null ? state.LeftLamp.position : tr.TransformPoint(LeftLampFallback)) + forwardBias;
+                        Vector3 rightPos = (state.RightLamp != null ? state.RightLamp.position : tr.TransformPoint(RightLampFallback)) + forwardBias;
+                        float intensity = 95f * dark * strength;
+                        pool.Request(new LightRequest
+                        {
+                            Position = leftPos,
+                            Color = Headlight,
+                            Intensity = intensity,
+                            Range = 48f,
+                            SpotAngle = 56f,
+                            HasRotation = true,
+                            Rotation = baseRot * HeadlightLeftRot,
+                            Shadows = isLocal,
+                            Priority = isLocal ? 1.8f : 1.4f,
+                        });
+                        pool.Request(new LightRequest
+                        {
+                            Position = rightPos,
+                            Color = Headlight,
+                            Intensity = intensity,
+                            Range = 48f,
+                            SpotAngle = 56f,
+                            HasRotation = true,
+                            Rotation = baseRot * HeadlightRightRot,
+                            Shadows = isLocal,
+                            Priority = isLocal ? 1.8f : 1.35f,
+                        });
+                    }
+                    else
                     {
-                        Position = rightPos,
-                        Color = Headlight,
-                        Intensity = intensity,
-                        Range = 48f,
-                        SpotAngle = 56f,
-                        HasRotation = true,
-                        Rotation = baseRot * HeadlightRightRot,
-                        Shadows = isLocal,
-                        Priority = isLocal ? 1.8f : 1.35f,
-                    });
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(CenterLampLocal),
+                            Color = Headlight,
+                            Intensity = 135f * dark * strength,
+                            Range = 44f,
+                            SpotAngle = 62f,
+                            HasRotation = true,
+                            Rotation = baseRot * HeadlightCenterRot,
+                            Shadows = false,
+                            Priority = 1.3f,
+                        });
+                    }
+                }
+
+                // Rear tail lights (occupied or headlights on) and bright crimson brake lights (day & night):
+                // both 3D lenses glow via per-renderer emissive override, while dynamic spots aim straight back
+                // and slightly to the sides (pitched up so they don't paint cones onto flat ground).
+                bool hasDriver = state.Info != null && state.Info.TryGetDriver(out _);
+                bool braking = hasDriver && state.Movement != null && CartForwardInput != null && CartForwardInput(state.Movement) < 0;
+                ApplyCartLens(ref state, active: headlightsOn, braking: braking);
+                _carts[i] = state;
+                if (!hasDriver && !headlightsOn) continue;
+
+                Quaternion rearBase = Quaternion.LookRotation(-tr.forward, tr.up);
+                bool dualRear = isLocal || !haveEye || distSq <= DualRearDistance * DualRearDistance;
+                if (braking)
+                {
+                    float brakeIntensity = Mathf.Lerp(32f, 65f, nightFactor) * strength;
+                    if (dualRear)
+                    {
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(LeftTailLocal),
+                            Color = BrakeRed,
+                            Intensity = brakeIntensity,
+                            Range = 14f,
+                            SpotAngle = 46f,
+                            HasRotation = true,
+                            Rotation = rearBase * BrakeLeftRot,
+                            Priority = isLocal ? 1.65f : 1.3f,
+                        });
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(RightTailLocal),
+                            Color = BrakeRed,
+                            Intensity = brakeIntensity,
+                            Range = 14f,
+                            SpotAngle = 46f,
+                            HasRotation = true,
+                            Rotation = rearBase * BrakeRightRot,
+                            Priority = isLocal ? 1.65f : 1.25f,
+                        });
+                    }
+                    else
+                    {
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(CenterTailLocal),
+                            Color = BrakeRed,
+                            Intensity = brakeIntensity * 1.25f,
+                            Range = 15f,
+                            SpotAngle = 48f,
+                            HasRotation = true,
+                            Rotation = rearBase * BrakeCenterRot,
+                            Priority = 1.15f,
+                        });
+                    }
                 }
                 else
                 {
-                    pool.Request(new LightRequest
+                    float tailIntensity = Mathf.Lerp(1.6f, 2.8f, nightFactor) * strength;
+                    if (dualRear)
                     {
-                        Position = tr.TransformPoint(CenterLampLocal),
-                        Color = Headlight,
-                        Intensity = 135f * dark * strength,
-                        Range = 44f,
-                        SpotAngle = 62f,
-                        HasRotation = true,
-                        Rotation = baseRot * HeadlightCenterRot,
-                        Shadows = false,
-                        Priority = 1.3f,
-                    });
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(LeftTailLocal),
+                            Color = TailRed,
+                            Intensity = tailIntensity,
+                            Range = 4.5f,
+                            SpotAngle = 52f,
+                            HasRotation = true,
+                            Rotation = rearBase * TailLeftRot,
+                            Priority = isLocal ? 1.25f : 1.0f,
+                        });
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(RightTailLocal),
+                            Color = TailRed,
+                            Intensity = tailIntensity,
+                            Range = 4.5f,
+                            SpotAngle = 52f,
+                            HasRotation = true,
+                            Rotation = rearBase * TailRightRot,
+                            Priority = isLocal ? 1.2f : 0.95f,
+                        });
+                    }
+                    else if (!haveEye || distSq <= TailLightDistance * TailLightDistance)
+                    {
+                        pool.Request(new LightRequest
+                        {
+                            Position = tr.TransformPoint(CenterTailLocal),
+                            Color = TailRed,
+                            Intensity = tailIntensity * 1.25f,
+                            Range = 4.8f,
+                            SpotAngle = 54f,
+                            HasRotation = true,
+                            Rotation = rearBase * TailCenterRot,
+                            Priority = 0.9f,
+                        });
+                    }
                 }
             }
         }
@@ -1390,16 +1732,17 @@ namespace LightGreen.Systems
 
         private void RestoreCartHeadlights()
         {
-            for (int i = _headlights.Count - 1; i >= 0; i--)
+            for (int i = _carts.Count - 1; i >= 0; i--)
             {
-                CartState state = _headlights[i];
+                CartState state = _carts[i];
                 if (state.Cart == null)
                 {
-                    _headlights.RemoveAt(i);
+                    _carts.RemoveAt(i);
                     continue;
                 }
                 SetCartVanillaVisible(ref state, visible: true);
-                _headlights[i] = state;
+                RestoreCartLens(ref state);
+                _carts[i] = state;
             }
         }
 
@@ -1411,11 +1754,13 @@ namespace LightGreen.Systems
             _railgunTeams.Clear();
             _switcheroos.Clear();
             _tethers.Clear();
-            _headlights.Clear();
             _thrusters.Clear();
             _geysers.Clear();
             _mines.Clear();
-            // ItemSpawnerVisuals.Awake can run during scene load before BiomeChanged fires; prune destroyed boxes rather than wiping live ones.
+            // GolfCartVfx.Awake and ItemSpawnerVisuals.Awake can run during scene load before BiomeChanged fires;
+            // prune destroyed entries rather than wiping live ones.
+            for (int i = _carts.Count - 1; i >= 0; i--)
+                if (_carts[i].Cart == null) _carts.RemoveAt(i);
             for (int i = _itemBoxes.Count - 1; i >= 0; i--)
                 if (_itemBoxes[i].Visuals == null) _itemBoxes.RemoveAt(i);
         }
@@ -1432,13 +1777,18 @@ namespace LightGreen.Systems
                 if (_switcheroos[i] == null || !_switcheroos[i].isActiveAndEnabled) _switcheroos.RemoveAt(i);
             for (int i = _tethers.Count - 1; i >= 0; i--)
                 if (_tethers[i].Vfx == null || !_tethers[i].Vfx.isActiveAndEnabled) _tethers.RemoveAt(i);
-            for (int i = _headlights.Count - 1; i >= 0; i--)
+            for (int i = _carts.Count - 1; i >= 0; i--)
             {
-                CartState state = _headlights[i];
-                if (state.Cart == null || !state.Cart.isActiveAndEnabled || state.Cart.HeadlightsContainer == null || !state.Cart.HeadlightsAreOn)
+                CartState state = _carts[i];
+                if (state.Cart == null)
+                {
+                    _carts.RemoveAt(i);
+                }
+                else if (!state.Cart.isActiveAndEnabled || state.Cart.HeadlightsContainer == null || !state.Cart.HeadlightsAreOn)
                 {
                     SetCartVanillaVisible(ref state, visible: true);
-                    _headlights.RemoveAt(i);
+                    RestoreCartLens(ref state);
+                    _carts[i] = state;
                 }
             }
             for (int i = _thrusters.Count - 1; i >= 0; i--)
@@ -1458,6 +1808,14 @@ namespace LightGreen.Systems
             _incoming.Clear();
             _active.Clear();
             RestoreCartHeadlights();
+        }
+
+        internal void Destroy()
+        {
+            Restore();
+            if (_cartTailEmissive != null) { UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
+            if (_cartBrakeEmissive != null) { UnityEngine.Object.Destroy(_cartBrakeEmissive); _cartBrakeEmissive = null; }
+            _cartLensFailed = false;
         }
     }
 }

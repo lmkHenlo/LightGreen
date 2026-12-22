@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using LightGreen.Core;
+using UnityEngine;
+
+namespace LightGreen.Systems
+{
+    /// <summary>
+    /// Longer-lasting explosion scorch and ice blast decals on the terrain. Each explosion decal prefab
+    /// (<see cref="VfxType.ExplosionDecal"/> and <see cref="VfxType.IceExplosionDecal"/>) has two synchronized timers:
+    /// the root <see cref="PoolableParticleSystem"/>'s particle lifetime (which decides when the pooled object returns
+    /// to the pool) and its child <see cref="TerrainExplosionDecal"/>'s erosion <c>duration</c>/<c>timer</c> (which
+    /// fades the URP decal projector out). Extending both together keeps blast scars visible for
+    /// <see cref="Settings.ScorchSeconds"/>, capped at <see cref="Settings.ScorchMax"/> so crowded holes stay clean.
+    /// </summary>
+    internal sealed class ScorchMarks : IFeature, IMapAware
+    {
+        public string Name => "Scorch marks";
+
+        private const float TrimFadeSeconds = 1.5f;
+        private const int PruneFloor = 256;
+
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalDuration = TryBindFloat("duration");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalTimer = TryBindFloat("timer");
+
+        private static AccessTools.FieldRef<TerrainExplosionDecal, float> TryBindFloat(string name)
+        {
+            try { return AccessTools.FieldRefAccess<TerrainExplosionDecal, float>(name); }
+            catch (Exception) { return null; }
+        }
+
+        private struct Stock
+        {
+            internal ParticleSystem Root;
+            internal ParticleSystem.MinMaxCurve RootLifetime;
+            internal TerrainExplosionDecal Decal;
+            internal float DecalDuration;
+            internal bool HasDecal;
+        }
+
+        private struct Entry
+        {
+            internal PoolableParticleSystem Effect;
+            internal TerrainExplosionDecal Decal;
+            internal int Id;
+            internal int Generation;
+        }
+
+        private bool _hooked;
+        private bool _active;
+        private float _seconds = 5f;
+        private readonly Dictionary<int, Stock> _changed = new Dictionary<int, Stock>();
+        private readonly List<int> _gone = new List<int>();
+        private int _pruneAt = PruneFloor;
+        private readonly Queue<Entry> _live = new Queue<Entry>();
+        private readonly Dictionary<int, int> _generations = new Dictionary<int, int>();
+        private ParticleSystem.Particle[] _buffer = new ParticleSystem.Particle[8];
+        private bool _loggedFirst;
+        private bool _loggedCap;
+
+        private static ScorchMarks _instance;
+        private static readonly Action<PoolableParticleSystem> Callback = effect => _instance?.Configure(effect);
+        private static readonly PatchGuard EffectGuard = new PatchGuard("Scorch marks hook");
+
+        internal ScorchMarks() => _instance = this;
+
+        /// <summary>Adds our callback before pooled explosion/ice decals begin playing.</summary>
+        [HarmonyPatch(typeof(VfxManager), "PlayPooledVfxLocalOnlyInternal",
+            new[] { typeof(VfxType), typeof(Vector3), typeof(Quaternion), typeof(Vector3), typeof(Transform), typeof(bool), typeof(float), typeof(Action<PoolableParticleSystem>) })]
+        internal static class EffectPatch
+        {
+            private static void Prefix(VfxType vfxType, ref Action<PoolableParticleSystem> additionalVfxCallback)
+            {
+                if (_instance == null || !_instance._hooked) return;
+                if (vfxType != VfxType.ExplosionDecal && vfxType != VfxType.IceExplosionDecal) return;
+                additionalVfxCallback = additionalVfxCallback == null ? Callback : additionalVfxCallback + Callback;
+            }
+        }
+
+        public void Apply()
+        {
+            if (!GameEvents.InHole)
+            {
+                Restore();
+                return;
+            }
+            Update(Settings.ScorchSeconds.Value, Settings.ScorchMax.Value);
+        }
+
+        private void Configure(PoolableParticleSystem effect)
+        {
+            if (EffectGuard.Broken) return;
+            try
+            {
+                if (effect == null) return;
+                int id = effect.GetInstanceID();
+                _generations.TryGetValue(id, out int generation);
+                _generations[id] = ++generation;
+
+                ParticleSystem root = effect.Particles;
+                if (root == null) return;
+
+                if (_active)
+                {
+                    if (!_changed.TryGetValue(id, out Stock stock) || stock.Root == null)
+                    {
+                        TerrainExplosionDecal found = effect.GetComponentInChildren<TerrainExplosionDecal>(true);
+                        stock = new Stock
+                        {
+                            Root = root,
+                            RootLifetime = ParticleValues.Copy(root.main.startLifetime),
+                            Decal = found,
+                            DecalDuration = found != null && DecalDuration != null ? DecalDuration(found) : 5f,
+                            HasDecal = found != null,
+                        };
+                        _changed[id] = stock;
+                    }
+
+                    ParticleSystem.MainModule main = root.main;
+                    main.startLifetime = _seconds;
+                    if (stock.HasDecal && stock.Decal != null && DecalDuration != null && DecalTimer != null)
+                    {
+                        DecalDuration(stock.Decal) = _seconds;
+                        DecalTimer(stock.Decal) = _seconds;
+                    }
+                    if (_changed.Count > _pruneAt) PruneChanged();
+                    Track(effect, stock.Decal, id, generation);
+                }
+                else if (_changed.TryGetValue(id, out Stock stock))
+                {
+                    _changed.Remove(id);
+                    RestoreStock(stock);
+                }
+            }
+            catch (Exception e)
+            {
+                EffectGuard.Fail(e);
+            }
+        }
+
+        private static void RestoreStock(Stock stock)
+        {
+            if (stock.Root != null)
+            {
+                ParticleSystem.MainModule main = stock.Root.main;
+                main.startLifetime = stock.RootLifetime;
+            }
+            if (stock.HasDecal && stock.Decal != null && DecalDuration != null && DecalTimer != null)
+            {
+                DecalDuration(stock.Decal) = stock.DecalDuration;
+                DecalTimer(stock.Decal) = stock.DecalDuration;
+            }
+        }
+
+        private void Track(PoolableParticleSystem effect, TerrainExplosionDecal decal, int id, int generation)
+        {
+            _live.Enqueue(new Entry { Effect = effect, Decal = decal, Id = id, Generation = generation });
+            if (!_loggedFirst)
+            {
+                _loggedFirst = true;
+                Plugin.LogChange("hole:scorch", $"Scorch marks: explosion decals on this hole last {_seconds:0} s (up to {Settings.ScorchMax.Value}).");
+            }
+        }
+
+        private void Update(float seconds, int max)
+        {
+            if (seconds <= 0f)
+            {
+                Restore();
+                return;
+            }
+            _hooked = true;
+            _active = true;
+            _seconds = Mathf.Max(1f, seconds);
+
+            int cap = Mathf.Max(1, max);
+            while (_live.Count > 0 && Finished(_live.Peek())) _live.Dequeue();
+            if (_live.Count > cap)
+            {
+                int count = _live.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    Entry e = _live.Dequeue();
+                    if (!Finished(e)) _live.Enqueue(e);
+                }
+                while (_live.Count > cap)
+                {
+                    Entry e = _live.Dequeue();
+                    FadeOut(e, TrimFadeSeconds);
+                    if (!_loggedCap)
+                    {
+                        _loggedCap = true;
+                        Plugin.Log.LogInfo($"Scorch marks: {max} decals reached; the oldest fade out.");
+                    }
+                }
+            }
+
+            if (_live.Count == 0 && _generations.Count > 1024) _generations.Clear();
+        }
+
+        private void PruneChanged()
+        {
+            _gone.Clear();
+            foreach (KeyValuePair<int, Stock> pair in _changed)
+                if (pair.Value.Root == null) _gone.Add(pair.Key);
+            for (int i = 0; i < _gone.Count; i++) _changed.Remove(_gone[i]);
+            _gone.Clear();
+            _pruneAt = Mathf.Max(PruneFloor, _changed.Count * 2);
+        }
+
+        private bool Finished(Entry e)
+        {
+            if (e.Effect == null) return true;
+            if (!_generations.TryGetValue(e.Id, out int generation) || generation != e.Generation) return true;
+            return !e.Effect.gameObject.activeInHierarchy || !e.Effect.Particles.IsAlive(true);
+        }
+
+        private void FadeOut(Entry e, float seconds)
+        {
+            if (e.Effect == null) return;
+            ParticleSystem root = e.Effect.Particles;
+            if (root != null)
+            {
+                if (_buffer.Length < root.particleCount)
+                    _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(root.particleCount)];
+                int n = root.GetParticles(_buffer);
+                for (int i = 0; i < n; i++)
+                {
+                    ParticleSystem.Particle p = _buffer[i];
+                    if (p.remainingLifetime > seconds)
+                    {
+                        p.remainingLifetime = seconds;
+                        _buffer[i] = p;
+                    }
+                }
+                root.SetParticles(_buffer, n);
+            }
+            if (e.Decal != null && DecalDuration != null && DecalTimer != null)
+            {
+                float curDur = Mathf.Max(0.01f, DecalDuration(e.Decal));
+                float curTimer = DecalTimer(e.Decal);
+                if (curTimer > seconds)
+                {
+                    float progress = Mathf.Clamp01(1f - curTimer / curDur);
+                    // Rescale duration so erosion continues smoothly from its current progress to 100% over `seconds`.
+                    float newDur = seconds / Mathf.Max(0.05f, 1f - progress);
+                    DecalDuration(e.Decal) = newDur;
+                    DecalTimer(e.Decal) = seconds;
+                }
+            }
+        }
+
+        public void OnBiomeChanged() => Clear();
+
+        public void OnHoleChanged() => Clear();
+
+        internal void Clear()
+        {
+            foreach (Entry e in _live)
+                if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
+            _live.Clear();
+            _loggedFirst = false;
+            _loggedCap = false;
+        }
+
+        public void Restore()
+        {
+            if (!_active && _live.Count == 0) return;
+            _active = false;
+            foreach (Entry e in _live)
+                if (!Finished(e)) FadeOut(e, TrimFadeSeconds);
+            _live.Clear();
+        }
+
+        internal void Destroy()
+        {
+            Restore();
+            foreach (Stock stock in _changed.Values)
+                RestoreStock(stock);
+            _changed.Clear();
+            _generations.Clear();
+            _hooked = false;
+            _instance = null;
+        }
+    }
+}

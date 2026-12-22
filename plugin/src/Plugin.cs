@@ -18,7 +18,7 @@ namespace LightGreen
 {
     /// <summary>
     /// LightGreen's entry point: settings (reloaded when the config file is saved), the ToggleKey comparison with
-    /// the game's own look, the TimeKey, RainKey and FilterKey and the notices they post, and the feature host, which runs each feature and switches off any that
+    /// the game's own look, the TimeKey, WeatherKey and FilterKey and the notices they post, and the feature host, which runs each feature and switches off any that
     /// fails, putting the game back as it was. LightGreen uses no shaders of its own: everything is done with the
     /// game's shaders, URP's built-in effects and the game's own systems.
     ///
@@ -36,7 +36,7 @@ namespace LightGreen
     {
         public const string Guid = "com.lightgreen";
         public const string Name = "LightGreen";
-        public const string Version = "0.5.2";
+        public const string Version = "0.5.3";
 
         /// <summary>
         /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.0-850). A different
@@ -52,6 +52,7 @@ namespace LightGreen
         private readonly SunShadows _shadows = new SunShadows();
         private readonly GrassToggle _grass = new GrassToggle();
         private AmbientOcclusion _occlusion;
+        private EffectLights _effectLights;
         private readonly LightPool _lightPool = new LightPool();
         private VolumeLayer _volumes;
         private readonly PhotoFilter _filter = new PhotoFilter();
@@ -59,6 +60,8 @@ namespace LightGreen
         private Snow _snow;
         private CartoonRain _cartoonRain;
         private readonly Footprints _footprints = new Footprints();
+        private readonly ScorchMarks _scorchMarks = new ScorchMarks();
+        private readonly TireTracks _tireTracks = new TireTracks();
         private readonly HudScaler _hud = new HudScaler();
         private Harmony _harmony;
 
@@ -129,7 +132,8 @@ namespace LightGreen
             _occlusion = new AmbientOcclusion(_grass);
             _features.Add(_occlusion);
             // The lights: each asks the pool for this frame's lights, then the pool hands them out.
-            _features.Add(new EffectLights(_lightPool, _environment));
+            _effectLights = new EffectLights(_lightPool, _environment);
+            _features.Add(_effectLights);
             _features.Add(new LightningLights(_lightPool));
             _features.Add(new CityNight(_lightPool, _environment, materials));
             _features.Add(new BallGlow(_environment));
@@ -142,11 +146,15 @@ namespace LightGreen
             _snow = new Snow(_environment);
             _features.Add(_snow);
             _features.Add(_footprints);
+            _features.Add(_scorchMarks);
+            _features.Add(_tireTracks);
 
             EffectLights.ApplyPatches(_harmony, Log);
             new PatchModule(typeof(LightningLights.StrikePatch), "Hook: Lightning strikes").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.StepPatch), "Hook: Footsteps").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.EffectPatch), "Hook: Footprint effects").TryApply(_harmony, Log);
+            new PatchModule(typeof(ScorchMarks.EffectPatch), "Hook: Scorch marks").TryApply(_harmony, Log);
+            new PatchModule(typeof(TireTracks.TrackPatch), "Hook: Golf cart tire tracks").TryApply(_harmony, Log);
             GrassToggle.Hooked = new PatchModule(typeof(GrassToggle.DrawPatch), "Hook: Grass drawing").TryApply(_harmony, Log);
             GrassFreeDepth.GrassHooked =
                 new PatchModule(typeof(GrassFreeDepth.GrassPatch), "Hook: Grass material").TryApply(_harmony, Log);
@@ -177,7 +185,7 @@ namespace LightGreen
             _onTimeChanged = (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
             _onFilterChanged = (_, __) => Notify("filter", $"Filter: {Settings.Filter.Value}");
             _onEnabledChanged = (_, __) =>
-                Log.LogInfo(Settings.Enabled.Value ? "Enabled." : "Disabled (General.Enabled = false): the game's own look.");
+                Log.LogInfo(Settings.Enabled.Value ? "Enabled." : "Disabled ([1. General] Enabled = false): the game's own look.");
             _onConfigSettingChanged = OnConfigSettingChanged;
             Settings.Time.SettingChanged += _onTimeChanged;
             Settings.Filter.SettingChanged += _onFilterChanged;
@@ -193,9 +201,9 @@ namespace LightGreen
             string hudKeyNote = Settings.HudKey.Value != Key.None ? $", {Settings.HudKey.Value} toggles HUD/no HUD" : "";
             Log.LogInfo($"{Name} {Version} loaded: {Application.productName} {Application.version}, Unity {Application.unityVersion}. " +
                         $"{_features.Count} features. {Settings.ToggleKey.Value} steps views (on, HUD only, off, on no HUD, off no HUD; Shift goes back){hudKeyNote}, " +
-                        $"{Settings.TimeKey.Value} changes the time of day, {Settings.RainKey.Value} steps the weather (clear, rain, cartoon rain, snow), " +
+                        $"{Settings.TimeKey.Value} changes the time of day, {Settings.WeatherKey.Value} steps the weather (clear, rain, cartoon rain, snow), " +
                         $"{Settings.FilterKey.Value} changes the photo filter." +
-                        (Settings.Enabled.Value ? "" : " (Off: General.Enabled = false.)"));
+                        (Settings.Enabled.Value ? "" : " (Off: [1. General] Enabled = false.)"));
         }
 
         private static readonly int HousekeepingTiming = WorkTiming.Part("Keys and config");
@@ -259,9 +267,9 @@ namespace LightGreen
             bool hud = Pressed(keyboard, Settings.HudKey.Value);
             bool visuals = VisualsOn;
             bool time = visuals && Pressed(keyboard, Settings.TimeKey.Value);
-            bool rain = visuals && Pressed(keyboard, Settings.RainKey.Value);
+            bool weather = visuals && Pressed(keyboard, Settings.WeatherKey.Value);
             bool filter = visuals && Pressed(keyboard, Settings.FilterKey.Value);
-            if (!toggle && !hud && !time && !rain && !filter) return;
+            if (!toggle && !hud && !time && !weather && !filter) return;
             if (TypingInUi()) return;
             if (toggle)
             {
@@ -313,7 +321,7 @@ namespace LightGreen
                 }
                 Log.LogInfo($"Time of day: {Settings.Time.Value}");
             }
-            if (rain && VisualsOn)
+            if (weather && VisualsOn)
             {
                 WeatherKind before = Weather.Current;
                 float beforeStrength = Weather.Strength;
@@ -323,7 +331,7 @@ namespace LightGreen
                     _pendingWeatherKind = Weather.Current;
                     _pendingWeatherStrength = Weather.Strength;
                 }
-                Log.LogInfo($"{Weather.Notice()} (RainKey).");
+                Log.LogInfo($"{Weather.Notice()} (WeatherKey).");
             }
             if (filter && VisualsOn)
             {
@@ -571,7 +579,7 @@ namespace LightGreen
             catch (Exception e) when (e is ArgumentException || e is IndexOutOfRangeException || e is InvalidOperationException)
             {
                 MissingKeys.Add(key);
-                Log.LogWarning($"The key {key} isn't on this keyboard ({keyboard.displayName}); pick another in the [Keys] settings ({e.GetType().Name}).");
+                Log.LogWarning($"The key {key} isn't on this keyboard ({keyboard.displayName}); pick another in the [2. Keys] settings ({e.GetType().Name}).");
                 return false;
             }
         }
@@ -720,11 +728,14 @@ namespace LightGreen
             _volumes?.Destroy();
             _filter.Destroy();
             _occlusion?.Destroy();
+            _effectLights?.Destroy();
             _lightPool.Destroy();
             _rain?.Destroy();
             _snow?.Destroy();
             _cartoonRain?.Destroy();
             _footprints.Destroy();
+            _scorchMarks.Destroy();
+            _tireTracks.Destroy();
             ParticleLayer.DestroyShared();
             _hud.Unhook();
             _harmony?.UnpatchSelf();

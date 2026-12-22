@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-21
+
+### Added
+
+- **Golf cart tail & brake lights (day & night):** both rear taillight lenses on `Golf_Cart_01` now glow via per-renderer HDR emissive overrides, paired with twin rear-facing spot lights pitched upward and outward (`±10–12°`) so they illuminate straight back and slightly to the sides without painting red cones onto flat ground. Reversing/braking flares both lenses and boosts the rear beam closer to headlight intensity. Nearby remote/spectated carts (`≤ 45 m`) render both left and right lights instead of a single center light.
+- **Longer-lasting explosion scorch marks (`[4. Weather & Trails]` `ScorchSeconds`, `ScorchMax`):** optionally extends `ExplosionDecal` and `IceExplosionDecal` lifetime up to 180 s (capped at 60 active by default). Defaults to `5` s to match vanilla explosion scorch timing (`0` leaves both scorch at 5 s and ice blasts at 3 s untouched).
+- **Longer-lasting golf cart tire tracks (`[4. Weather & Trails]` `TireTrackSeconds`):** extends `GolfCartTireTrailVfx` trail duration (default `20` s, `0` keeps vanilla's ~2 s).
+- **Shadow cascades (`[8. Quality]` `SunShadowCascades`):** configures URP sun shadow cascades (`1`–`4`, default `4`, `0` keeps the game's setting) with monotonic split clamping so close shadows stay sharper at long shadow distances.
+
+### Changed
+
+- **Reorganized config layout into 9 numbered sections** (`[1. General]` through `[9. HUD]`) with concise descriptions and automatic lossless migration from pre-0.5.3 `com.lightgreen.cfg` files (one-time backup saved as `com.lightgreen.cfg.v052.bak`).
+  - Renamed `Keys.RainKey` → `[2. Keys] WeatherKey`.
+  - Renamed `Brightness.Day` / `Brightness.Night` → `[3. Time & Brightness] DayBrightness` / `NightBrightness`.
+  - Moved `Shading.Grass` → `[8. Quality] Grass`, and grouped `Effects.*` into `[4. Weather & Trails]`, `[5. World & Lens]`, and `[6. Lighting & Night]`.
+
 ## [0.5.2] - 2026-12-14
 
 ### Added
