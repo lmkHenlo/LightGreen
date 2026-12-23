@@ -186,7 +186,7 @@ namespace LightGreen.Systems
                 r.GetSharedMaterials(_shared);
                 foreach (Material m in _shared)
                 {
-                    if (m == null || !_known.Add(m)) continue;
+                    if (m == null || (m.hideFlags & HideFlags.DontSave) != 0 || !_known.Add(m)) continue;
                     OnMaterialSeen?.Invoke(m);
                     Shader s = m.shader;
                     if (s == null) continue;

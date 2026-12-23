@@ -154,10 +154,8 @@ namespace LightGreen.Systems
                 // Linear fog needs a start at or past the camera and an end past the start.
                 start = Mathf.Max(start, 0f);
                 end = Mathf.Max(end, start + 1f);
-                float colorBlend = Mathf.Clamp01((biome.fogColorBlend + time.fogColorBlend) * 0.5f * haze);
-                Color stockFog = env.StockFogColor;
-                stockFog = new Color(stockFog.r * light, stockFog.g * light, stockFog.b * light, stockFog.a);
-                Color fog = Color.Lerp(stockFog, env.HorizonColor, colorBlend);   // the horizon colour is already scaled
+                Color fog = SkyDomeMesh.HarmonizeFogColor(
+                    env.StockFogColor, env.HorizonColor, biome.fogColorBlend, time.fogColorBlend, time.sunWeight, haze, light);
                 float grey = fog.grayscale * 0.85f;
                 fog = Color.Lerp(fog, new Color(grey, grey, grey, fog.a), 0.7f * overcast * rainy);
                 float lit = light * Mathf.Lerp(1f, 0.3f, Mathf.Clamp01(env.SceneDarkness));

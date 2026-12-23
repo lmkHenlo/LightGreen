@@ -4,11 +4,12 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-Version 0.5.3, tested on Super Battle Golf 1.5.0-850 with BepInEx 5.4.23.5.
+Version 0.6.0, tested on Super Battle Golf 1.5.0-850 with BepInEx 5.4.23.5.
 
 LightGreen changes how the game looks for you, using the game's own shaders and effects so it keeps the bright cel-shaded style:
 
 - **Time of day.** **F9** steps through Dawn, Morning, Noon, Golden hour, Sunset, Blue hour and Night, and back to the hole's own. The sun moves, and the sky, light, haze and water follow, blending over a few seconds. Only you see it.
+- **Custom 2D skylines.** Optional custom equirectangular sky domes (`Off` by default): drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` and press **I** (**Shift+I** reverses) to crossfade smoothly between your installed skylines and the vanilla sky.
 - **Colour and atmosphere.** Each biome gets its own slight colour grading, distant terrain fades toward the horizon colour, and shadows lean toward the biome's hue: cool in Snow, warm in Desert. Players and their cosmetics keep their colours.
 - **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
@@ -56,7 +57,7 @@ Super Battle Golf/
 ## Usage
 
 1. Start a hole. LightGreen is on from the start.
-2. Press **F9** to change the time of day, **F8** to step views (on, HUD only, off, on no HUD, off no HUD; **Shift+F8** goes back), **F10** to step the weather (clear, rain, cartoon rain, snow), and **F11** to step through the photo filters (**Shift+F11** goes back). Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `[1. General] Notices` moves it to the top-left corner or turns it off.
+2. Press **F9** to change the time of day, **F8** to step views (on, HUD only, off, on no HUD, off no HUD; **Shift+F8** goes back), **F10** to step the weather (clear, rain, cartoon rain, snow), **I** to step through custom 2D skylines in `LightGreen.skies` (**Shift+I** goes back), **F11** to step through the photo filters (**Shift+F11** goes back), and **P** to save a clean HUD-free PNG screenshot to `Pictures/Super Battle Golf/`. Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `[1. General] Notices` moves it to the top-left corner or turns it off.
 3. Change anything else in `BepInEx/config/com.lightgreen.cfg` (in r2modman: **Config editor**). Existing config files from earlier releases migrate automatically into the numbered sections on first launch (a one-time backup is saved as `com.lightgreen.cfg.v052.bak`). It's reloaded within a second when you save it, so you can tune while you play. For example, to turn rain on:
 
 ```ini
@@ -74,7 +75,9 @@ Rain = 1
 | `[2. Keys]` `HudKey` | `None` | Toggles between HUD and no HUD while keeping the current look (LightGreen stays LightGreen, vanilla stays vanilla). `None` disables it. |
 | `[2. Keys]` `TimeKey` | `F9` | Steps through the times of day. |
 | `[2. Keys]` `WeatherKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again, each as heavy as it last was (or 1). |
+| `[2. Keys]` `SkyKey` | `I` | Steps through `Off` and any custom 2D skylines in `BepInEx/config/LightGreen.skies/` (Shift reverses). |
 | `[2. Keys]` `FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). |
+| `[2. Keys]` `ScreenshotKey` | `P` | Hides the HUD for one frame and saves a full-resolution HUD-free PNG screenshot to `Pictures/Super Battle Golf/`. `None` disables it. |
 | `[3. Time & Brightness]` `Time` | `HoleDefault` | `HoleDefault` keeps each hole's own sun and sky; or `Dawn`, `Morning`, `Noon`, `GoldenHour`, `Sunset`, `BlueHour`, `Night`. |
 | `[3. Time & Brightness]` `ProgressionMinutes` | `0` | Minutes (0–240) for a full day cycle; 0 keeps the time put. |
 | `[3. Time & Brightness]` `TransitionSeconds` | `3` | How long (0–30 s) a change of time of day blends in. |
@@ -91,6 +94,8 @@ Rain = 1
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, from 0 to 120 seconds (0 keeps the game's ~2 s). |
 | `[5. World & Lens]` `*` | `1` | How strong each effect is: 0 off, 1 as tuned, 2 double, each up to its own most (below). `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
+| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky) or any 2:1 / 4:1 equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/`. |
+| `[5. World & Lens]` `SkylineExposure` | `1` | Brightness multiplier for custom 2D skylines, from 0.5 to 1.5. |
 | `[6. Lighting & Night]` `*` | `1` | How strong each effect is: 0 off, 1 as tuned, 2 double, each up to its own most (below). `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`. |
 | `[6. Lighting & Night]` `BallGlowOwnOnly` | `false` | Only your own ball glows. |
 | `[6. Lighting & Night]` `Stars` | `2` | How bright the stars are at night, on the same scale (1 is the sky's own level, up to 4): higher also brings out fainter stars. They come out late at dusk and hide behind rain, snow and cartoon rain's cloud. |

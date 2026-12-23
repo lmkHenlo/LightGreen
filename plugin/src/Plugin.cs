@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
@@ -36,7 +38,7 @@ namespace LightGreen
     {
         public const string Guid = "com.lightgreen";
         public const string Name = "LightGreen";
-        public const string Version = "0.5.3";
+        public const string Version = "0.6.0";
 
         /// <summary>
         /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.0-850). A different
@@ -49,6 +51,7 @@ namespace LightGreen
 
         private readonly FeatureHost _features = new FeatureHost();
         private readonly EnvironmentController _environment = new EnvironmentController();
+        private SkylineSystem _skyline;
         private readonly SunShadows _shadows = new SunShadows();
         private readonly GrassToggle _grass = new GrassToggle();
         private AmbientOcclusion _occlusion;
@@ -83,17 +86,20 @@ namespace LightGreen
         private bool _inOwnWrite;
         private bool _reloadingConfig;
         private bool _suppressNotices;
-        private bool _dirtyTime, _dirtyWeather, _dirtyFilter;
+        private bool _dirtyTime, _dirtyWeather, _dirtySky, _dirtyFilter;
         private TimeOfDay _pendingTime;
         private WeatherKind _pendingWeatherKind;
         private float _pendingWeatherStrength;
+        private string _pendingSky;
         private string _pendingFilter;
-        private EventHandler _onTimeChanged, _onFilterChanged, _onEnabledChanged;
+        private EventHandler _onTimeChanged, _onSkyChanged, _onFilterChanged, _onEnabledChanged;
         private EventHandler<SettingChangedEventArgs> _onConfigSettingChanged;
         /// <summary>BepInEx rewrites the whole config file on each change (1.9-5.1 ms an F11 press); key presses save once, after this.</summary>
         private const float SaveDelay = 0.5f;
         private string _filterChoicesWritten;   // the filter list last written to the config file
         private int _filterRevisionSeen;
+        private string _skyChoicesWritten;
+        private int _skyRevisionSeen;
         private string _notice;
         private float _noticeUntil;
         private GUIStyle _noticeStyle;
@@ -103,6 +109,7 @@ namespace LightGreen
         private float _noticesDueAt;
         // Time.timeAsDouble deadline until which Chat stays visible in no-HUD modes so LightGreen's notice can fade out.
         private double _chatVisibleUntil;
+        private bool _capturingScreenshot;
 
         private void Awake()
         {
@@ -112,9 +119,12 @@ namespace LightGreen
             CoreLog.Source = Logger;
             PresetStore.Load(Log);
             FilterStore.Load(Log);
+            SkyStore.Load(Log);
             Settings.Bind(Config);
             _filterChoicesWritten = string.Join(", ", FilterChoices.Current());   // Bind just wrote these
             _filterRevisionSeen = FilterStore.Revision;
+            _skyChoicesWritten = string.Join(", ", SkyChoices.Current());
+            _skyRevisionSeen = SkyStore.Revision;
             GameEvents.Hook(Log);
             _harmony = new Harmony(Guid);
 
@@ -122,6 +132,8 @@ namespace LightGreen
             _volumes = new VolumeLayer(_environment, _filter);
             _features.Add(new WeatherSky(_environment));
             _features.Add(_environment);
+            _skyline = new SkylineSystem(_environment);
+            _features.Add(_skyline);  // after EnvironmentController (needs sun/darkness), before VolumeLayer/MaterialTuner (horizon colour)
             _features.Add(_filter);   // before the volumes, which take its colour table
             _features.Add(_volumes);
             var materials = new MaterialTuner(_environment);
@@ -183,11 +195,13 @@ namespace LightGreen
             GameEvents.GraphicsSettingsApplied += _shadows.OnGameApplied;
             PresetStore.Reloaded += _environment.OnPresetsReloaded;
             _onTimeChanged = (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
+            _onSkyChanged = (_, __) => Notify("skyline", $"Skyline: {Settings.Skyline.Value}");
             _onFilterChanged = (_, __) => Notify("filter", $"Filter: {Settings.Filter.Value}");
             _onEnabledChanged = (_, __) =>
                 Log.LogInfo(Settings.Enabled.Value ? "Enabled." : "Disabled ([1. General] Enabled = false): the game's own look.");
             _onConfigSettingChanged = OnConfigSettingChanged;
             Settings.Time.SettingChanged += _onTimeChanged;
+            Settings.Skyline.SettingChanged += _onSkyChanged;
             Settings.Filter.SettingChanged += _onFilterChanged;
             Settings.Enabled.SettingChanged += _onEnabledChanged;
             Config.SettingChanged += _onConfigSettingChanged;
@@ -199,10 +213,11 @@ namespace LightGreen
                                "(Super Battle Golf 1.5.0-850). The game may have updated: some effects may not work until LightGreen does too.");
 
             string hudKeyNote = Settings.HudKey.Value != Key.None ? $", {Settings.HudKey.Value} toggles HUD/no HUD" : "";
+            string shotKeyNote = Settings.ScreenshotKey.Value != Key.None ? $", {Settings.ScreenshotKey.Value} saves a clean HUD-free screenshot" : "";
             Log.LogInfo($"{Name} {Version} loaded: {Application.productName} {Application.version}, Unity {Application.unityVersion}. " +
                         $"{_features.Count} features. {Settings.ToggleKey.Value} steps views (on, HUD only, off, on no HUD, off no HUD; Shift goes back){hudKeyNote}, " +
                         $"{Settings.TimeKey.Value} changes the time of day, {Settings.WeatherKey.Value} steps the weather (clear, rain, cartoon rain, snow), " +
-                        $"{Settings.FilterKey.Value} changes the photo filter." +
+                        $"{Settings.SkyKey.Value} steps skylines (Shift goes back), {Settings.FilterKey.Value} changes the photo filter{shotKeyNote}." +
                         (Settings.Enabled.Value ? "" : " (Off: [1. General] Enabled = false.)"));
         }
 
@@ -215,12 +230,14 @@ namespace LightGreen
             long start = WorkTiming.Now;
             try
             {
-                if (_pendingKinds.Count > 0 && Time.unscaledTime >= _noticesDueAt) FlushNotices();
+                if (!_capturingScreenshot && _pendingKinds.Count > 0 && Time.unscaledTime >= _noticesDueAt) FlushNotices();
                 if (_savePending && Time.unscaledTime >= _saveDue) SaveNow();
                 ReloadConfigIfEdited();
                 PresetStore.Poll();
                 FilterStore.Poll();
                 if (FilterStore.Revision != _filterRevisionSeen) SyncFilterChoices();
+                SkyStore.Poll();
+                if (SkyStore.Revision != _skyRevisionSeen) SyncSkyChoices();
                 Vr.Poll();
                 ReadKeys();
             }
@@ -236,8 +253,15 @@ namespace LightGreen
             SyncHudState();
         }
 
+        private void LateUpdate() => _skyline?.SyncCamera();
+
         private void SyncHudState()
         {
+            if (_capturingScreenshot)
+            {
+                HudScaler.SetState(active: true, hideAll: true, keepChat: false);
+                return;
+            }
             bool enabled = Settings.Enabled.Value;
             bool hideAll = enabled && HideAllHud;
             if (!hideAll) _chatVisibleUntil = 0d;
@@ -265,11 +289,13 @@ namespace LightGreen
             if (keyboard == null || !Settings.Enabled.Value) return;
             bool toggle = Pressed(keyboard, Settings.ToggleKey.Value);
             bool hud = Pressed(keyboard, Settings.HudKey.Value);
+            bool screenshot = !_capturingScreenshot && Pressed(keyboard, Settings.ScreenshotKey.Value);
             bool visuals = VisualsOn;
             bool time = visuals && Pressed(keyboard, Settings.TimeKey.Value);
             bool weather = visuals && Pressed(keyboard, Settings.WeatherKey.Value);
+            bool sky = visuals && Pressed(keyboard, Settings.SkyKey.Value);
             bool filter = visuals && Pressed(keyboard, Settings.FilterKey.Value);
-            if (!toggle && !hud && !time && !weather && !filter) return;
+            if (!toggle && !hud && !screenshot && !time && !weather && !sky && !filter) return;
             if (TypingInUi()) return;
             if (toggle)
             {
@@ -333,6 +359,22 @@ namespace LightGreen
                 }
                 Log.LogInfo($"{Weather.Notice()} (WeatherKey).");
             }
+            if (sky && VisualsOn)
+            {
+                bool back = keyboard.shiftKey.isPressed;
+                string before = Settings.Skyline.Value;
+                string next = SkyStore.Step(before, back ? -1 : 1);
+                if (OwnWrite(() => { Settings.Skyline.Value = next; return !string.Equals(before, Settings.Skyline.Value, StringComparison.Ordinal); }))
+                {
+                    _dirtySky = true;
+                    _pendingSky = Settings.Skyline.Value;
+                }
+                else if (SkyStore.Names.Count == 0)
+                {
+                    Notify("skyline", "Skyline: Off (add .jpg/.png files to BepInEx/config/LightGreen.skies)");
+                }
+                Log.LogInfo($"Skyline: {Settings.Skyline.Value} (SkyKey{(back ? " with Shift" : "")}).");
+            }
             if (filter && VisualsOn)
             {
                 bool back = keyboard.shiftKey.isPressed;
@@ -345,6 +387,55 @@ namespace LightGreen
                     _pendingFilter = Settings.Filter.Value;
                 }
                 Log.LogInfo($"Photo filter: {Settings.Filter.Value} (FilterKey{(back ? " with Shift" : "")}).");
+            }
+            if (screenshot)
+            {
+                _capturingScreenshot = true;
+                StartCoroutine(CaptureCleanScreenshot());
+            }
+        }
+
+        private static string ScreenshotFolder()
+        {
+            string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            return !string.IsNullOrWhiteSpace(pictures)
+                ? Path.Combine(pictures, "Super Battle Golf")
+                : Path.Combine(Paths.GameRootPath, "Screenshots");
+        }
+
+        private IEnumerator CaptureCleanScreenshot()
+        {
+            string fullPath = null;
+            string fileName = null;
+            try
+            {
+                try
+                {
+                    string folder = ScreenshotFolder();
+                    Directory.CreateDirectory(folder);
+                    fullPath = SafeFile.UniquePath(folder, "LightGreen_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), ".png");
+                    fileName = Path.GetFileName(fullPath);
+                    SyncHudState();
+                    ScreenCapture.CaptureScreenshot(fullPath);
+                }
+                catch (Exception e)
+                {
+                    fullPath = null;
+                    Log.LogWarning($"Couldn't save clean screenshot: {e.Message}");
+                    Notify("screenshot", "Couldn't save screenshot");
+                }
+                if (fullPath != null) yield return new WaitForEndOfFrame();
+            }
+            finally
+            {
+                _capturingScreenshot = false;
+                SyncHudState();
+            }
+
+            if (fullPath != null)
+            {
+                Log.LogInfo($"Clean screenshot saved: {fullPath}");
+                Notify("screenshot", $"Saved {fileName}");
             }
         }
 
@@ -481,7 +572,7 @@ namespace LightGreen
         private void SaveNow(bool allowRetry = true)
         {
             _savePending = false;
-            bool dirtyTime = _dirtyTime, dirtyWeather = _dirtyWeather, dirtyFilter = _dirtyFilter;
+            bool dirtyTime = _dirtyTime, dirtyWeather = _dirtyWeather, dirtySky = _dirtySky, dirtyFilter = _dirtyFilter;
             try
             {
                 if (_configWriteTime != default && System.IO.File.Exists(Config.ConfigFilePath))
@@ -499,6 +590,7 @@ namespace LightGreen
                             Config.Reload();
                             if (dirtyTime) Settings.Time.Value = _pendingTime;
                             if (dirtyWeather) ApplyPendingWeather();
+                            if (dirtySky) Settings.Skyline.Value = _pendingSky;
                             if (dirtyFilter) Settings.Filter.Value = _pendingFilter;
                         }
                         finally
@@ -511,7 +603,7 @@ namespace LightGreen
                     }
                 }
                 Config.Save();
-                _dirtyTime = _dirtyWeather = _dirtyFilter = false;
+                _dirtyTime = _dirtyWeather = _dirtySky = _dirtyFilter = false;
                 _saveRetries = 0;
                 _configWriteTime = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
             }
@@ -524,7 +616,7 @@ namespace LightGreen
             }
             catch (Exception e)
             {
-                _dirtyTime = _dirtyWeather = _dirtyFilter = false;
+                _dirtyTime = _dirtyWeather = _dirtySky = _dirtyFilter = false;
                 _saveRetries = 0;
                 Log.LogWarning($"Couldn't save the config file: {e}");
             }
@@ -608,6 +700,27 @@ namespace LightGreen
             catch (Exception e)
             {
                 Log.LogWarning($"Couldn't update the photo filter list in the config file: {e}");
+            }
+        }
+
+        private void SyncSkyChoices()
+        {
+            _skyRevisionSeen = SkyStore.Revision;
+            string choices = string.Join(", ", SkyChoices.Current());
+            if (choices == _skyChoicesWritten) return;
+            _skyChoicesWritten = choices;
+            try
+            {
+                if (_configWriteTime != default && !_savePending)
+                {
+                    _nextConfigCheck = 0f;
+                    ReloadConfigIfEdited();
+                }
+                SaveNow();
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning($"Couldn't update the skyline list in the config file: {e}");
             }
         }
 
@@ -702,7 +815,7 @@ namespace LightGreen
         /// <summary>A short line in the top-left corner (General.Notices = Screen, or when there is no chat box).</summary>
         private void OnGUI()
         {
-            if (_notice == null || Time.unscaledTime > _noticeUntil) return;
+            if (_capturingScreenshot || _notice == null || Time.unscaledTime > _noticeUntil) return;
             float scale = Screen.height / 1080f;
             if (_noticeStyle == null) _noticeStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, richText = false };
             _noticeStyle.fontSize = Mathf.RoundToInt(22 * scale);
@@ -716,16 +829,20 @@ namespace LightGreen
 
         private void OnDestroy()
         {
+            StopAllCoroutines();
+            _capturingScreenshot = false;
             if (_savePending) SaveNow(allowRetry: false);   // the last key press's change, when the game quits within the delay
             _instance = null;
             PresetStore.Reloaded -= _environment.OnPresetsReloaded;
             if (Settings.Time != null && _onTimeChanged != null) Settings.Time.SettingChanged -= _onTimeChanged;
+            if (Settings.Skyline != null && _onSkyChanged != null) Settings.Skyline.SettingChanged -= _onSkyChanged;
             if (Settings.Filter != null && _onFilterChanged != null) Settings.Filter.SettingChanged -= _onFilterChanged;
             if (Settings.Enabled != null && _onEnabledChanged != null) Settings.Enabled.SettingChanged -= _onEnabledChanged;
             if (Config != null && _onConfigSettingChanged != null) Config.SettingChanged -= _onConfigSettingChanged;
             Weather.Stop();
             _features.RestoreAll();
             _volumes?.Destroy();
+            _skyline?.Destroy();
             _filter.Destroy();
             _occlusion?.Destroy();
             _effectLights?.Destroy();
@@ -742,6 +859,8 @@ namespace LightGreen
             GameEvents.Unhook();
             FilterStore.Shutdown();
             FilterChoices.Invalidate();
+            SkyStore.Shutdown();
+            SkyChoices.Invalidate();
             Logged.Clear();
             MissingKeys.Clear();
             _keysFor = null;

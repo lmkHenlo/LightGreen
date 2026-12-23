@@ -79,7 +79,7 @@ Write-Host "Built $out"
 # UnityEngine.CoreModule (only its plain structs and maths are used), then run here.
 if ($Test) {
     $tested = @('Core/CubeLut.cs', 'Core/LutBuilder.cs', 'Core/Json.cs', 'Core/HudMath.cs', 'Core/FlakeArt.cs', 'Core/RainArt.cs',
-                'Core/LocalRandom.cs', 'Core/MaterialEdits.cs', 'Core/SafeFile.cs', 'Core/CoreLog.cs', 'Core/TextureArt.cs',
+                'Core/SkyDomeMesh.cs', 'Core/LocalRandom.cs', 'Core/MaterialEdits.cs', 'Core/SafeFile.cs', 'Core/CoreLog.cs', 'Core/TextureArt.cs',
                 'Core/Biome.cs', 'Presets/Presets.cs', 'Presets/Filters.cs', 'Presets/FilterStore.cs', 'Presets/JsonFile.cs',
                 'Presets/PresetStore.cs') |
               ForEach-Object { Join-Path $PSScriptRoot "plugin/src/$_" }

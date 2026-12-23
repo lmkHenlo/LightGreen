@@ -38,6 +38,7 @@ namespace LightGreen.Tests
             Files();
             Pixels();
             PresetIndex();
+            Skylines();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -450,6 +451,16 @@ namespace LightGreen.Tests
                 SafeFile.WriteText(path, "first");
                 SafeFile.WriteText(path, "second");
                 Check(File.ReadAllText(path) == "second" && !File.Exists(path + ".tmp"), "a file written twice holds the second text and leaves no temp file");
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string u1 = SafeFile.UniquePath(folder, "LightGreen_shot", ".png", taken.Contains);
+                taken.Add(u1);
+                string u2 = SafeFile.UniquePath(folder, "LightGreen_shot", ".png", taken.Contains);
+                taken.Add(u2);
+                string u3 = SafeFile.UniquePath(folder, "LightGreen_shot", ".png", taken.Contains);
+                Check(Path.GetFileName(u1) == "LightGreen_shot.png" &&
+                      Path.GetFileName(u2) == "LightGreen_shot_2.png" &&
+                      Path.GetFileName(u3) == "LightGreen_shot_3.png",
+                      "SafeFile.UniquePath avoids filename collisions with _2, _3 suffixes");
                 Check(SafeFile.ReadText(path, 100) == "second", "a small file reads under its limit");
                 Check(SafeFile.ReadText(path, 6) == "second", "a file at its exact byte limit reads cleanly");
                 try
@@ -545,6 +556,79 @@ namespace LightGreen.Tests
                   into.name == fresh.name, "a blend written into a reused preset matches a new one");
             TimePreset self = TimePreset.Lerp(blend, night, 1f, blend);
             Check(Near(self.night, night.night) && Near(self.exposure, night.exposure), "a blend into one of its own ends");
+        }
+
+        private static void Skylines()
+        {
+            // Equirectangular sphere mesh: valid unit vertices, UVs in 0..1, and inward-facing winding for Cull Back.
+            SkyDomeData dome = SkyDomeMesh.BuildSphereData(32, 16);
+            bool domeOk = dome.Vertices.Length == 33 * 17 && dome.Uvs.Length == dome.Vertices.Length && dome.Triangles.Length == 32 * 16 * 6;
+            for (int i = 0; domeOk && i < dome.Vertices.Length; i++)
+            {
+                Vector3 v = dome.Vertices[i];
+                Vector2 uv = dome.Uvs[i];
+                domeOk &= Math.Abs(v.magnitude - 1f) < 1e-4f && uv.x >= 0f && uv.x <= 1f && uv.y >= 0f && uv.y <= 1f;
+            }
+            for (int i = 0; domeOk && i < dome.Triangles.Length; i += 3)
+            {
+                int a = dome.Triangles[i], b = dome.Triangles[i + 1], c = dome.Triangles[i + 2];
+                domeOk &= a >= 0 && a < dome.Vertices.Length && b >= 0 && b < dome.Vertices.Length && c >= 0 && c < dome.Vertices.Length;
+                Vector3 va = dome.Vertices[a], vb = dome.Vertices[b], vc = dome.Vertices[c];
+                Vector3 cross = Vector3.Cross(vb - va, vc - va);
+                if (cross.sqrMagnitude > 1e-8f)
+                    domeOk &= Vector3.Dot(cross, va + vb + vc) <= 1e-5f;
+            }
+            Check(domeOk, "SkyDomeMesh.BuildSphereData builds a unit inward-facing equirectangular sphere");
+
+            // Hemisphere sky-dome UVs map horizon (y == 0) to v == 0 and zenith/nadir (|y| == 1) to v == 1.
+            SkyDomeData hemi = SkyDomeMesh.BuildSphereData(32, 16, hemisphere: true);
+            bool hemiOk = SkyDomeMesh.IsHemisphereTexture(16384, 4096) &&
+                          SkyDomeMesh.IsHemisphereTexture(8192, 2048) &&
+                          !SkyDomeMesh.IsHemisphereTexture(4096, 2048);
+            int horizonRow = 8 * 33;
+            int zenithRow = 16 * 33;
+            hemiOk &= Near(hemi.Vertices[horizonRow].y, 0f) && Near(hemi.Uvs[horizonRow].y, 0f) &&
+                      Near(hemi.Vertices[zenithRow].y, 1f) && Near(hemi.Uvs[zenithRow].y, 1f) &&
+                      Near(hemi.Vertices[0].y, -1f) && Near(hemi.Uvs[0].y, 1f);
+            Check(hemiOk, "SkyDomeMesh hemisphere mode maps horizon to v=0 and zenith/nadir to v=1");
+
+            // Fog-safe radius stays inside fogStart and respects VR stereo floor and near clip.
+            Check(Near(SkyDomeMesh.SafeDomeRadius(200f, 0.3f, false), 45f) &&
+                  Near(SkyDomeMesh.SafeDomeRadius(40f, 0.3f, false), 30f) &&
+                  Near(SkyDomeMesh.SafeDomeRadius(0f, 0.3f, false), 5f) &&
+                  Near(SkyDomeMesh.SafeDomeRadius(0f, 0.3f, true), 12f),
+                  "SkyDomeMesh.SafeDomeRadius stays inside fogStart and outside near clip");
+
+            // Stepping cycles Off -> custom skies -> Off cleanly in both directions, and stays Off when none are installed.
+            string[] list = { "Aurora", "Nebula" };
+            Check(SkyDomeMesh.StepName("Off", Array.Empty<string>(), 1) == "Off" &&
+                  SkyDomeMesh.StepName("Missing", Array.Empty<string>(), 1) == "Off" &&
+                  SkyDomeMesh.StepName("Off", list, 1) == "Aurora" &&
+                  SkyDomeMesh.StepName("Aurora", list, 1) == "Nebula" &&
+                  SkyDomeMesh.StepName("Nebula", list, 1) == "Off" &&
+                  SkyDomeMesh.StepName("Off", list, -1) == "Nebula" &&
+                  SkyDomeMesh.StepName("Aurora", list, -1) == "Off",
+                  "SkyDomeMesh.StepName wraps cleanly forward and backward across Off and custom skies");
+
+            // Fog harmonization preserves HoleDefault stock fog while dimming bright daytime stock fog at twilight/night.
+            Color desertStock = new Color(0.98f, 0.72f, 0.48f, 1f);
+            Color dayHor = new Color(0.64f, 0.69f, 0.70f, 1f);
+            Color nightHor = new Color(0.22f, 0.275f, 0.345f, 1f);
+            Color sunsetHor = new Color(0.38f, 0.355f, 0.405f, 1f);
+            Color holeDefFog = SkyDomeMesh.HarmonizeFogColor(desertStock, dayHor, 0.5f, 0f, 0f, 1f, 1f);
+            Color expectedHoleDef = Color.Lerp(desertStock, dayHor, 0.25f);
+            Color desertNightFog = SkyDomeMesh.HarmonizeFogColor(desertStock, nightHor, 0.5f, 0.8f, 1f, 1f, 1f);
+            Color desertSunsetFog = SkyDomeMesh.HarmonizeFogColor(desertStock, sunsetHor, 0.5f, 0.6f, 1f, 1f, 1f);
+            Color zeroHazeFog = SkyDomeMesh.HarmonizeFogColor(desertStock, nightHor, 0.5f, 0.8f, 1f, 0f, 1.2f);
+            Color cityStock = new Color(0.15f, 0.18f, 0.28f, 1f);
+            Color cityNoonFog = SkyDomeMesh.HarmonizeFogColor(cityStock, dayHor, 0.4f, 0.3f, 1f, 1f, 1f);
+            Color expectedCityNoon = Color.Lerp(cityStock, dayHor, 0.35f);
+            Check(Near(holeDefFog.r, expectedHoleDef.r) && Near(holeDefFog.g, expectedHoleDef.g) && Near(holeDefFog.b, expectedHoleDef.b) &&
+                  desertNightFog.grayscale <= nightHor.grayscale + 0.04f &&
+                  desertSunsetFog.grayscale <= sunsetHor.grayscale + 0.05f &&
+                  Near(zeroHazeFog.r, desertStock.r * 1.2f) && Near(zeroHazeFog.b, desertStock.b * 1.2f) &&
+                  Near(cityNoonFog.r, expectedCityNoon.r) && Near(cityNoonFog.b, expectedCityNoon.b),
+                  "SkyDomeMesh.HarmonizeFogColor dims bright midday stock fog at twilight/night without altering HoleDefault or dark-to-day maps");
         }
     }
 }

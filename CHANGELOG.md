@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (hot-reloaded in the background every 2 s, 32 MB per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses) with smooth dual-dome crossfades, fog-free dome radius, and weather/Lava tinting.
+- **Clean screenshot key (`[2. Keys]` `ScreenshotKey`, default `P`):** hides all HUD canvases, worldspace markers, name tags, chat, and LightGreen's own notices for one frame, captures a full-resolution HUD-free PNG to `Pictures/Super Battle Golf/` (with automatic `_2`, `_3` collision avoidance), and restores the exact prior HUD state on the next frame.
+
+### Changed
+
+- **Config readability polish:** moved opt-in `Skyline` and `SkylineExposure` to the bottom of `[5. World & Lens]` beside `Vignette` and `ChromaticAberration`, clarified `ScorchSeconds`, `Stars`, `Vignette`, and `ChromaticAberration` tooltips, tightened `2`-max slider suffixes, and standardized US spelling (`color`, `meters`) in config descriptions.
+
+### Fixed
+
+- **Twilight and night distance fog glow (`VolumeLayer`, `SkyDomeMesh.HarmonizeFogColor`):** dimmed bright daytime stock fog (such as Desert sand and Snow white) and let time-of-day fog color blend take full effect on `Dawn`, `Sunset`, `BlueHour`, and `Night` overrides so distant pyramids, mountains, and castles blend naturally into darker skies instead of glowing like midday cutouts, while keeping `HoleDefault` stock fog unchanged.
+- **Transient material sweep guard (`MaterialTuner`):** skipped `HideFlags.DontSave` materials during material scans so LightGreen's own runtime sky and VFX materials are never modified.
+
 ## [0.5.3] - 2026-12-21
 
 ### Added
@@ -237,7 +253,9 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.2...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.3...v0.6.0
+[0.5.3]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.4.2...v0.5.0
