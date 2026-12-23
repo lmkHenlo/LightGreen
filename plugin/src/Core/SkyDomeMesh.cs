@@ -1,0 +1,187 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace LightGreen.Core
+{
+    /// <summary>Raw mesh arrays for the inward-facing 2D equirectangular sky sphere (testable offline).</summary>
+    internal sealed class SkyDomeData
+    {
+        internal Vector3[] Vertices;
+        internal Vector2[] Uvs;
+        internal int[] Triangles;
+    }
+
+    /// <summary>
+    /// Pure-C# inward-facing equirectangular sphere generator, fog-safe radius and fog-horizon harmonization, and
+    /// preset stepping for LightGreen's custom 2D skylines (<c>BepInEx/config/LightGreen.skies/</c>).
+    /// </summary>
+    internal static class SkyDomeMesh
+    {
+        internal const string OffMode = "Off";
+
+        /// <summary>Unit direction on the unrotated sky sphere corresponding to equirectangular (u, v).</summary>
+        internal static Vector3 DirectionAtUv(float u, float v)
+        {
+            float phi = u * Mathf.PI * 2f;
+            float theta = (v - 0.5f) * Mathf.PI;
+            float cosT = Mathf.Cos(theta);
+            return new Vector3(Mathf.Sin(phi) * cosT, Mathf.Sin(theta), Mathf.Cos(phi) * cosT);
+        }
+
+        /// <summary>
+        /// Keeps the camera-centered sky dome strictly inside linear fog start (0% fog washout) and safely beyond the
+        /// camera's near clip plane. In VR, prefers a larger radius so stereo parallax is negligible.
+        /// </summary>
+        internal static float SafeDomeRadius(float fogStart, float nearClip, bool vr)
+        {
+            float minR = Mathf.Max(nearClip * 4f, vr ? 12f : 5f);
+            float maxR = 45f;
+            if (fogStart <= 0.5f) return minR;
+            return Mathf.Clamp(fogStart * 0.75f, minR, maxR);
+        }
+
+        /// <summary>
+        /// Computes distance-haze fog colour from the hole's stock fog and the active sky horizon. Preserves stock biome
+        /// fog on <c>HoleDefault</c>, while dimming bright daytime stock fog and letting time-of-day overrides converge
+        /// cleanly toward darker twilight and night skies so distant silhouettes don't glow like midday cutouts.
+        /// </summary>
+        internal static Color HarmonizeFogColor(
+            Color stockFog, Color horizon, float biomeBlend, float timeBlend, float sunWeight, float haze, float lightScale)
+        {
+            Color scaled = new Color(stockFog.r * lightScale, stockFog.g * lightScale, stockFog.b * lightScale, stockFog.a);
+            float dimWeight = Mathf.Clamp01(sunWeight) * Mathf.Clamp01(haze);
+            if (dimWeight > 0.001f)
+            {
+                float stockLum = scaled.grayscale;
+                float horLum = horizon.grayscale;
+                if (stockLum > 0.01f && horLum < stockLum)
+                {
+                    float dim = Mathf.Lerp(1f, Mathf.Clamp(horLum / stockLum, 0.12f, 1f), dimWeight);
+                    scaled = new Color(scaled.r * dim, scaled.g * dim, scaled.b * dim, scaled.a);
+                }
+            }
+            float baseBlend = (biomeBlend + timeBlend) * 0.5f;
+            float colorBlend = Mathf.Clamp01(Mathf.Max(baseBlend, timeBlend) * haze);
+            return Color.Lerp(scaled, horizon, colorBlend);
+        }
+
+        /// <summary>
+        /// Steps across <c>[Off, ...skyNames]</c>, wrapping cleanly in either direction. Returns <see cref="OffMode"/>
+        /// when no custom skylines are installed.
+        /// </summary>
+        internal static string StepName(string current, IReadOnlyList<string> skyNames, int dir)
+        {
+            int count = skyNames != null ? skyNames.Count : 0;
+            if (count == 0) return OffMode;
+            int total = count + 1; // Off + skyNames
+            int idx = 0;
+            if (!string.IsNullOrWhiteSpace(current) &&
+                !string.Equals(current.Trim(), OffMode, StringComparison.OrdinalIgnoreCase))
+            {
+                string trimmed = current.Trim();
+                for (int i = 0; i < count; i++)
+                {
+                    if (string.Equals(skyNames[i], trimmed, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idx = i + 1;
+                        break;
+                    }
+                }
+            }
+
+            int step = dir < 0 ? -1 : 1;
+            int next = (idx + step + total) % total;
+            return next == 0 ? OffMode : skyNames[next - 1];
+        }
+
+        /// <summary>True for 4:1 upper-sky-hemisphere textures (e.g. 16384x4096), false for standard 2:1 full-sphere panoramas.</summary>
+        internal static bool IsHemisphereTexture(int width, int height) => height > 0 && width >= height * 3;
+
+        /// <summary>
+        /// Builds a unit-radius equirectangular UV sphere wound inward so standard <c>Cull Back</c> renders its
+        /// interior cleanly from the camera at the origin, running left-to-right (unmirrored) as the player turns right.
+        /// When <paramref name="hemisphere"/> is true, maps the full texture height (v = 0..1) across the upper sky
+        /// hemisphere (horizon to zenith) and mirrors smoothly below the horizon.
+        /// </summary>
+        internal static SkyDomeData BuildSphereData(int lonSegments = 64, int latSegments = 32, bool hemisphere = false)
+        {
+            lonSegments = Math.Max(8, lonSegments);
+            latSegments = Math.Max(4, latSegments);
+            if ((latSegments & 1) != 0) latSegments++; // keep an exact vertex ring on the horizon (t = 0.5)
+            int cols = lonSegments + 1;
+            int rows = latSegments + 1;
+
+            var verts = new Vector3[cols * rows];
+            var uvs = new Vector2[cols * rows];
+            var tris = new int[lonSegments * latSegments * 6];
+
+            int vi = 0;
+            for (int y = 0; y <= latSegments; y++)
+            {
+                float t = y / (float)latSegments;
+                float v = hemisphere ? Mathf.Abs(t - 0.5f) * 2f : t;
+                for (int x = 0; x <= lonSegments; x++)
+                {
+                    float u = x / (float)lonSegments;
+                    verts[vi] = DirectionAtUv(u, t);
+                    uvs[vi] = new Vector2(u, v);
+                    vi++;
+                }
+            }
+
+            int ti = 0;
+            for (int y = 0; y < latSegments; y++)
+            {
+                for (int x = 0; x < lonSegments; x++)
+                {
+                    int i00 = y * cols + x;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + cols;
+                    int i11 = i01 + 1;
+
+                    // Triangle 1: (i00, i10, i11) verified inward-facing (cross(e1, e2) dot -center > 0).
+                    AddInwardTri(tris, ref ti, verts, i00, i10, i11);
+                    AddInwardTri(tris, ref ti, verts, i00, i11, i01);
+                }
+            }
+
+            return new SkyDomeData { Vertices = verts, Uvs = uvs, Triangles = tris };
+        }
+
+        internal static Mesh CreateUnityMesh(int lonSegments = 64, int latSegments = 32, bool hemisphere = false)
+        {
+            SkyDomeData data = BuildSphereData(lonSegments, latSegments, hemisphere);
+            var mesh = new Mesh
+            {
+                name = hemisphere ? "LightGreen 2D Sky Dome (Hemisphere)" : "LightGreen 2D Sky Dome (Full)",
+                hideFlags = HideFlags.DontSave,
+                vertices = data.Vertices,
+                uv = data.Uvs,
+                triangles = data.Triangles,
+            };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddInwardTri(int[] tris, ref int ti, Vector3[] verts, int a, int b, int c)
+        {
+            Vector3 ab = verts[b] - verts[a];
+            Vector3 ac = verts[c] - verts[a];
+            Vector3 cross = Vector3.Cross(ab, ac);
+            Vector3 center = verts[a] + verts[b] + verts[c];
+            if (Vector3.Dot(cross, center) > 0f)
+            {
+                tris[ti++] = a;
+                tris[ti++] = c;
+                tris[ti++] = b;
+            }
+            else
+            {
+                tris[ti++] = a;
+                tris[ti++] = b;
+                tris[ti++] = c;
+            }
+        }
+    }
+}

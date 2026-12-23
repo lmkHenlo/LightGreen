@@ -44,7 +44,9 @@ namespace LightGreen
         internal static ConfigEntry<Key> HudKey;
         internal static ConfigEntry<Key> TimeKey;
         internal static ConfigEntry<Key> WeatherKey;
+        internal static ConfigEntry<Key> SkyKey;
         internal static ConfigEntry<Key> FilterKey;
+        internal static ConfigEntry<Key> ScreenshotKey;
 
         internal static ConfigEntry<TimeOfDay> Time;
         internal static ConfigEntry<float> ProgressionMinutes;
@@ -72,6 +74,8 @@ namespace LightGreen
         internal static ConfigEntry<float> PhotoDepthOfField;
         internal static ConfigEntry<float> Vignette;
         internal static ConfigEntry<float> ChromaticAberration;
+        internal static ConfigEntry<string> Skyline;
+        internal static ConfigEntry<float> SkylineExposure;
 
         internal static ConfigEntry<float> AmbientOcclusion;
         internal static ConfigEntry<float> EffectLights;
@@ -165,9 +169,15 @@ namespace LightGreen
                 WeatherKey = m.Bind(SecKeys, "WeatherKey", Key.F10,
                     "Cycle weather (clear, rain, cartoon rain, snow) at each mode's last strength.",
                     "Keys", "RainKey");
+                SkyKey = m.Bind(SecKeys, "SkyKey", Key.I,
+                    "Cycle custom 2D skylines in LightGreen.skies (Shift reverses; updates Skyline in [5. World & Lens]).",
+                    null);
                 FilterKey = m.Bind(SecKeys, "FilterKey", Key.F11,
                     "Cycle photo filter (Shift reverses; updates Filter in [7. Photo Filters]).",
                     "Keys");
+                ScreenshotKey = m.Bind(SecKeys, "ScreenshotKey", Key.P,
+                    "Save a clean HUD-free PNG screenshot to Pictures/Super Battle Golf. None disables.",
+                    null);
 
                 // 3. Time & Brightness
                 Time = m.Bind(SecTimeBrightness, "Time", TimeOfDay.HoleDefault,
@@ -202,7 +212,7 @@ namespace LightGreen
                     "Maximum active footprints before the oldest fade out.",
                     new AcceptableValueRange<int>(20, 2000)), "Effects");
                 ScorchSeconds = m.Bind(SecWeatherTrails, "ScorchSeconds", 5f, new ConfigDescription(
-                    "Seconds explosion scorch and ice blast decals last (vanilla: 5 s scorch, 3 s ice; 0 leaves both unchanged).",
+                    "Seconds explosion scorch and ice blast decals last. 0 = vanilla (5 s scorch, 3 s ice); values above 0 override both.",
                     new AcceptableValueRange<float>(0f, 180f)), "Effects");
                 ScorchMax = m.Bind(SecWeatherTrails, "ScorchMax", 60, new ConfigDescription(
                     "Maximum extended explosion decals active before the oldest fade out.",
@@ -217,9 +227,9 @@ namespace LightGreen
                 ColorGrading = Effect(m, SecWorldLens, "ColorGrading", 1f, 3f,
                     "Per-biome and time-of-day white balance, saturation, and contrast.");
                 DistanceHaze = Effect(m, SecWorldLens, "DistanceHaze", 1f, 4f,
-                    "Blend distant terrain toward the horizon colour.");
+                    "Blend distant terrain toward the horizon color.");
                 WaterTuning = Effect(m, SecWorldLens, "WaterTuning", 1f, 3f,
-                    "Sun highlights on water and water colours that follow the time of day.");
+                    "Sun highlights on water and water colors that follow the time of day.");
                 IceGlints = Effect(m, SecWorldLens, "IceGlints", 1f, 3f,
                     "Sparkle on snow terrain (halved in VR).");
                 LensFlare = Effect(m, SecWorldLens, "LensFlare", 1f, 4f,
@@ -229,9 +239,15 @@ namespace LightGreen
                 PhotoDepthOfField = Effect(m, SecWorldLens, "PhotoDepthOfField", 1f, 4f,
                     "Center focus blur in photo mode (off in VR).");
                 Vignette = Effect(m, SecWorldLens, "Vignette", 0f, 4f,
-                    "Darker screen corners on top of the course's own (off in VR).");
+                    "Darker screen corners on top of the course's own (off in VR; some [7. Photo Filters] presets add their own).");
                 ChromaticAberration = Effect(m, SecWorldLens, "ChromaticAberration", 0f, 4f,
-                    "Colour fringes at the screen edges (off in VR).");
+                    "Color fringes at the screen edges (off in VR; some [7. Photo Filters] presets add their own).");
+                Skyline = m.Bind(SecWorldLens, "Skyline", SkyStore.OffMode, new ConfigDescription(
+                    "Custom 2D skyline from BepInEx/config/LightGreen.skies/ (.jpg or .png equirectangular panorama), or Off (vanilla sky).",
+                    new SkyChoices()), null);
+                SkylineExposure = m.Bind(SecWorldLens, "SkylineExposure", 1f, new ConfigDescription(
+                    "Brightness multiplier for custom 2D skylines (0.5 = darker, 1 = balanced, 1.5 = brighter).",
+                    new AcceptableValueRange<float>(0.5f, 1.5f)), null);
 
                 // 6. Lighting & Night
                 AmbientOcclusion = Effect(m, SecLightingNight, "AmbientOcclusion", 1f, 4f,
@@ -246,7 +262,7 @@ namespace LightGreen
                 Lightning = Effect(m, SecLightingNight, "Lightning", 1f, 3f,
                     "Dynamic flickering ground flash from Thunderstorm lightning strikes (needs Dynamic Lighting).");
                 Stars = Effect(m, SecLightingNight, "Stars", 2f, 4f,
-                    "Night star brightness; higher values also reveal fainter stars.",
+                    "Night star brightness on the vanilla skybox; higher values also reveal fainter stars.",
                     " 0 = no stars, 1 = vanilla, 2 = double (default), up to 4.");
                 CityNight = Effect(m, SecLightingNight, "CityNight", 1f, 4f,
                     "Night City windows, vehicle lights, lampposts, and bloom (lampposts need Dynamic Lighting).");
@@ -261,13 +277,13 @@ namespace LightGreen
 
                 // 8. Quality
                 Grass = m.Bind(SecQuality, "Grass", true,
-                    "Draw grass blades. False hides them for a performance boost and shows terrain colour instead.",
+                    "Draw grass blades. False hides them for a performance boost and shows terrain color instead.",
                     "Shading");
                 SunShadowResolution = m.Bind(SecQuality, "SunShadowResolution", 4096, new ConfigDescription(
                     "Sun shadow map resolution in pixels (0 = game default).",
                     new AcceptableValueList<int>(0, 2048, 4096, 8192)), "Quality");
                 SunShadowDistance = m.Bind(SecQuality, "SunShadowDistance", 200f, new ConfigDescription(
-                    "Maximum sun shadow distance in metres (0 = game default).",
+                    "Maximum sun shadow distance in meters (0 = game default).",
                     new AcceptableValueRange<float>(0f, 500f)), "Quality");
                 SunShadowCascades = m.Bind(SecQuality, "SunShadowCascades", 4, new ConfigDescription(
                     "Sun shadow cascades (1 to 4; higher keeps close shadows sharper at long distances; 0 = game default).",
@@ -323,7 +339,7 @@ namespace LightGreen
         private static ConfigEntry<float> Effect(ConfigMigrator m, string section, string key, float value, float most,
                                                  string description, string scale = null) =>
             m.Bind(section, key, value, new ConfigDescription(
-                description + (scale ?? (most > 2f ? $" 0 = off, 1 = tuned, 2 = double, up to {most:0}." : " 0 = off, 1 = tuned, 2 = double (the most).")),
+                description + (scale ?? (most > 2f ? $" 0 = off, 1 = tuned, 2 = double, up to {most:0}." : " 0 = off, 1 = tuned, 2 = max.")),
                 new AcceptableValueRange<float>(0f, most)), "Effects");
 
         /// <summary>

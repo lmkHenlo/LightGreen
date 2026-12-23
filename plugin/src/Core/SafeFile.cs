@@ -86,6 +86,22 @@ namespace LightGreen.Core
             }
         }
 
+        /// <summary>
+        /// Picks a non-colliding file path in <paramref name="folder"/> (<c>stem.ext</c>, then <c>stem_2.ext</c>, ...).
+        /// </summary>
+        internal static string UniquePath(string folder, string stem, string extension, Func<string, bool> exists = null)
+        {
+            Func<string, bool> check = exists ?? File.Exists;
+            string candidate = Path.Combine(folder, stem + extension);
+            if (!check(candidate)) return candidate;
+            for (int i = 2; i < 10000; i++)
+            {
+                candidate = Path.Combine(folder, $"{stem}_{i}{extension}");
+                if (!check(candidate)) return candidate;
+            }
+            return Path.Combine(folder, $"{stem}_{Guid.NewGuid():N}{extension}");
+        }
+
         /// <summary>Writes the file whole or not at all: to "<paramref name="path"/>.tmp" first, which then replaces it.</summary>
         internal static void WriteText(string path, string text)
         {

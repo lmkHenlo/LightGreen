@@ -51,6 +51,7 @@ namespace LightGreen.Systems
         private bool _hadSun;
         private float _nextSunSearch;
         private bool _sunChanged;
+        private bool _skyOverridden;
 
         // Time-of-day blending.
         private TimeOfDay _target = (TimeOfDay)(-1);
@@ -81,7 +82,7 @@ namespace LightGreen.Systems
         internal Vector3 PresetSunDirection { get; private set; } = Vector3.up;
         /// <summary>Direction to the moon when LightGreen drives the night sky, held steady as the time blends.</summary>
         internal Vector3 MoonDirection { get; private set; } = Vector3.up;
-        /// <summary>The sky's horizon colour as shown this frame (the hole's fog colour when there's no sky).</summary>
+        /// <summary>The sky's horizon colour as shown this frame.</summary>
         internal Color HorizonColor => _skyLook.HorizonColor;
         internal Color StockFogColor { get; private set; } = Color.grey;
         internal float StockFogStart { get; private set; }
@@ -219,6 +220,32 @@ namespace LightGreen.Systems
             WorkTiming.Lap(SkyStep, t);
         }
 
+        /// <summary>
+        /// Called by <see cref="SkylineSystem"/> to suppress the game's built-in <c>RenderSettings.skybox</c> draw while
+        /// the 2D panoramic sky dome is active, and restore the captured vanilla skybox cleanly when turned off.
+        /// </summary>
+        internal void SetSkyOverride(bool active)
+        {
+            if (active)
+            {
+                if (!_skyOverridden && _captured)
+                {
+                    _skyOverridden = true;
+                    if (RenderSettings.skybox != null) RenderSettings.skybox = null;
+                }
+                else if (_skyOverridden && RenderSettings.skybox != null && RenderSettings.skybox == _skyMaterial)
+                {
+                    RenderSettings.skybox = null;
+                }
+            }
+            else if (_skyOverridden)
+            {
+                _skyOverridden = false;
+                if (_captured && SceneManager.GetActiveScene().handle == _sceneHandle && _skyMaterial != null)
+                    RenderSettings.skybox = _skyMaterial;
+            }
+        }
+
         internal void OnPresetsReloaded() => _target = (TimeOfDay)(-1);
 
         // ---- Scene capture ------------------------------------------------------------------
@@ -238,7 +265,8 @@ namespace LightGreen.Systems
         private void CaptureIfNewScene()
         {
             int scene = SceneManager.GetActiveScene().handle;
-            Material sky = RenderSettings.skybox;
+            Material liveSky = RenderSettings.skybox;
+            Material sky = (_skyOverridden && liveSky == null) ? _skyMaterial : liveSky;
             bool sunDestroyed = _hadSun && _sun == null;
             if (_captured && scene == _sceneHandle && sky == _skyMaterial && !sunDestroyed)
             {
@@ -439,8 +467,14 @@ namespace LightGreen.Systems
             _target = (TimeOfDay)(-1);
             if (!_captured) return;
             RestoreSun();
+            bool sameScene = SceneManager.GetActiveScene().handle == _sceneHandle;
+            if (_skyOverridden)
+            {
+                _skyOverridden = false;
+                if (sameScene && _skyMaterial != null) RenderSettings.skybox = _skyMaterial;
+            }
             // RenderSettings belong to the active scene: only put them back if it's still the same one.
-            _skyLook.Restore(SceneManager.GetActiveScene().handle == _sceneHandle);
+            _skyLook.Restore(sameScene);
             _captured = false;
             _hadSun = false;
             _sun = null;

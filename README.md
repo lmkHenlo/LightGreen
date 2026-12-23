@@ -5,7 +5,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-LightGreen adds a time of day you can change (F9), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, rocket trails, item boxes, golf cart headlights and brake/tail lights, lava geysers and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, sand, dirt and volcanic ash, longer-lasting explosion scorch marks and golf cart tire tracks, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
+LightGreen adds a time of day you can change (F9), optional custom 2D skylines (drop your own equirectangular `.jpg`/`.png` panoramas into `BepInEx/config/LightGreen.skies/` and step through them with I), colour grading and distance haze for each biome, lens effects, shadows that lean toward the biome's hue, sharper and longer sun shadows, ambient occlusion on every course, dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, rocket trails, item boxes, golf cart headlights and brake/tail lights, lava geysers and lightning, glowing balls at night, lit City streets at night, a moon and brighter stars at night, longer-lasting footprints in snow, sand, dirt and volcanic ash, longer-lasting explosion scorch marks and golf cart tire tracks, optional rain, cartoon rain or cartoon snow you step through with F10, photo filters you step through with F11, your own .cube LUTs included, and a size for each part of the HUD, from 0 (hidden) to 100 %. Every effect is made with the game's own shaders, URP's built-in effects and the game's own systems, so it keeps the game's bright look and ships nothing but one plugin DLL. **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back). It only changes your own screen: nothing is sent over the network, and the host and other players don't need the mod.
 
 ## Table of Contents
 
@@ -68,7 +68,7 @@ To build it yourself, see [Building from source](#building-from-source).
 
 ## Usage
 
-Start a hole: LightGreen is on from the start. Press **F9** to step through the times of day (Dawn, Morning, Noon, Golden hour, Sunset, Blue hour, Night, and back to the hole's own), **F8** to step views (on, HUD only, off, on no HUD, off no HUD; **Shift+F8** goes back), **F10** to step the weather (clear, rain, cartoon rain, snow), and **F11** to step through the photo filters (**Shift+F11** goes back). Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `[1. General] Notices` moves it to the top-left corner or turns it off.
+Start a hole: LightGreen is on from the start. Press **F9** to step through the times of day (Dawn, Morning, Noon, Golden hour, Sunset, Blue hour, Night, and back to the hole's own), **F8** to step views (on, HUD only, off, on no HUD, off no HUD; **Shift+F8** goes back), **F10** to step the weather (clear, rain, cartoon rain, snow), **I** to step through any custom 2D skylines you placed in `BepInEx/config/LightGreen.skies/` (**Shift+I** goes back), **F11** to step through the photo filters (**Shift+F11** goes back), and **P** to save a clean HUD-free PNG screenshot to `Pictures/Super Battle Golf/`. Each key says what it changed with a line in the game's chat box ("LightGreen: Filter: Noir", like a player's message), seen only by you; `[1. General] Notices` moves it to the top-left corner or turns it off.
 
 The settings live in `BepInEx/config/com.lightgreen.cfg`, which is created on first launch; with r2modman you can also edit them under **Config editor**. Existing config files from earlier releases migrate automatically into the numbered sections on first launch (a one-time backup is saved as `com.lightgreen.cfg.v052.bak`). The file is reloaded within a second of being saved, so changes show while you play. For example, to turn rain on and make ambient occlusion cheaper:
 
@@ -90,7 +90,9 @@ AmbientOcclusionQuality = Low
 | `[2. Keys]` `HudKey` | `None` | Toggles between HUD and no HUD while keeping the current look (LightGreen stays LightGreen, vanilla stays vanilla). `None` disables it. |
 | `[2. Keys]` `TimeKey` | `F9` | Steps through the times of day. |
 | `[2. Keys]` `WeatherKey` | `F10` | Steps the weather: clear, rain, cartoon rain, snow, then clear again. Each comes back as heavy as it last was (or 1). Saved to `[4. Weather & Trails]`. |
+| `[2. Keys]` `SkyKey` | `I` | Steps through `Off` and any custom 2D skylines placed in `BepInEx/config/LightGreen.skies/` (Shift goes back). Saved to `[5. World & Lens] Skyline`. |
 | `[2. Keys]` `FilterKey` | `F11` | Steps to the next photo filter (with Shift, the previous one). Saved to `[7. Photo Filters] Filter`. |
+| `[2. Keys]` `ScreenshotKey` | `P` | Hides the HUD for one frame and saves a full-resolution HUD-free PNG screenshot to `Pictures/Super Battle Golf/`. `None` disables it. |
 | `[3. Time & Brightness]` `Time` | `HoleDefault` | `HoleDefault` keeps each hole's own sun and sky; `Dawn`, `Morning`, `Noon`, `GoldenHour`, `Sunset`, `BlueHour`, `Night` move the sun and recolour the sky, light, haze and water. Only you see it. |
 | `[3. Time & Brightness]` `ProgressionMinutes` | `0` | Minutes (0–240) for a full day cycle; 0 keeps the time put. |
 | `[3. Time & Brightness]` `TransitionSeconds` | `3` | How long (0–30 s) a change of time of day blends in. |
@@ -107,6 +109,8 @@ AmbientOcclusionQuality = Low
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, 0–120 seconds (0 keeps the game's ~2 s). |
 | `[5. World & Lens]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
+| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky), or the name of any 2:1 full-sphere or 4:1 upper-hemisphere equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (hot-reloaded while playing). |
+| `[5. World & Lens]` `SkylineExposure` | `1` | Brightness multiplier for custom 2D skylines, 0.5–1.5 (0.5 darker, 1 balanced, 1.5 brighter). |
 | `[6. Lighting & Night]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`. |
 | `[6. Lighting & Night]` `BallGlowOwnOnly` | `false` | Only your own ball glows. |
 | `[6. Lighting & Night]` `Stars` | `2` | How bright the stars are at night, on the same scale (1 is the sky's own level, up to 4): higher also brings out fainter stars. They come out late at dusk and hide behind rain, snow and cartoon rain's cloud. |
@@ -250,6 +254,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/GameFlashes.cs` | The game's Explosion flashes and Camera flashes options, which make LightGreen's flashes gentler. |
 | `plugin/src/Core/GameWind.cs` | The game's wind, which the weather drifts with. |
 | `plugin/src/Core/FlakeArt.cs`, `RainArt.cs` | Draw the snowflakes, and cartoon rain's streaks, in code. |
+| `plugin/src/Core/SkyDomeMesh.cs` | Inward-facing 2D equirectangular sky sphere mesh (2:1 full-sphere & 4:1 upper-hemisphere), fog-safe radius, twilight/night fog harmonization, and custom skyline stepping. |
 | `plugin/src/Core/ToonEmissive.cs` | Which toon materials can be switched to glow (City windows, balls). |
 | `plugin/src/Core/LutBuilder.cs`, `CubeLut.cs` | A photo filter's colours as a lookup table, and the `.cube` file reader. |
 | `plugin/src/Core/Json.cs` | Reads and writes the presets and filters files (at most 64 levels deep). |
@@ -261,8 +266,9 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/ParticleValues.cs` | Copies of the game's particle curves and gradients that LightGreen owns. |
 | `plugin/src/Core/LocalRandom.cs` | LightGreen's own random numbers, so the game's sequence is left alone. |
 | `plugin/src/Core/WorkTiming.cs` | Times LightGreen's work each frame and logs the frames that took long. |
-| `plugin/src/Presets/` | `Presets.cs`, `PresetStore.cs`, `Filters.cs`, `FilterStore.cs`, `FilterChoices.cs`, `JsonFile.cs` — per-biome and per-time presets, photo filters, file watch/backup, and the dropdown choices for `[7. Photo Filters] Filter`. |
+| `plugin/src/Presets/` | `Presets.cs`, `PresetStore.cs`, `Filters.cs`, `FilterStore.cs`, `FilterChoices.cs`, `SkyStore.cs`, `SkyChoices.cs`, `JsonFile.cs` — per-biome and per-time presets, photo filters, custom 2D skylines watcher, file watch/backup, and config dropdown choices. |
 | `plugin/src/Systems/EnvironmentController.cs`, `SkyLook.cs` | Time of day: the sun and moon, day and night brightness; the sky and the ambient light. |
+| `plugin/src/Systems/SkylineSystem.cs` | Custom 2D equirectangular dual-dome sky renderer with smooth crossfades, weather/lava tinting, and LRU texture cache. |
 | `plugin/src/Systems/VolumeLayer.cs` | Post-processing: colour grading, haze, lens effects, City night bloom, the photo filter. |
 | `plugin/src/Systems/PhotoFilter.cs` | The photo filter and its colour table. |
 | `plugin/src/Systems/HudScaler.cs` | The `[9. HUD]` sizes for the screen's HUD, applied just before it's drawn. |
