@@ -52,9 +52,10 @@ namespace LightGreen.Core
             var points = new (float x, float y)[n];
             for (int i = 0; i < n; i++)
             {
+                float px = pairs[2 * i];
                 float py = pairs[2 * i + 1];
-                if (float.IsNaN(py) || float.IsInfinity(py)) return null;
-                points[i] = (Rgb.Clamp01(pairs[2 * i]), py);
+                if (float.IsNaN(px) || float.IsInfinity(px) || float.IsNaN(py) || float.IsInfinity(py)) return null;
+                points[i] = (Rgb.Clamp01(px), Rgb.Clamp01(py));
             }
             Array.Sort(points, (a, b) => a.x.CompareTo(b.x));
 

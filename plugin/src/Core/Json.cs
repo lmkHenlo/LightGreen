@@ -114,7 +114,7 @@ namespace LightGreen.Core
             object instance = Activator.CreateInstance(type);   // field defaults for anything the file leaves out
             foreach (FieldInfo field in Fields(type))
             {
-                int at = members.FindIndex(m => string.Equals(m.Key, field.Name, StringComparison.OrdinalIgnoreCase));
+                int at = members.FindLastIndex(m => string.Equals(m.Key, field.Name, StringComparison.OrdinalIgnoreCase));
                 if (at < 0) continue;
                 field.SetValue(instance, FromTree(field.FieldType, members[at].Value, path.Length == 0 ? field.Name : $"{path}.{field.Name}"));
             }
@@ -149,7 +149,7 @@ namespace LightGreen.Core
             {
                 float Part(string key, float fallback)
                 {
-                    int at = members.FindIndex(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase));
+                    int at = members.FindLastIndex(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase));
                     return at < 0 ? fallback : Float(members[at].Value, $"{path}.{key}");
                 }
                 r = Part("r", 0f);
@@ -290,7 +290,9 @@ namespace LightGreen.Core
         {
             if (double.IsNaN(v) || double.IsInfinity(v)) return "0";
             string s = v.ToString("0.######", CultureInfo.InvariantCulture);
-            return s == "-0" ? "0" : s;
+            if (s == "-0") s = "0";
+            if (s == "0" && v != 0.0) s = v.ToString("G9", CultureInfo.InvariantCulture);
+            return s;
         }
 
         private static void Indent(StringBuilder sb, int depth) => sb.Append(' ', depth * 4);
@@ -494,7 +496,7 @@ namespace LightGreen.Core
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
                         case 'u':
-                            if (_i + 4 > _s.Length || !int.TryParse(_s.Substring(_i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int code))
+                            if (_i + 4 > _s.Length || !int.TryParse(_s.Substring(_i, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int code))
                                 throw Error("a bad \\u escape");
                             sb.Append((char)code);
                             _i += 4;

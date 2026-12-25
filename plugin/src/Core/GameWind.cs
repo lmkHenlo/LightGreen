@@ -24,10 +24,15 @@ namespace LightGreen.Core
                     Vector2 flat = ReadFlatDirection();
                     return flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.zero;
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
                 {
                     _broken = true;
                     CoreLog.FailedOnce("game:wind", "Couldn't read the game's wind; weather will fall straight down", e);
+                    return Vector2.zero;
+                }
+                catch (Exception e)
+                {
+                    CoreLog.FailedOnce("game:wind:transient", "Temporarily couldn't read the game's wind", e);
                     return Vector2.zero;
                 }
             }
@@ -44,10 +49,15 @@ namespace LightGreen.Core
                     if (ReadFlatDirection().sqrMagnitude <= 1e-6f) return 0f;
                     return Mathf.Max(0f, ReadSpeed());
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
                 {
                     _broken = true;
                     CoreLog.FailedOnce("game:wind", "Couldn't read the game's wind; weather will fall straight down", e);
+                    return 0f;
+                }
+                catch (Exception e)
+                {
+                    CoreLog.FailedOnce("game:wind:transient", "Temporarily couldn't read the game's wind", e);
                     return 0f;
                 }
             }

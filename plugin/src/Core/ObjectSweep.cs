@@ -19,6 +19,7 @@ namespace LightGreen.Core
 
         private T[] _objects;
         private int _next;
+        private int _checkedThisFrame;
         private long _deadline;
         private long _spent;
         private long _frameStart;
@@ -48,6 +49,7 @@ namespace LightGreen.Core
         {
             _frameStart = Stopwatch.GetTimestamp();
             _deadline = _frameStart + Budget;
+            _checkedThisFrame = 0;
             Frames++;
         }
 
@@ -56,10 +58,11 @@ namespace LightGreen.Core
         {
             item = null;
             if (_objects == null) return false;
-            // The clock is read every 16 objects; each takes well under a microsecond to a few.
-            if ((_next & 15) == 0 && _next > 0 && Stopwatch.GetTimestamp() > _deadline) return false;
             while (_next < _objects.Length)
             {
+                // The clock is read every 16 inspected slots (live or destroyed); each takes well under a microsecond.
+                if (_checkedThisFrame > 0 && (_checkedThisFrame & 15) == 0 && Stopwatch.GetTimestamp() > _deadline) return false;
+                _checkedThisFrame++;
                 item = _objects[_next++];
                 if (item != null) return true;
             }

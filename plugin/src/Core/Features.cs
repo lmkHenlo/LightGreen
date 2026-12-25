@@ -79,7 +79,8 @@ namespace LightGreen.Core
         {
             if (!_applied) return;
             _applied = false;
-            foreach (IFeature feature in _features) Restore(feature);
+            foreach (IFeature feature in _features)
+                if (!_failed.Contains(feature)) Restore(feature);
         }
 
         /// <summary>Tells each working <see cref="IMapAware"/> feature the map changed; one that throws is switched off.</summary>
@@ -112,7 +113,8 @@ namespace LightGreen.Core
         internal void RestoreAll()
         {
             _applied = false;
-            foreach (IFeature feature in _features) Restore(feature);
+            foreach (IFeature feature in _features)
+                if (!_failed.Contains(feature)) Restore(feature);
         }
 
         private static void Restore(IFeature feature)

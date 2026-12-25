@@ -67,7 +67,11 @@ namespace LightGreen.Core
         {
             for (int i = 0; i < _parts; i++)
                 if (Names[i] == name) return i;
-            if (_parts == MaxParts) return MaxParts - 1;   // shares the last one; there are far fewer
+            if (_parts == MaxParts)
+            {
+                CoreLog.FailedOnce("worktiming:maxparts", $"WorkTiming exceeded {MaxParts} slots; \"{name}\" shares the last bucket", null);
+                return MaxParts - 1;
+            }
             Names[_parts] = name;
             IsStep[_parts] = step;
             return _parts++;

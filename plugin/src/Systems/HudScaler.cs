@@ -609,7 +609,7 @@ namespace LightGreen.Systems
 
             // What the game set since our last frame becomes the base.
             if (!known || !Same(position, held.Position)) held.BasePosition = position;
-            if (!known || !Same(scale, held.Scale)) held.BaseScale = scale;
+            if (!known || !SameScale(scale, held.Scale)) held.BaseScale = scale;
 
             if (!outerScaled && Mathf.Approximately(k, 1f))
             {
@@ -632,7 +632,7 @@ namespace LightGreen.Systems
             if (outerScaled && !follow) AgainstOuter(target, ref newPosition, ref newScale);
 
             if (!Same(position, newPosition)) piece.localPosition = newPosition;
-            if (!Same(scale, newScale)) piece.localScale = newScale;
+            if (!SameScale(scale, newScale)) piece.localScale = newScale;
             held.Position = piece.localPosition;
             held.Scale = piece.localScale;
             _held[piece] = held;
@@ -695,7 +695,7 @@ namespace LightGreen.Systems
             {
                 // Only if the game hasn't set it since: then the game's value stands.
                 if (Same(piece.localPosition, held.Position)) piece.localPosition = held.BasePosition;
-                if (Same(piece.localScale, held.Scale)) piece.localScale = held.BaseScale;
+                if (SameScale(piece.localScale, held.Scale)) piece.localScale = held.BaseScale;
             }
             _held.Remove(piece);
         }
@@ -723,6 +723,9 @@ namespace LightGreen.Systems
 
         private static bool Same(Vector3 a, Vector3 b) =>
             HudMath.Same(a.x, b.x) && HudMath.Same(a.y, b.y) && HudMath.Same(a.z, b.z);
+
+        private static bool SameScale(Vector3 a, Vector3 b) =>
+            HudMath.SameScale(a.x, b.x) && HudMath.SameScale(a.y, b.y) && HudMath.SameScale(a.z, b.z);
 
         // ---- Helpers ---------------------------------------------------------------------------------------
 

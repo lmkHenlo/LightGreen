@@ -39,6 +39,7 @@ namespace LightGreen.Tests
             Pixels();
             PresetIndex();
             Skylines();
+            FaultIsolation();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -269,6 +270,21 @@ namespace LightGreen.Tests
             {
                 Check(true, "unclosed block comment is refused");
             }
+            // AUD-31: duplicate object keys use last-key-wins, \u rejects whitespace, tiny floats don't zero out.
+            var dupPreset = Json.Deserialize<PhotoFilterPreset>("{\"name\":\"First\",\"name\":\"Second\",\"contrast\":0.2,\"contrast\":0.7}");
+            Check(dupPreset.name == "Second" && Near(dupPreset.contrast, 0.7f), "Json duplicate keys use last-key-wins");
+            try
+            {
+                Json.Parse("{\"name\":\"\\u 041\"}");
+                Check(false, "Json rejects whitespace inside \\uXXXX escape");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "Json rejects whitespace inside \\uXXXX escape");
+            }
+            var tiny = new PhotoFilterPreset { name = "Tiny", contrast = 1e-7f };
+            var tinyBack = Json.Deserialize<PhotoFilterPreset>(Json.Serialize(tiny));
+            Check(tinyBack.contrast > 0f && Math.Abs(tinyBack.contrast - 1e-7f) < 1e-9f, "Json preserves tiny non-zero floats");
         }
 
         private static void BuiltInFilters()
@@ -295,6 +311,8 @@ namespace LightGreen.Tests
             Check(!HudMath.Stretched(0.5f, 0.5f) && HudMath.Stretched(0f, 1f) && !HudMath.Stretched(0.2f, 0.8f), "HUD stretched-anchor detection");
             Check(Near(HudMath.Toward(100f, 200f, 0.5f), 150f) && Near(HudMath.Toward(50f, 100f, 0f), 100f), "HudMath.Toward shifts coordinate toward still point");
             Check(HudMath.Same(1000f, 1000.05f) && !HudMath.Same(1000f, 1001f) && HudMath.Same(0f, 5e-5f), "HudMath.Same compares with relative tolerance");
+            Check(!HudMath.SameScale(0f, HudMath.Hidden) && HudMath.SameScale(1f, 1f + 5e-7f) && !HudMath.SameScale(0f, 1e-5f),
+                "HudMath.SameScale distinguishes zero scale from HudMath.Hidden (AUD-13)");
         }
 
         private static void WeatherArt()
@@ -463,6 +481,29 @@ namespace LightGreen.Tests
                       "SafeFile.UniquePath avoids filename collisions with _2, _3 suffixes");
                 Check(SafeFile.ReadText(path, 100) == "second", "a small file reads under its limit");
                 Check(SafeFile.ReadText(path, 6) == "second", "a file at its exact byte limit reads cleanly");
+                byte[] rawBytes = SafeFile.ReadBytes(path, 6);
+                Check(rawBytes.Length == 6 && System.Text.Encoding.UTF8.GetString(rawBytes) == "second", "SafeFile.ReadBytes reads exact byte limit");
+                try
+                {
+                    SafeFile.ReadBytes(path, 5);
+                    Check(false, "SafeFile.ReadBytes refuses a file over its limit");
+                }
+                catch (InvalidDataException e)
+                {
+                    Check(e.Message.Contains("6 B") && e.Message.Contains("5 B"), "SafeFile.ReadBytes reports accurate byte sizes: " + e.Message);
+                }
+                using (var nonSeek = new NonSeekableStream(System.Text.Encoding.UTF8.GetBytes("0123456789")))
+                {
+                    try
+                    {
+                        SafeFile.ReadStreamBounded(nonSeek, 5);
+                        Check(false, "BoundedStream refuses non-seekable stream over limit");
+                    }
+                    catch (InvalidDataException e)
+                    {
+                        Check(e.Message.Contains("LightGreen reads files up to 5 B"), "BoundedStream enforces byte cap on non-seekable streams: " + e.Message);
+                    }
+                }
                 try
                 {
                     SafeFile.ReadText(path, 3);
@@ -470,7 +511,8 @@ namespace LightGreen.Tests
                 }
                 catch (InvalidDataException e)
                 {
-                    Check(e.Message.Contains("LightGreen reads files up to"), "a file over its limit is refused: " + e.Message);
+                    Check(e.Message.Contains("LightGreen reads files up to") && !e.Message.Contains("up to 0 MB"),
+                        "a file over its limit is refused with accurate size formatting: " + e.Message);
                 }
                 try
                 {
@@ -592,11 +634,12 @@ namespace LightGreen.Tests
                       Near(hemi.Vertices[0].y, -1f) && Near(hemi.Uvs[0].y, 1f);
             Check(hemiOk, "SkyDomeMesh hemisphere mode maps horizon to v=0 and zenith/nadir to v=1");
 
-            // Fog-safe radius stays inside fogStart and respects VR stereo floor and near clip.
+            // Fog-safe radius stays inside fogStart and respects VR stereo floor and near clip (even when nearClip > 11.25).
             Check(Near(SkyDomeMesh.SafeDomeRadius(200f, 0.3f, false), 45f) &&
                   Near(SkyDomeMesh.SafeDomeRadius(40f, 0.3f, false), 30f) &&
                   Near(SkyDomeMesh.SafeDomeRadius(0f, 0.3f, false), 5f) &&
-                  Near(SkyDomeMesh.SafeDomeRadius(0f, 0.3f, true), 12f),
+                  Near(SkyDomeMesh.SafeDomeRadius(0f, 0.3f, true), 12f) &&
+                  Near(SkyDomeMesh.SafeDomeRadius(200f, 15f, false), 60f),
                   "SkyDomeMesh.SafeDomeRadius stays inside fogStart and outside near clip");
 
             // Stepping cycles Off -> custom skies -> Off cleanly in both directions, and stays Off when none are installed.
@@ -629,6 +672,79 @@ namespace LightGreen.Tests
                   Near(zeroHazeFog.r, desertStock.r * 1.2f) && Near(zeroHazeFog.b, desertStock.b * 1.2f) &&
                   Near(cityNoonFog.r, expectedCityNoon.r) && Near(cityNoonFog.b, expectedCityNoon.b),
                   "SkyDomeMesh.HarmonizeFogColor dims bright midday stock fog at twilight/night without altering HoleDefault or dark-to-day maps");
+        }
+
+        private sealed class NonSeekableStream : Stream
+        {
+            private readonly byte[] _data;
+            private int _pos;
+            public NonSeekableStream(byte[] data) => _data = data;
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => _pos; set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int n = Math.Min(Math.Min(count, 3), _data.Length - _pos);
+                Buffer.BlockCopy(_data, _pos, buffer, offset, n);
+                _pos += n;
+                return n;
+            }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
+        private sealed class FakeFeature : IFeature
+        {
+            public string Name { get; set; }
+            public bool ThrowOnApply;
+            public int ApplyCalls, RestoreCalls;
+            public void Apply() { ApplyCalls++; if (ThrowOnApply) throw new InvalidOperationException("boom"); }
+            public void Restore() => RestoreCalls++;
+        }
+
+        private static void FaultIsolation()
+        {
+            // AUD-39: Curve.FromPairs rejects non-finite x and handles extreme y safely.
+            Check(Curve.FromPairs(new[] { float.NaN, 0f, 1f, 1f }) == null &&
+                  Curve.FromPairs(new[] { float.PositiveInfinity, 0f, 1f, 1f }) == null,
+                  "Curve.FromPairs rejects non-finite x coordinates");
+            Curve extreme = Curve.FromPairs(new[] { 0f, 0f, 0.0001f, 1e35f, 1f, 1f });
+            float evalExtreme = extreme != null ? extreme.Evaluate(0.5f) : 0.5f;
+            Check(!float.IsNaN(evalExtreme) && !float.IsInfinity(evalExtreme) && evalExtreme >= 0f && evalExtreme <= 1f,
+                  "Curve.FromPairs clamps extreme y values without producing NaN/Infinity");
+
+            // AUD-38: FeatureHost skips already-failed features on Restore() and RestoreAll().
+            var host = new FeatureHost();
+            var bad = new FakeFeature { Name = "Bad", ThrowOnApply = true };
+            var good = new FakeFeature { Name = "Good" };
+            host.Add(bad);
+            host.Add(good);
+            host.Apply();
+            Check(bad.ApplyCalls == 1 && bad.RestoreCalls == 1 && good.ApplyCalls == 1, "FeatureHost isolates and restores failing feature once");
+            host.Restore();
+            host.RestoreAll();
+            Check(bad.RestoreCalls == 1 && good.RestoreCalls == 2, "FeatureHost.Restore skips already-failed features");
+
+            // AUD-31: CoreLog.FailedOnce handles null exception without throwing and Reset clears state.
+            bool nullExOk = true;
+            try
+            {
+                CoreLog.FailedOnce("test:null-ex", "null exception test", null);
+                CoreLog.Reset();
+                CoreLog.FailedOnce("test:null-ex", "null exception test", null);
+            }
+            catch { nullExOk = false; }
+            Check(nullExOk, "CoreLog.FailedOnce handles null Exception safely and Reset clears state");
+
+            // AUD-31: PatchGuard latches on first Fail.
+            var guard = new PatchGuard("test-guard");
+            Check(!guard.Broken, "PatchGuard starts unbroken");
+            guard.Fail(new Exception("fail"));
+            Check(guard.Broken, "PatchGuard latches Broken after Fail");
         }
     }
 }

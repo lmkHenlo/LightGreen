@@ -56,6 +56,7 @@ namespace LightGreen.Core
         /// <summary>True when the build has an emissive variant for this material's features (see <see cref="EmissiveBases"/>).</summary>
         internal static bool HasVariant(Material m)
         {
+            if (m == null) return false;
             var features = new HashSet<string>(m.shaderKeywords.Where(k => FeatureKeywords.Contains(k)));
             return EmissiveBases.Any(b => features.SetEquals(b));
         }

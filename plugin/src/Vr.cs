@@ -17,11 +17,13 @@ namespace LightGreen
         private static int _checkedFrame = -1;
         private static bool _running;
         private static bool _loggedRunning;
+        private static bool _broken;
 
         internal static bool IsRunning
         {
             get
             {
+                if (_broken) return false;
                 if (_checkedFrame == Time.frameCount) return _running;
                 _checkedFrame = Time.frameCount;
 
@@ -37,6 +39,12 @@ namespace LightGreen
                             break;
                         }
                     }
+                }
+                catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
+                {
+                    _broken = true;
+                    _running = false;
+                    CoreLog.FailedOnce("vr:subsystems", "Couldn't check whether a VR headset is running; assuming flat screen", e);
                 }
                 catch (Exception e)
                 {
@@ -55,5 +63,14 @@ namespace LightGreen
 
         /// <summary>Checks once a frame, so the log line appears when VR starts or stops.</summary>
         internal static void Poll() => _ = IsRunning;
+
+        internal static void Reset()
+        {
+            Displays.Clear();
+            _checkedFrame = -1;
+            _running = false;
+            _loggedRunning = false;
+            _broken = false;
+        }
     }
 }
