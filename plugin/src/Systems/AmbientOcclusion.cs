@@ -10,6 +10,9 @@ using AOMode = HTraceAO.Rendering.Shared.Globals.AmbientOcclusionMode;
 using AOInjection = HTraceAO.Rendering.Shared.Globals.URPInjectionPoint;
 using AOResolution = HTraceAO.Rendering.Shared.Globals.GTAOResolutionMode;
 using AODenoising = HTraceAO.Rendering.Shared.Globals.GTAODenoisingMode;
+using AOTracing = HTraceAO.Rendering.Shared.Globals.GTAOTracingMode;
+using AODebugGTAO = HTraceAO.Rendering.Shared.Globals.DebugModeGTAO;
+using AOSpatialFilter = HTraceAO.Rendering.Shared.Globals.SpatialFilterType;
 
 namespace LightGreen.Systems
 {
@@ -75,6 +78,16 @@ namespace LightGreen.Systems
             _ao.GTAODenoising.Override(AODenoising.SpatioTemporal);
             _ao.Intensity.Override(Mathf.Clamp(TunedIntensity * s, 0f, 4f));
             _ao.DirectLightingOcclusion.Override(0f);
+            // Explicitly override GTAO fields that vanilla course volumes (priority 1000) override so they don't bleed through.
+            _ao.Fadeout.Override(100f);
+            _ao.DebugModeGTAO.Override(AODebugGTAO.None);
+            _ao.GTAOTracingMode.Override(AOTracing.HorizonSearch);
+            _ao.GTAOThickness.Override(0.2f);
+            _ao.GTAOScreenSpaceRadius.Override(25);
+            _ao.GTAOSampleCountTemporal.Override(8);
+            _ao.GTAOSpatialFilterType.Override(AOSpatialFilter.Box);
+            _ao.GTAOExcludeCasting.Override(default);
+            _ao.GTAOExcludeReceiving.Override(default);
             _volume.enabled = true;
             if (Settings.AmbientOcclusionQuality.Value != _loggedQuality)
             {
@@ -122,7 +135,9 @@ namespace LightGreen.Systems
         public void Restore()
         {
             if (_volume != null) _volume.enabled = false;
+            bool wasHooked = _hooked;
             Hook(false);
+            if (wasHooked) Shader.SetGlobalTexture(OcclusionTextureId, Texture2D.whiteTexture);
             GrassFreeDepth.ForOcclusion(false);
             if (!GameEvents.InHole || Settings.AmbientOcclusion.Value <= 0f || Vr.IsRunning)
                 GrassFreeDepth.ReleaseDepths();

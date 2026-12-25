@@ -155,9 +155,15 @@ namespace LightGreen.Systems
                 // making the day darker mustn't switch night things on, nor a brighter night switch them off.
                 bool lit = _sun != null && _sun.isActiveAndEnabled;
                 if (!lit) return DarknessOf(Color.black, 0f, false);
-                return _sunChanged
-                    ? DarknessOf(_clearSunColor, _clearSunIntensity, true)
-                    : DarknessOf(_sun.color, _sun.intensity, true);
+                if (_sunChanged)
+                {
+                    // When LightGreen drives the sun, blend stock-hole darkness with the preset's authored night value
+                    // rather than sampling the horizon-fade-zeroed intensity (which spiked to 1.0 at elevation 0°).
+                    float w = Mathf.Clamp01(Current.sunWeight);
+                    float stockDark = DarknessOf(_stockSunColor, _stockSunIntensity, _hadSun);
+                    return Mathf.Lerp(stockDark, Mathf.Clamp01(Current.night), w);
+                }
+                return DarknessOf(_sun.color, _sun.intensity, true);
             }
         }
 

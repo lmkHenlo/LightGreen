@@ -62,6 +62,11 @@ namespace LightGreen.Systems
         {
             UniversalRenderPipelineAsset asset = UniversalRenderPipeline.asset;
             if (asset == null) return;
+            if (!asset.supportsMainLightShadows)
+            {
+                _appliedTo = asset;
+                return;
+            }
             int resolution = Settings.SunShadowResolution.Value;
             float distance = Settings.SunShadowDistance.Value;
             int cascades = Settings.SunShadowCascades.Value;
@@ -108,9 +113,8 @@ namespace LightGreen.Systems
                 RestoreSplits(asset, stock);
             }
 
-            if (_appliedTo != asset || resolution != _appliedResolution || !Mathf.Approximately(distance, _appliedDistance) || cascades != _appliedCascades)
-                Plugin.LogChange("shadows:" + asset.name, $"Sun shadows on {asset.name}: {asset.mainLightShadowmapResolution} px, {asset.shadowDistance:0} m, {asset.shadowCascadeCount} cascades " +
-                                   $"(game: {stock.Resolution} px, {stock.Distance:0} m, {stock.Cascades} cascades).");
+            Plugin.LogChange("shadows:" + asset.name, $"Sun shadows on {asset.name}: {asset.mainLightShadowmapResolution} px, {asset.shadowDistance:0} m, {asset.shadowCascadeCount} cascades " +
+                               $"(game: {stock.Resolution} px, {stock.Distance:0} m, {stock.Cascades} cascades).");
             _appliedTo = asset;
             _appliedResolution = resolution;
             _appliedDistance = distance;
