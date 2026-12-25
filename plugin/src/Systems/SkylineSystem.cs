@@ -380,7 +380,9 @@ namespace LightGreen.Systems
                 else
                 {
                     SkyStore.ReadResult res = done.Result;
-                    if (res.Bytes == null || res.Bytes.Length == 0)
+                    bool hasRaw = res.RawRgb24 != null && res.RawRgb24.Length > 0;
+                    bool hasEncoded = res.Bytes != null && res.Bytes.Length > 0;
+                    if (!hasRaw && !hasEncoded)
                     {
                         SkyStore.LogBadFileOnce(doneKey, res.Error);
                         if (doneRev == SkyStore.Revision && doneKey != null) _failedKeys.Add(doneKey);
@@ -388,7 +390,7 @@ namespace LightGreen.Systems
                     }
                     else if (matchesTarget)
                     {
-                        return UploadTexture(entry, res.Bytes);
+                        return UploadTexture(entry, res);
                     }
                 }
             }
@@ -406,24 +408,52 @@ namespace LightGreen.Systems
             return null;
         }
 
-        private Texture2D UploadTexture(SkyEntry entry, byte[] bytes)
+        private Texture2D UploadTexture(SkyEntry entry, SkyStore.ReadResult res)
         {
             string key = entry.FilePath;
-            // mipChain: false prevents the 1-pixel vertical UV-wrap seam common on equirectangular panoramas.
-            var tex = new Texture2D(2, 2, TextureFormat.RGB24, mipChain: false)
+            Texture2D tex = null;
+            try
             {
-                name = "LightGreen Skyline " + entry.Name,
-                hideFlags = HideFlags.DontSave,
-                wrapModeU = TextureWrapMode.Repeat,
-                wrapModeV = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-                anisoLevel = 1,
-            };
-            if (!ImageConversion.LoadImage(tex, bytes, markNonReadable: true))
+                // mipChain: false prevents the 1-pixel vertical UV-wrap seam common on equirectangular panoramas.
+                if (res.RawRgb24 != null && res.RawRgb24.Length > 0 && res.Width > 0 && res.Height > 0)
+                {
+                    tex = new Texture2D(res.Width, res.Height, TextureFormat.RGB24, mipChain: false)
+                    {
+                        name = "LightGreen Skyline " + entry.Name,
+                        hideFlags = HideFlags.DontSave,
+                        wrapModeU = TextureWrapMode.Repeat,
+                        wrapModeV = TextureWrapMode.Clamp,
+                        filterMode = FilterMode.Bilinear,
+                        anisoLevel = 1,
+                    };
+                    tex.LoadRawTextureData(res.RawRgb24);
+                    tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+                }
+                else
+                {
+                    tex = new Texture2D(2, 2, TextureFormat.RGB24, mipChain: false)
+                    {
+                        name = "LightGreen Skyline " + entry.Name,
+                        hideFlags = HideFlags.DontSave,
+                        wrapModeU = TextureWrapMode.Repeat,
+                        wrapModeV = TextureWrapMode.Clamp,
+                        filterMode = FilterMode.Bilinear,
+                        anisoLevel = 1,
+                    };
+                    if (!ImageConversion.LoadImage(tex, res.Bytes, markNonReadable: true))
+                    {
+                        Object.Destroy(tex);
+                        _failedKeys.Add(key);
+                        SkyStore.LogBadFileOnce(key, $"Couldn't decode custom skyline \"{entry.Name}\" (expected JPG or PNG).");
+                        return null;
+                    }
+                }
+            }
+            catch (Exception e)
             {
-                Object.Destroy(tex);
+                if (tex != null) Object.Destroy(tex);
                 _failedKeys.Add(key);
-                SkyStore.LogBadFileOnce(key, $"Couldn't decode custom skyline \"{entry.Name}\" (expected JPG or PNG).");
+                SkyStore.LogBadFileOnce(key, $"Couldn't upload custom skyline \"{entry.Name}\": {e.Message}");
                 return null;
             }
 

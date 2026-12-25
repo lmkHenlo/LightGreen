@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace LightGreen.Core
@@ -18,6 +19,35 @@ namespace LightGreen.Core
             for (int i = 0; i < pixels.Length; i++)
                 pixels[i] = new Color32(ToByte(rgba[i * 4]), ToByte(rgba[i * 4 + 1]), ToByte(rgba[i * 4 + 2]), ToByte(rgba[i * 4 + 3]));
             return pixels;
+        }
+
+        /// <summary>
+        /// Converts one top-down BGR24 scanline (ignoring any stride padding beyond <c>width * 3</c>) into the
+        /// corresponding vertically flipped bottom-up RGB24 row inside <paramref name="dstRgb24"/> for Unity's
+        /// <see cref="TextureFormat.RGB24"/> layout.
+        /// </summary>
+        internal static void CopyBgr24RowToRgb24Flipped(byte[] bgrRow, int width, int srcRowIndex, int height, byte[] dstRgb24)
+        {
+            if (bgrRow == null) throw new ArgumentNullException(nameof(bgrRow));
+            if (dstRgb24 == null) throw new ArgumentNullException(nameof(dstRgb24));
+            if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+            if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+            if (srcRowIndex < 0 || srcRowIndex >= height) throw new ArgumentOutOfRangeException(nameof(srcRowIndex));
+
+            int rowBytes = checked(width * 3);
+            if (bgrRow.Length < rowBytes)
+                throw new ArgumentException("Source BGR24 row buffer is smaller than width * 3.", nameof(bgrRow));
+
+            int dstOffset = checked((height - 1 - srcRowIndex) * rowBytes);
+            if (dstRgb24.Length - dstOffset < rowBytes)
+                throw new ArgumentException("Destination RGB24 buffer is too small for the target row.", nameof(dstRgb24));
+
+            for (int s = 0, d = dstOffset; s < rowBytes; s += 3, d += 3)
+            {
+                dstRgb24[d] = bgrRow[s + 2];
+                dstRgb24[d + 1] = bgrRow[s + 1];
+                dstRgb24[d + 2] = bgrRow[s];
+            }
         }
 
         /// <summary>Exact UV-island pixel bounds on Golf_Cart_01's 512×512 emissive atlas for both rear taillight lenses.</summary>
