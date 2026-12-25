@@ -353,6 +353,7 @@ namespace LightGreen.Systems
         private Texture2D _cartTailPatch;
         private Texture2D _cartBrakePatch;
         private Material _cartLensMat;
+        private float _nextCartLensRetry;
         private bool _cartLensFailed;
         private readonly bool[] _subFailed = new bool[9];
 
@@ -1075,6 +1076,7 @@ namespace LightGreen.Systems
             if (_cartTailEmissive != null && _cartBrakeEmissive != null &&
                 _cartTailEmissive.IsCreated() && _cartBrakeEmissive.IsCreated())
                 return;
+            if (!TextureArt.ShouldRetryAfterCooldown(Time.unscaledTime, _nextCartLensRetry)) return;
 
             // Release stale targets if a GPU device reset / Alt-Tab invalidated them.
             if (_cartTailEmissive != null) { _cartTailEmissive.Release(); UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
@@ -1100,6 +1102,8 @@ namespace LightGreen.Systems
                         name = "LightGreen Cart Lens Composite",
                         hideFlags = HideFlags.HideAndDontSave,
                     };
+                    // Stock Golf_Cart_01 emissive texels over the taillight UV island [439..463, 399..424] are black,
+                    // so premultiplied alpha (Blend One OneMinusSrcAlpha) matches v0.6.0's Max(er, lens * mask).
                     _cartLensMat.SetFloat(SurfaceId, 1f);
                     _cartLensMat.SetFloat(SrcBlendId, (float)BlendMode.One);
                     _cartLensMat.SetFloat(DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
@@ -1117,16 +1121,34 @@ namespace LightGreen.Systems
 
                 tailRt = CreateCartLensTarget("LightGreen Cart Tail Emissive", size);
                 brakeRt = CreateCartLensTarget("LightGreen Cart Brake Emissive", size);
+                if (tailRt == null || brakeRt == null)
+                {
+                    if (tailRt != null) { tailRt.Release(); UnityEngine.Object.Destroy(tailRt); tailRt = null; }
+                    if (brakeRt != null) { brakeRt.Release(); UnityEngine.Object.Destroy(brakeRt); brakeRt = null; }
+                    _nextCartLensRetry = Time.unscaledTime + 1f;
+                    CoreLog.FailedOnce("cart:lens-rt", "Couldn't create GPU RenderTexture targets for golf cart tail light lenses; will retry", null);
+                    return;
+                }
 
                 // Pure GPU copy (hardware sRGB -> linear ARGBHalf) + single 25x26 HDR quad composite: zero ReadPixels.
                 Graphics.Blit(srcTex, tailRt);
-                CompositeCartLensPatch(tailRt, _cartTailPatch, size);
+                bool tailOk = CompositeCartLensPatch(tailRt, _cartTailPatch, size);
 
                 Graphics.Blit(srcTex, brakeRt);
-                CompositeCartLensPatch(brakeRt, _cartBrakePatch, size);
+                bool brakeOk = tailOk && CompositeCartLensPatch(brakeRt, _cartBrakePatch, size);
+
+                if (!tailOk || !brakeOk)
+                {
+                    tailRt.Release(); UnityEngine.Object.Destroy(tailRt); tailRt = null;
+                    brakeRt.Release(); UnityEngine.Object.Destroy(brakeRt); brakeRt = null;
+                    _cartLensFailed = true;
+                    CoreLog.FailedOnce("cart:lens-pass", $"Shader pass 0 unavailable on '{UnlitShaderName}' for golf cart tail light lenses", null);
+                    return;
+                }
 
                 _cartTailEmissive = tailRt;
                 _cartBrakeEmissive = brakeRt;
+                _nextCartLensRetry = 0f;
                 tailRt = null;
                 brakeRt = null;
             }
@@ -1168,21 +1190,25 @@ namespace LightGreen.Systems
                 autoGenerateMips = false,
                 hideFlags = HideFlags.DontSave,
             };
-            rt.Create();
+            if (!rt.Create())
+            {
+                rt.Release();
+                UnityEngine.Object.Destroy(rt);
+                return null;
+            }
             return rt;
         }
 
-        private void CompositeCartLensPatch(RenderTexture target, Texture2D patch, int size)
+        private bool CompositeCartLensPatch(RenderTexture target, Texture2D patch, int size)
         {
             RenderTexture.active = target;
             _cartLensMat.SetTexture(BaseMapId, patch);
-            Matrix4x4 proj = GL.GetGPUProjectionMatrix(Matrix4x4.Ortho(0f, size, 0f, size, -1f, 1f), renderIntoTexture: true);
             GL.PushMatrix();
             try
             {
-                GL.LoadProjectionMatrix(proj);
-                GL.modelview = Matrix4x4.identity;
-                if (!_cartLensMat.SetPass(0)) return;
+                // Target-aware pixel matrix: (0,0) bottom-left -> (size,size) top-right across all graphics APIs.
+                GL.LoadPixelMatrix(0f, size, 0f, size);
+                if (!_cartLensMat.SetPass(0)) return false;
                 float x0 = TextureArt.CartLensMinX;
                 float x1 = TextureArt.CartLensMaxX + 1;
                 float y0 = TextureArt.CartLensMinY;
@@ -1193,6 +1219,7 @@ namespace LightGreen.Systems
                 GL.TexCoord2(1f, 1f); GL.Vertex3(x1, y1, 0f);
                 GL.TexCoord2(0f, 1f); GL.Vertex3(x0, y1, 0f);
                 GL.End();
+                return true;
             }
             finally
             {
@@ -1984,6 +2011,7 @@ namespace LightGreen.Systems
             if (_cartTailPatch != null) { UnityEngine.Object.Destroy(_cartTailPatch); _cartTailPatch = null; }
             if (_cartBrakePatch != null) { UnityEngine.Object.Destroy(_cartBrakePatch); _cartBrakePatch = null; }
             if (_cartLensMat != null) { UnityEngine.Object.Destroy(_cartLensMat); _cartLensMat = null; }
+            _nextCartLensRetry = 0f;
             _cartLensFailed = false;
         }
     }

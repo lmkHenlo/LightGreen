@@ -45,6 +45,7 @@ namespace LightGreen.Tests
             SkyRowFlip();
             RainSplashBatch();
             ScanBackoffAndHudFastPath();
+            ReviewFixHardening();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -921,6 +922,53 @@ namespace LightGreen.Tests
             Check(HudMath.HasActiveHudOverride(hideAll: true, allDefault), "HideAll activates HUD override even when all scales are 100%");
             Check(HudMath.HasActiveHudOverride(hideAll: false, oneScaled), "Any non-100% scale activates HUD override");
             Check(HudMath.HasActiveHudOverride(hideAll: false, oneHidden), "Any 0% scale activates HUD override");
+        }
+
+        private static void ReviewFixHardening()
+        {
+            // Important #5: Negative stride (bottom-up DIB) and stride magnitude validation.
+            Check(TextureArt.TryMapBgr24SourceRow(0, 2, 6, 6, out int posRow0) && posRow0 == 0,
+                "Positive stride maps y=0 to srcRowIndex=0 (top row flips to bottom-up top)");
+            Check(TextureArt.TryMapBgr24SourceRow(0, 2, -6, 6, out int negRow0) && negRow0 == 1,
+                "Negative bottom-up stride maps y=0 to srcRowIndex=height-1 (lands at dst row 0)");
+            Check(TextureArt.TryMapBgr24SourceRow(1, 2, -6, 6, out int negRow1) && negRow1 == 0,
+                "Negative bottom-up stride maps y=height-1 to srcRowIndex=0 (lands at dst top row)");
+            Check(!TextureArt.TryMapBgr24SourceRow(0, 2, 4, 6, out _),
+                "Rejects positive stride smaller than rowBytes");
+            Check(!TextureArt.TryMapBgr24SourceRow(0, 2, -4, 6, out _),
+                "Rejects negative stride whose magnitude is smaller than rowBytes");
+            Check(!TextureArt.TryMapBgr24SourceRow(0, 2, long.MinValue, 6, out _),
+                "Rejects long.MinValue stride without OverflowException");
+
+            // End-to-end negative stride copy: bottom-up row 0 stays at bottom of Unity RGB24 buffer.
+            byte[] negDst = new byte[2 * 2 * 3];
+            byte[] bottomRowBgr = { 10, 20, 30, 40, 50, 60 };
+            byte[] topRowBgr = { 70, 80, 90, 100, 110, 120 };
+            TextureArt.TryMapBgr24SourceRow(0, 2, -6, 6, out int r0);
+            TextureArt.TryMapBgr24SourceRow(1, 2, -6, 6, out int r1);
+            TextureArt.CopyBgr24RowToRgb24Flipped(bottomRowBgr, 2, r0, 2, negDst);
+            TextureArt.CopyBgr24RowToRgb24Flipped(topRowBgr, 2, r1, 2, negDst);
+            byte[] negExpected = { 30, 20, 10, 60, 50, 40, 90, 80, 70, 120, 110, 100 };
+            Check(negDst.SequenceEqual(negExpected), "Bottom-up negative-stride bitmap preserves upright orientation");
+
+            // Important #6: RAM-aware guard for off-thread 16K skyline decoding.
+            Check(SkyDomeMesh.CanUseOffThreadDecode(8192, 4096, systemMemoryMb: 8192),
+                "8K skyline uses off-thread decode even on 8 GB systems");
+            Check(SkyDomeMesh.CanUseOffThreadDecode(8192, 4096, systemMemoryMb: 16384),
+                "8K skyline uses off-thread decode on 16 GB systems");
+            Check(!SkyDomeMesh.CanUseOffThreadDecode(16384, 8192, systemMemoryMb: 8192),
+                "16K skyline falls back to lower-RAM Unity decode on 8 GB systems");
+            Check(!SkyDomeMesh.CanUseOffThreadDecode(16384, 8192, systemMemoryMb: 16384),
+                "16K skyline falls back to lower-RAM Unity decode on 16 GB systems");
+            Check(SkyDomeMesh.CanUseOffThreadDecode(16384, 8192, systemMemoryMb: 32768),
+                "16K skyline uses off-thread decode on 32 GB systems");
+            Check(SkyDomeMesh.CanUseOffThreadDecode(16384, 8192, systemMemoryMb: 0),
+                "Unknown systemMemorySize (0) permits off-thread decode");
+
+            // Important #2: Throttled retry cooldown for RenderTexture.Create() failures.
+            Check(TextureArt.ShouldRetryAfterCooldown(now: 5f, nextRetryTime: 0f), "Initial RT build is allowed");
+            Check(!TextureArt.ShouldRetryAfterCooldown(now: 5.5f, nextRetryTime: 6f), "Retry suppressed during cooldown");
+            Check(TextureArt.ShouldRetryAfterCooldown(now: 6f, nextRetryTime: 6f), "Retry allowed once cooldown expires");
         }
     }
 }

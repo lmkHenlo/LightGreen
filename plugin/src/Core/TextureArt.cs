@@ -22,6 +22,24 @@ namespace LightGreen.Core
         }
 
         /// <summary>
+        /// Maps a locked <see cref="System.Drawing.Imaging.BitmapData"/> row index <paramref name="y"/> to the
+        /// top-down <c>srcRowIndex</c> expected by <see cref="CopyBgr24RowToRgb24Flipped"/>, handling both positive
+        /// (top-down) and negative (bottom-up DIB) strides while rejecting invalid stride magnitudes smaller than
+        /// <paramref name="rowBytes"/>.
+        /// </summary>
+        internal static bool TryMapBgr24SourceRow(int y, int height, long stride, int rowBytes, out int srcRowIndex)
+        {
+            srcRowIndex = 0;
+            if (height <= 0 || rowBytes <= 0 || y < 0 || y >= height || stride == long.MinValue) return false;
+            if (Math.Abs(stride) < rowBytes) return false;
+            srcRowIndex = stride < 0 ? (height - 1 - y) : y;
+            return true;
+        }
+
+        /// <summary>True when a throttled GPU resource retry cooldown has elapsed.</summary>
+        internal static bool ShouldRetryAfterCooldown(float now, float nextRetryTime) => now >= nextRetryTime;
+
+        /// <summary>
         /// Converts one top-down BGR24 scanline (ignoring any stride padding beyond <c>width * 3</c>) into the
         /// corresponding vertically flipped bottom-up RGB24 row inside <paramref name="dstRgb24"/> for Unity's
         /// <see cref="TextureFormat.RGB24"/> layout.

@@ -85,6 +85,19 @@ namespace LightGreen.Core
             return (long)width * height <= MaxImagePixels;
         }
 
+        /// <summary>
+        /// Guards against transient OOM spikes (~1.3–1.8 GB for 16K PNG/JPG via GDI+ + managed RGB24 LOH buffer) on
+        /// 8–16 GB systems: images up to 8K (~100 MB raw) always decode off-thread, while larger panoramas (e.g. 16K)
+        /// require at least 20 GB system RAM (or unknown 0 MB) and otherwise fall back to lower-RAM Unity decoding.
+        /// </summary>
+        internal static bool CanUseOffThreadDecode(int width, int height, int systemMemoryMb)
+        {
+            if (width <= 0 || height <= 0) return false;
+            long rawBytes = (long)width * height * 3L;
+            if (rawBytes <= 128L * 1024 * 1024) return true;
+            return systemMemoryMb <= 0 || systemMemoryMb >= 20000;
+        }
+
         /// <summary>Unit direction on the unrotated sky sphere corresponding to equirectangular (u, v).</summary>
         internal static Vector3 DirectionAtUv(float u, float v)
         {
