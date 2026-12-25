@@ -102,10 +102,23 @@ namespace LightGreen.Systems
         /// <summary>Set by Plugin when the hooks applied.</summary>
         internal static bool GrassHooked, HTraceHooked;
 
+        private static bool IsCompatibilityMode()
+        {
+            try
+            {
+                RenderGraphSettings rg = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
+                return rg != null && rg.enableRenderCompatibilityMode;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Called every frame by ambient occlusion: on while it's on and the setting allows.</summary>
         internal static void ForOcclusion(bool on)
         {
-            on &= HTraceHooked && SetCameraDepth != null;
+            on &= HTraceHooked && SetCameraDepth != null && !IsCompatibilityMode();
             if (on == _forOcclusion) return;
             _forOcclusion = on;
             Refresh();
@@ -139,6 +152,20 @@ namespace LightGreen.Systems
             _forOcclusion = false;
             Refresh();
             ReleaseDepths();
+        }
+
+        internal static void ResetStatics()
+        {
+            Destroy();
+            Grass.Clear();
+            OriginalQueue.Clear();
+            _failureLogged = false;
+            GrassHooked = false;
+            HTraceHooked = false;
+            _swapped = false;
+            _cameraDepth = TextureHandle.nullHandle;
+            _drawnCamera = null;
+            _drawn = TextureHandle.nullHandle;
         }
 
         private static void Listen(bool on)
@@ -318,7 +345,8 @@ namespace LightGreen.Systems
         private static TextureHandle Draw(RenderGraph renderGraph, ContextContainer frameData)
         {
             var camera = frameData.Get<UniversalCameraData>();
-            if (camera.cameraType != CameraType.Game || camera.camera == null || IsStereo(camera.camera))
+            if (camera.cameraType != CameraType.Game || camera.renderType != CameraRenderType.Base ||
+                camera.camera == null || IsStereo(camera.camera))
                 return TextureHandle.nullHandle;
             if (_drawnCamera != null && _drawnCamera == camera.camera) return _drawn;
 
@@ -362,7 +390,6 @@ namespace LightGreen.Systems
                 builder.SetRenderAttachment(normals, 0, AccessFlags.Write);
                 builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
                 builder.AllowPassCulling(false);
-                builder.AllowGlobalStateModification(true);
                 builder.SetRenderFunc((PassData d, RasterGraphContext context) =>
                 {
                     context.cmd.ClearRenderTarget(RTClearFlags.Depth, Color.clear, 1f, 0);
