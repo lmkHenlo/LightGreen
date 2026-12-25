@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
@@ -50,6 +51,7 @@ namespace LightGreen.Systems
         private bool _loggedMissingShader;
         private bool _loggedTexLimit;
         private bool _active;
+        private bool _hookedCamera;
 
         private SkyEntry _backEntry;
         private SkyEntry _frontEntry;
@@ -57,6 +59,10 @@ namespace LightGreen.Systems
         private bool _snapNext = true;
         private int _storeRevisionSeen = -1;
         private string _lastMissingName;
+        private string _loadingKey;
+        private string _loadingName;
+        private int _loadingRevision;
+        private Task<SkyStore.ReadResult> _loadTask;
 
         internal SkylineSystem(EnvironmentController environment) => _environment = environment;
 
@@ -79,7 +85,9 @@ namespace LightGreen.Systems
                 string.Equals(wantedSetting.Trim(), SkyStore.OffMode, StringComparison.OrdinalIgnoreCase))
             {
                 _lastMissingName = null;
+                DrainCompletedLoad();
                 Restore();
+                ReleaseCache();
                 return;
             }
 
@@ -88,6 +96,12 @@ namespace LightGreen.Systems
                 _storeRevisionSeen = SkyStore.Revision;
                 _failedKeys.Clear();
                 _lastMissingName = null;
+                DrainCompletedLoad();
+                ReleaseCache();
+                _backEntry = null;
+                _frontEntry = null;
+                _fade = 1f;
+                _snapNext = true;
             }
 
             SkyEntry target = SkyStore.Find(wantedSetting);
@@ -98,6 +112,7 @@ namespace LightGreen.Systems
                     _lastMissingName = wantedSetting;
                     Plugin.Log?.LogWarning($"Custom skyline \"{wantedSetting}\" wasn't found in LightGreen.skies; showing the hole's vanilla sky.");
                 }
+                DrainCompletedLoad();
                 Restore();
                 return;
             }
@@ -105,9 +120,17 @@ namespace LightGreen.Systems
 
             if (!EnsureResources()) return;
 
-            Texture2D targetTex = GetOrLoadTexture(target);
+            Texture2D targetTex = TryGetOrStartLoad(target, out bool pendingLoad);
             if (targetTex == null)
             {
+                if (pendingLoad && _active && _backEntry != null)
+                {
+                    // Keep the previously displayed skyline visible while the new file loads off the main thread.
+                    Color keepTint = ComputeTint();
+                    keepTint.a = 1f;
+                    SetColor(_backMat, keepTint);
+                    return;
+                }
                 Restore();
                 return;
             }
@@ -139,7 +162,7 @@ namespace LightGreen.Systems
                     // If a previous crossfade was mostly complete, promote it to back before starting the next fade.
                     if (_frontEntry != null && _fade >= 0.5f)
                     {
-                        Texture2D midTex = GetOrLoadTexture(_frontEntry);
+                        Texture2D midTex = FindCachedTexture(_frontEntry.FilePath);
                         if (midTex != null)
                         {
                             _backEntry = _frontEntry;
@@ -153,6 +176,10 @@ namespace LightGreen.Systems
                 }
                 Plugin.LogChange("hole:skyline", $"Skyline: {target.Name}.");
             }
+            else if (_frontEntry != null && _frontMat.GetTexture(BaseMapId) == null)
+            {
+                BindDome(_frontFilter, _frontMat, targetTex);
+            }
             _snapNext = false;
 
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
@@ -161,7 +188,7 @@ namespace LightGreen.Systems
                 _fade = Mathf.Min(1f, _fade + dt / CrossfadeSeconds);
                 if (_fade >= 1f)
                 {
-                    Texture2D frontTex = GetOrLoadTexture(_frontEntry);
+                    Texture2D frontTex = FindCachedTexture(_frontEntry.FilePath) ?? targetTex;
                     if (frontTex != null) BindDome(_backFilter, _backMat, frontTex);
                     _backEntry = _frontEntry;
                     _frontEntry = null;
@@ -184,19 +211,32 @@ namespace LightGreen.Systems
 
             if (!_root.activeSelf) _root.SetActive(true);
             _active = true;
+            HookCamera(true);
             _environment.SetSkyOverride(active: true);
-            SyncCamera();
+            SyncCamera(GameManager.Camera ?? Camera.main);
+        }
+
+        private void HookCamera(bool on)
+        {
+            if (on == _hookedCamera) return;
+            _hookedCamera = on;
+            if (on) RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+            else RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        }
+
+        private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+        {
+            if (!_active || camera == null || camera.cameraType != CameraType.Game) return;
+            SyncCamera(camera);
         }
 
         /// <summary>
-        /// Keeps the 2D sky dome locked to the active camera in <c>LateUpdate</c> (after follow/spectator/flyover camera
-        /// movement), eliminating any 1-frame lag on instant camera cuts.
+        /// Keeps the 2D sky dome locked to the camera right before rendering (after CameraModuleController, XR pose
+        /// updates, and EnvironmentFogRendererFeature's fog override), preventing 1-frame lag and fog washout.
         /// </summary>
-        internal void SyncCamera()
+        private void SyncCamera(Camera camera)
         {
-            if (!_active || _root == null) return;
-            Camera camera = GameManager.Camera ?? Camera.main;
-            if (camera == null) return;
+            if (!_active || _root == null || camera == null) return;
 
             Vector3 camPos = camera.transform.position;
             float fogStart = RenderSettings.fog ? RenderSettings.fogStartDistance : 250f;
@@ -250,9 +290,9 @@ namespace LightGreen.Systems
             return new Color(tint.r * scale, tint.g * scale, tint.b * scale, 1f);
         }
 
-        private Texture2D GetOrLoadTexture(SkyEntry entry)
+        private Texture2D FindCachedTexture(string key)
         {
-            string key = entry.FilePath;
+            if (string.IsNullOrEmpty(key)) return null;
             for (int i = 0; i < _cache.Count; i++)
             {
                 if (string.Equals(_cache[i].Key, key, StringComparison.OrdinalIgnoreCase))
@@ -271,14 +311,91 @@ namespace LightGreen.Systems
                     break;
                 }
             }
+            return null;
+        }
 
-            if (_failedKeys.Contains(key)) return null;
-            if (!SkyStore.TryReadBytes(entry, out byte[] bytes))
+        private void DrainCompletedLoad()
+        {
+            if (_loadTask == null || !_loadTask.IsCompleted) return;
+            Task<SkyStore.ReadResult> done = _loadTask;
+            _loadTask = null;
+            _loadingKey = null;
+            _loadingName = null;
+            if (done.IsFaulted) _ = done.Exception;
+        }
+
+        private Texture2D TryGetOrStartLoad(SkyEntry entry, out bool pending)
+        {
+            pending = false;
+            string key = entry.FilePath;
+            Texture2D cached = FindCachedTexture(key);
+            if (cached != null)
             {
-                _failedKeys.Add(key);
+                DrainCompletedLoad();
+                return cached;
+            }
+            if (_failedKeys.Contains(key))
+            {
+                DrainCompletedLoad();
                 return null;
             }
 
+            if (_loadTask != null)
+            {
+                if (!_loadTask.IsCompleted)
+                {
+                    pending = true;
+                    return null;
+                }
+                Task<SkyStore.ReadResult> done = _loadTask;
+                string doneKey = _loadingKey;
+                string doneName = _loadingName;
+                int doneRev = _loadingRevision;
+                _loadTask = null;
+                _loadingKey = null;
+                _loadingName = null;
+
+                bool matchesTarget = doneRev == SkyStore.Revision &&
+                                     string.Equals(doneKey, key, StringComparison.OrdinalIgnoreCase);
+                if (done.Status != TaskStatus.RanToCompletion)
+                {
+                    Exception ex = done.Exception?.GetBaseException();
+                    SkyStore.LogBadFileOnce(doneKey, $"Couldn't read custom skyline \"{doneName}\": {ex?.Message ?? "task failed"}");
+                    if (doneRev == SkyStore.Revision && doneKey != null) _failedKeys.Add(doneKey);
+                    if (matchesTarget) return null;
+                }
+                else
+                {
+                    SkyStore.ReadResult res = done.Result;
+                    if (res.Bytes == null || res.Bytes.Length == 0)
+                    {
+                        SkyStore.LogBadFileOnce(doneKey, res.Error);
+                        if (doneRev == SkyStore.Revision && doneKey != null) _failedKeys.Add(doneKey);
+                        if (matchesTarget) return null;
+                    }
+                    else if (matchesTarget)
+                    {
+                        return UploadTexture(entry, res.Bytes);
+                    }
+                }
+            }
+
+            if (!_loggedTexLimit && SystemInfo.maxTextureSize > 0 && SystemInfo.maxTextureSize < 16384)
+            {
+                _loggedTexLimit = true;
+                Plugin.Log?.LogWarning($"GPU max texture size is {SystemInfo.maxTextureSize} px; skylines wider than that will be rejected.");
+            }
+            _loadingKey = key;
+            _loadingName = entry.Name;
+            _loadingRevision = SkyStore.Revision;
+            _loadTask = SkyStore.StartRead(entry, SystemInfo.maxTextureSize);
+            pending = true;
+            return null;
+        }
+
+        private Texture2D UploadTexture(SkyEntry entry, byte[] bytes)
+        {
+            string key = entry.FilePath;
             // mipChain: false prevents the 1-pixel vertical UV-wrap seam common on equirectangular panoramas.
             var tex = new Texture2D(2, 2, TextureFormat.RGB24, mipChain: false)
             {
@@ -289,25 +406,20 @@ namespace LightGreen.Systems
                 filterMode = FilterMode.Bilinear,
                 anisoLevel = 1,
             };
-            if (!_loggedTexLimit && SystemInfo.maxTextureSize > 0 && SystemInfo.maxTextureSize < 16384)
-            {
-                _loggedTexLimit = true;
-                Plugin.Log?.LogWarning($"GPU max texture size is {SystemInfo.maxTextureSize} px; 16K skylines may be downscaled by the driver.");
-            }
             if (!ImageConversion.LoadImage(tex, bytes, markNonReadable: true))
             {
                 Object.Destroy(tex);
                 _failedKeys.Add(key);
-                Plugin.Log?.LogWarning($"Couldn't decode custom skyline \"{entry.Name}\" (expected JPG or PNG).");
+                SkyStore.LogBadFileOnce(key, $"Couldn't decode custom skyline \"{entry.Name}\" (expected JPG or PNG).");
                 return null;
             }
 
             _cache.Add(new CachedTexture { Key = key, Texture = tex });
-            EvictCacheIfNeeded();
+            EvictCacheIfNeeded(key);
             return tex;
         }
 
-        private void EvictCacheIfNeeded()
+        private void EvictCacheIfNeeded(string protectKey)
         {
             string backKey = _backEntry != null ? _backEntry.FilePath : null;
             string frontKey = _frontEntry != null ? _frontEntry.FilePath : null;
@@ -315,7 +427,8 @@ namespace LightGreen.Systems
             for (int i = 0; i < _cache.Count && _cache.Count > MaxCachedTextures; )
             {
                 string k = _cache[i].Key;
-                if (string.Equals(k, backKey, StringComparison.OrdinalIgnoreCase) ||
+                if (string.Equals(k, protectKey, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(k, backKey, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(k, frontKey, StringComparison.OrdinalIgnoreCase))
                 {
                     i++;
@@ -326,9 +439,43 @@ namespace LightGreen.Systems
             }
         }
 
+        private void ReleaseCache()
+        {
+            if (_backMat != null)
+            {
+                _backMat.SetTexture(BaseMapId, null);
+                _backMat.SetTexture(MainTexId, null);
+            }
+            if (_frontMat != null)
+            {
+                _frontMat.SetTexture(BaseMapId, null);
+                _frontMat.SetTexture(MainTexId, null);
+            }
+            for (int i = 0; i < _cache.Count; i++)
+                if (_cache[i].Texture != null) Object.Destroy(_cache[i].Texture);
+            _cache.Clear();
+        }
+
         private bool EnsureResources()
         {
-            if (_root != null && _meshFull != null && _meshHemi != null && _backMat != null && _frontMat != null) return true;
+            if (_root != null && _meshFull != null && _meshHemi != null && _backMat != null && _frontMat != null &&
+                _backGo != null && _frontGo != null && _backFilter != null && _frontFilter != null &&
+                _backTr != null && _frontTr != null)
+                return true;
+
+            // Partial external destruction: clean up any surviving objects before recreating cleanly.
+            if (_root != null) { Object.Destroy(_root); _root = null; }
+            _backGo = _frontGo = null;
+            _backTr = _frontTr = null;
+            _backFilter = _frontFilter = null;
+            if (_backMat != null) { Object.Destroy(_backMat); _backMat = null; }
+            if (_frontMat != null) { Object.Destroy(_frontMat); _frontMat = null; }
+            if (_meshFull != null) { Object.Destroy(_meshFull); _meshFull = null; }
+            if (_meshHemi != null) { Object.Destroy(_meshHemi); _meshHemi = null; }
+            _backEntry = null;
+            _frontEntry = null;
+            _fade = 1f;
+            _snapNext = true;
 
             Shader shader = Shader.Find(UnlitShaderName);
             if (shader == null)
@@ -418,6 +565,7 @@ namespace LightGreen.Systems
 
         public void Restore()
         {
+            HookCamera(false);
             if (_active)
             {
                 _active = false;
@@ -434,6 +582,11 @@ namespace LightGreen.Systems
         internal void Destroy()
         {
             Restore();
+            DrainCompletedLoad();
+            _loadTask = null;
+            _loadingKey = null;
+            _loadingName = null;
+            ReleaseCache();
             if (_root != null)
             {
                 Object.Destroy(_root);
@@ -462,9 +615,6 @@ namespace LightGreen.Systems
                 Object.Destroy(_meshHemi);
                 _meshHemi = null;
             }
-            for (int i = 0; i < _cache.Count; i++)
-                if (_cache[i].Texture != null) Object.Destroy(_cache[i].Texture);
-            _cache.Clear();
             _failedKeys.Clear();
             _storeRevisionSeen = -1;
             _lastMissingName = null;

@@ -143,6 +143,8 @@ namespace LightGreen.Presets
             Rebuild(announce: true);
         }
 
+        private static int _ioRetries;
+
         /// <summary>Reloads the file or the folder if either changed. Call once a frame.</summary>
         internal static void Poll()
         {
@@ -152,13 +154,22 @@ namespace LightGreen.Presets
                 if (Disk.Edited())
                 {
                     ReadFile();
+                    _ioRetries = 0;
                     changed = true;
                 }
             }
+            catch (IOException e) when (_ioRetries < 5)
+            {
+                // Transient sharing violation while an editor is still saving the file: retry on the next poll.
+                _ioRetries++;
+                if (_ioRetries == 1)
+                    _log?.LogInfo($"Photo filters file is busy ({e.Message}); retrying shortly.");
+            }
             catch (Exception e)
             {
+                _ioRetries = 0;
                 Disk.Seen();
-                _log.LogError($"Couldn't reload the photo filters ({e.Message}); keeping the previous ones.");
+                _log?.LogError($"Couldn't reload the photo filters ({e.Message}); keeping the previous ones.");
             }
 
             try
@@ -436,13 +447,23 @@ namespace LightGreen.Presets
                     .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                     .ToArray();
+                var validFiles = new List<string>(files.Length);
                 var sb = new StringBuilder();
                 foreach (string path in files)
                 {
-                    var info = new FileInfo(path);
-                    sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append(';');
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        if (!info.Exists) continue;
+                        sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append(';');
+                        validFiles.Add(path);
+                    }
+                    catch
+                    {
+                        // File disappeared or dangling symlink mid-scan; skip this entry without aborting the folder.
+                    }
                 }
-                return new FolderScan { Fingerprint = sb.ToString(), Files = files };
+                return new FolderScan { Fingerprint = sb.ToString(), Files = validFiles.ToArray() };
             }
             catch (Exception e)
             {

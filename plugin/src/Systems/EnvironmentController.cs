@@ -265,10 +265,11 @@ namespace LightGreen.Systems
         private void CaptureIfNewScene()
         {
             int scene = SceneManager.GetActiveScene().handle;
+            bool sameScene = _captured && scene == _sceneHandle;
             Material liveSky = RenderSettings.skybox;
-            Material sky = (_skyOverridden && liveSky == null) ? _skyMaterial : liveSky;
+            Material sky = (sameScene && _skyOverridden && liveSky == null) ? _skyMaterial : liveSky;
             bool sunDestroyed = _hadSun && _sun == null;
-            if (_captured && scene == _sceneHandle && sky == _skyMaterial && !sunDestroyed)
+            if (sameScene && sky == _skyMaterial && !sunDestroyed)
             {
                 // The hole may add its sun a moment after the scene becomes active.
                 if (!_hadSun && Time.unscaledTime >= _nextSunSearch)
@@ -278,6 +279,11 @@ namespace LightGreen.Systems
                 }
                 return;
             }
+
+            // If the active scene replaced RenderSettings.skybox externally while we had overridden it, do not
+            // overwrite the new skybox back to the old _skyMaterial during Restore().
+            if (sameScene && _skyOverridden && liveSky != null && liveSky != _skyMaterial)
+                _skyOverridden = false;
 
             Restore();
             _sceneHandle = scene;

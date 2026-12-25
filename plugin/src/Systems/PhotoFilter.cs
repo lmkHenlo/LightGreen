@@ -74,13 +74,40 @@ namespace LightGreen.Systems
             }
 
             Strength = Mathf.Clamp01(Settings.FilterStrength.Value);
+            int size = LutSize();
+
+            // Observe any completed worker job before early returns so faults and results never linger unobserved.
+            if (_job != null && _job.Task.IsCompleted)
+            {
+                Job done = _job;
+                _job = null;
+                bool wantedNow = entry != null && done.Name == entry.Name && done.Revision == FilterStore.Revision && done.Size == size;
+                if (done.Task.IsFaulted)
+                {
+                    Plugin.Log.LogError($"Photo filter \"{done.Name}\": its colour table couldn't be worked out " +
+                                        $"({done.Task.Exception?.GetBaseException()}); showing none.");
+                    _failedName = done.Name;
+                    _failedRevision = done.Revision;
+                    if (wantedNow)
+                    {
+                        Active = null;
+                        return;
+                    }
+                }
+                else if (wantedNow)
+                {
+                    Upload(done);
+                    Active = entry.Preset;
+                    return;
+                }
+            }
+
             if (entry == null)
             {
                 Active = null;
                 return;
             }
 
-            int size = LutSize();
             if (_lut != null && entry.Name == _builtName && FilterStore.Revision == _builtRevision && size == _lutSize)
             {
                 Active = entry.Preset;
@@ -93,29 +120,7 @@ namespace LightGreen.Systems
             }
 
             // A table still being worked out: the filter shown before (or none) stays until it's done.
-            if (_job != null)
-            {
-                if (!_job.Task.IsCompleted) return;
-                Job done = _job;
-                _job = null;
-                bool wantedNow = done.Name == entry.Name && done.Revision == FilterStore.Revision && done.Size == size;
-                if (done.Task.IsFaulted)
-                {
-                    Plugin.Log.LogError($"Photo filter \"{done.Name}\": its colour table couldn't be worked out " +
-                                        $"({done.Task.Exception?.GetBaseException()}); showing none.");
-                    _failedName = done.Name;
-                    _failedRevision = done.Revision;
-                    if (wantedNow) Active = null;
-                    return;
-                }
-                if (wantedNow)
-                {
-                    Upload(done);
-                    Active = entry.Preset;
-                    return;
-                }
-                // Done for a filter stepped past: start the one wanted now.
-            }
+            if (_job != null) return;
 
             // A .cube still being read: the filter shown before (or none) stays until it's ready, a frame or so later.
             if (!entry.TryGetSpec(out FilterSpec spec)) return;

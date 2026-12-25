@@ -253,8 +253,6 @@ namespace LightGreen
             SyncHudState();
         }
 
-        private void LateUpdate() => _skyline?.SyncCamera();
-
         private void SyncHudState()
         {
             if (_capturingScreenshot)
