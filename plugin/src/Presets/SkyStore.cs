@@ -52,7 +52,7 @@ namespace LightGreen.Presets
         private static string[] _lastCustomFiles = Array.Empty<string>();
         private static Task<FolderScan> _folderCheck;
         private static int _folderCheckRevision;
-        private static float _nextFolderCheck = 3f;
+        private static float _nextFolderCheck = -1f;
         private static ManualLogSource _log;
 
         internal static void Load(ManualLogSource log)
@@ -117,8 +117,14 @@ namespace LightGreen.Presets
                 return;
             }
 
-            if (Time.unscaledTime < _nextFolderCheck) return;
-            _nextFolderCheck = Time.unscaledTime + (active ? 2f : 5f);
+            float now = Time.unscaledTime;
+            if (_nextFolderCheck < 0f)
+            {
+                _nextFolderCheck = now + 3f;
+                return;
+            }
+            if (now < _nextFolderCheck) return;
+            _nextFolderCheck = now + (active ? 2f : 5f);
             string folder = FolderPath;
             _folderCheckRevision = Revision;
             _folderCheck = Task.Run(() => ScanFolder(folder));

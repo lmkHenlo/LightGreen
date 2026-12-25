@@ -1180,6 +1180,7 @@ namespace LightGreen.Systems
                     return;
                 }
 
+                RenderTexture.active = null;
                 tailRt.GenerateMips();
                 brakeRt.GenerateMips();
                 _cartTailEmissive = tailRt;

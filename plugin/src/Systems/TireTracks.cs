@@ -155,7 +155,7 @@ namespace LightGreen.Systems
                 if (p.y < min.y) min.y = p.y; else if (p.y > max.y) max.y = p.y;
                 if (p.z < min.z) min.z = p.z; else if (p.z > max.z) max.z = p.z;
             }
-            float pad = Mathf.Max(0.5f, trail.initialThickness * 2f);
+            float pad = Mathf.Max(0.5f, trail.thickness * trail.initialThickness * 2f);
             Vector3 center = (min + max) * 0.5f;
             Vector3 size = (max - min) + new Vector3(pad * 2f, pad * 2f, pad * 2f);
             return GeometryUtility.TestPlanesAABB(_frustumPlanes, new Bounds(center, size));

@@ -89,7 +89,7 @@ namespace LightGreen.Presets
         // 10-15 ms with 439 files, once a second, which was a steady hitch.
         private static Task<FolderScan> _folderCheck;
         private static int _folderCheckRevision;
-        private static float _nextFolderCheck = 2f;
+        private static float _nextFolderCheck = -1f;
         private static int _fromJson;
         private static ManualLogSource _log;
         private static FilterEntry _withCube;   // the one filter whose .cube is in memory
@@ -430,8 +430,14 @@ namespace LightGreen.Presets
                 if (startedAt != Revision) return false;
                 return scan.Fingerprint != _folderFingerprint;
             }
-            if (Time.unscaledTime < _nextFolderCheck) return false;
-            _nextFolderCheck = Time.unscaledTime + (active ? 2f : 5f);
+            float now = Time.unscaledTime;
+            if (_nextFolderCheck < 0f)
+            {
+                _nextFolderCheck = now + 2f;
+                return false;
+            }
+            if (now < _nextFolderCheck) return false;
+            _nextFolderCheck = now + (active ? 2f : 5f);
             string previous = _folderFingerprint;
             string folder = FolderPath;
             _folderCheckRevision = Revision;

@@ -164,15 +164,11 @@ namespace LightGreen.Systems
             for (int i = 0; i < list.Count; i++)
             {
                 CodeInstruction code = list[i];
-                if ((code.opcode == OpCodes.Callvirt || code.opcode == OpCodes.Call) &&
-                    ReferenceEquals(code.operand, SetLocalScale))
+                if (code.Calls(SetLocalScale))
                 {
                     var call = new CodeInstruction(OpCodes.Call, applyMethod);
-                    if (code.labels.Count > 0)
-                    {
-                        call.labels.AddRange(code.labels);
-                        code.labels.Clear();
-                    }
+                    call.MoveLabelsFrom(code);
+                    call.MoveBlocksFrom(code);
                     list.Insert(i, call);
                     i++;
                     patched = true;

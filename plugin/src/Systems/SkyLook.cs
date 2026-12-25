@@ -386,6 +386,7 @@ namespace LightGreen.Systems
                 _ambientChanged = false;
                 return;
             }
+            if (!_ambientChanged) _stockProbe = RenderSettings.ambientProbe;
 
             var shift = new SphericalHarmonicsL2();
             shift.Clear();
