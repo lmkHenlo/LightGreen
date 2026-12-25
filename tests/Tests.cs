@@ -903,6 +903,15 @@ namespace LightGreen.Tests
 
             int zeroStrength = RainArt.ComputeSplashBatchCount(0f, 1200f, 0f, 0.1f, 1500, 0, 60, out float zeroDebt);
             Check(zeroStrength == 0 && Near(zeroDebt, 0f), "Zero strength produces zero splash raycasts");
+
+            int nanDt = RainArt.ComputeSplashBatchCount(1f, 1200f, 1f, float.NaN, 1500, 0, 60, out float nanDebt);
+            Check(nanDt == 0 && !float.IsNaN(nanDebt) && Near(nanDebt, 1f), "NaN dt yields 0 splash raycasts without corrupting debt");
+
+            int infStrength = RainArt.ComputeSplashBatchCount(1f, 1200f, float.PositiveInfinity, 0.016f, 1500, 0, 60, out float infDebt);
+            Check(infStrength == 0 && !float.IsInfinity(infDebt) && Near(infDebt, 1f), "Infinity strength yields 0 splash raycasts without int.MinValue overflow");
+
+            int nanDebtIn = RainArt.ComputeSplashBatchCount(float.NaN, 1200f, 1f, 1f / 60f, 1500, 0, 60, out float recoveredDebt);
+            Check(nanDebtIn == 20 && !float.IsNaN(recoveredDebt), "NaN incoming debt resets cleanly to 0 before computing batch");
         }
 
         private static void ScanBackoffAndHudFastPath()

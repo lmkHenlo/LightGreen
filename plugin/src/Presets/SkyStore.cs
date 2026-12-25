@@ -83,6 +83,7 @@ namespace LightGreen.Presets
             internal int Width;
             internal int Height;
             internal string Error;
+            internal string FallbackReason;
         }
 
         internal static void Poll()
@@ -166,10 +167,16 @@ namespace LightGreen.Presets
                         : "exceeds the 16384x8192 pixel budget";
                     return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px {reason}." };
                 }
-                if (SkyDomeMesh.CanUseOffThreadDecode(w, h, systemMemoryMb) &&
-                    TryDecodeRgb24OffThread(bytes, w, h, out byte[] rawRgb24))
+                string fallbackReason;
+                if (!SkyDomeMesh.CanUseOffThreadDecode(w, h, systemMemoryMb))
+                {
+                    fallbackReason = $"skipped off-thread decode for {w}x{h} px on {systemMemoryMb} MB RAM";
+                }
+                else if (TryDecodeRgb24OffThread(bytes, w, h, out byte[] rawRgb24, out fallbackReason))
+                {
                     return new ReadResult { RawRgb24 = rawRgb24, Width = w, Height = h };
-                return new ReadResult { Bytes = bytes, Width = w, Height = h };
+                }
+                return new ReadResult { Bytes = bytes, Width = w, Height = h, FallbackReason = fallbackReason };
             }
             catch (Exception e)
             {
@@ -183,15 +190,21 @@ namespace LightGreen.Presets
         /// inside <c>ImageConversion.LoadImage</c>. Returns <c>false</c> on any failure (e.g. Proton without GDI+,
         /// exotic pixel format, or OOM) so the caller falls back cleanly to <c>ImageConversion.LoadImage</c>.
         /// </summary>
-        private static bool TryDecodeRgb24OffThread(byte[] encodedBytes, int expectedWidth, int expectedHeight, out byte[] rawRgb24)
+        private static bool TryDecodeRgb24OffThread(byte[] encodedBytes, int expectedWidth, int expectedHeight,
+            out byte[] rawRgb24, out string fallbackReason)
         {
             rawRgb24 = null;
+            fallbackReason = null;
             try
             {
                 using (var ms = new MemoryStream(encodedBytes, writable: false))
                 using (var bmp = new System.Drawing.Bitmap(ms))
                 {
-                    if (bmp.Width != expectedWidth || bmp.Height != expectedHeight) return false;
+                    if (bmp.Width != expectedWidth || bmp.Height != expectedHeight)
+                    {
+                        fallbackReason = $"decoded size {bmp.Width}x{bmp.Height} didn't match header {expectedWidth}x{expectedHeight}";
+                        return false;
+                    }
                     int rowBytes = checked(expectedWidth * 3);
                     int totalBytes = checked(rowBytes * expectedHeight);
                     var raw = new byte[totalBytes];
@@ -206,11 +219,18 @@ namespace LightGreen.Presets
                     {
                         long scan0 = data.Scan0.ToInt64();
                         long stride = data.Stride;
-                        if (stride == long.MinValue || Math.Abs(stride) < rowBytes) return false;
+                        if (stride == long.MinValue || Math.Abs(stride) < rowBytes)
+                        {
+                            fallbackReason = $"unexpected bitmap stride {stride} for row width {rowBytes}";
+                            return false;
+                        }
                         for (int y = 0; y < expectedHeight; y++)
                         {
                             if (!TextureArt.TryMapBgr24SourceRow(y, expectedHeight, stride, rowBytes, out int srcRow))
+                            {
+                                fallbackReason = $"invalid bitmap row mapping at y={y} (stride {stride})";
                                 return false;
+                            }
                             var rowPtr = new IntPtr(scan0 + y * stride);
                             Marshal.Copy(rowPtr, rowBuf, 0, rowBytes);
                             TextureArt.CopyBgr24RowToRgb24Flipped(rowBuf, expectedWidth, srcRow, expectedHeight, raw);
@@ -224,9 +244,10 @@ namespace LightGreen.Presets
                     return true;
                 }
             }
-            catch
+            catch (Exception e)
             {
                 rawRgb24 = null;
+                fallbackReason = $"{e.GetType().Name}: {e.Message}";
                 return false;
             }
         }
