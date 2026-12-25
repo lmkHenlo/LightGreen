@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (hot-reloaded in the background every 2 s, 32 MB per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses) with smooth dual-dome crossfades, fog-free dome radius, and weather/Lava tinting.
+- **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (hot-reloaded in the background every 2 s, 128 MB / 16K per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses) with smooth dual-dome crossfades, fog-free dome radius, and weather/Lava tinting.
 - **Clean screenshot key (`[2. Keys]` `ScreenshotKey`, default `P`):** hides all HUD canvases, worldspace markers, name tags, chat, and LightGreen's own notices for one frame, captures a full-resolution HUD-free PNG to `Pictures/Super Battle Golf/` (with automatic `_2`, `_3` collision avoidance), and restores the exact prior HUD state on the next frame.
 
 ### Changed
