@@ -10,6 +10,10 @@ namespace LightGreen.Core
     /// </summary>
     internal static class FlakeArt
     {
+        internal const float SoftRadius = 0.62f;
+        internal const float CrispRadius = 0.80f;
+        internal const float CrispScaleCompensation = SoftRadius / CrispRadius;
+
         /// <summary>The atlas as RGBA, 0–1, rows from the bottom (Unity's order): size = tile × tiles pixels square.</summary>
         internal static float[] Atlas(int tile, int tiles, float softness, int seed)
         {
@@ -36,8 +40,10 @@ namespace LightGreen.Core
                 phase[i] = (float)(random.NextDouble() * Math.PI * 2);
             }
 
-            // Radius as a fraction of the tile's half width, leaving room for lumps, the soft edge and mipmaps.
-            float radius = 0.62f;
+            // Radius as a fraction of the tile's half width: crisp flakes pack tighter (0.80 vs 0.62) to cut
+            // transparent alpha==0 quad fill-rate by ~40% while still leaving a clean transparent border; soft flakes
+            // keep 0.62 so their wide blurred edge never clips at the tile boundary.
+            float radius = softness <= 0.1f ? CrispRadius : SoftRadius;
             float half = tile * 0.5f;
             float edge = Math.Max(1.2f, softness * half);   // width of the edge, in pixels
 

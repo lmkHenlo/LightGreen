@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using LightGreen.Core;
 using UnityEngine;
@@ -48,6 +49,11 @@ namespace LightGreen.Systems
         private static readonly PatchGuard MarkerGuard = new PatchGuard("HUD markers");
         private static readonly PatchGuard NameTagGuard = new PatchGuard("HUD name tags");
         private static readonly PatchGuard PopupGuard = new PatchGuard("HUD pop-up words");
+        private static readonly MethodInfo SetLocalScale = AccessTools.PropertySetter(typeof(Transform), nameof(Transform.localScale));
+        private static readonly MethodInfo ApplyNameTagScaleMethod = AccessTools.Method(typeof(HudPatches), nameof(ApplyNameTagScale));
+        private static readonly MethodInfo ApplyPopupScaleMethod = AccessTools.Method(typeof(HudPatches), nameof(ApplyPopupScale));
+        private static bool _nameTagTranspiled;
+        private static bool _popupTranspiled;
         private static readonly HashSet<Transform> ScaledMarkers = new HashSet<Transform>();
         private static int _markerPruneAt = 256;
 
@@ -119,12 +125,67 @@ namespace LightGreen.Systems
             }
         }
 
+        public static Vector3 ApplyNameTagScale(Vector3 vanillaScale)
+        {
+            if (NameTagGuard.Broken || !HudScaler.HasAnyOverrideCached) return vanillaScale;
+            try
+            {
+                float k = HudScaler.Scale(HudPart.NameTags);
+                return k == 1f ? vanillaScale : vanillaScale * k;
+            }
+            catch (Exception e)
+            {
+                NameTagGuard.Fail(e);
+                return vanillaScale;
+            }
+        }
+
+        public static Vector3 ApplyPopupScale(Vector3 vanillaScale)
+        {
+            if (PopupGuard.Broken || !HudScaler.HasAnyOverrideCached) return vanillaScale;
+            try
+            {
+                float k = HudScaler.Scale(HudPart.PopupText);
+                return k == 1f ? vanillaScale : vanillaScale * k;
+            }
+            catch (Exception e)
+            {
+                PopupGuard.Fail(e);
+                return vanillaScale;
+            }
+        }
+
+        private static IEnumerable<CodeInstruction> TranspileScaleAssignment(
+            IEnumerable<CodeInstruction> instructions, MethodInfo applyMethod, out bool patched)
+        {
+            patched = false;
+            var list = new List<CodeInstruction>(instructions);
+            if (SetLocalScale == null || applyMethod == null) return list;
+            for (int i = 0; i < list.Count; i++)
+            {
+                CodeInstruction code = list[i];
+                if ((code.opcode == OpCodes.Callvirt || code.opcode == OpCodes.Call) &&
+                    ReferenceEquals(code.operand, SetLocalScale))
+                {
+                    var call = new CodeInstruction(OpCodes.Call, applyMethod);
+                    if (code.labels.Count > 0)
+                    {
+                        call.labels.AddRange(code.labels);
+                        code.labels.Clear();
+                    }
+                    list.Insert(i, call);
+                    i++;
+                    patched = true;
+                }
+            }
+            return list;
+        }
+
         /// <summary>
         /// The name tags: the game sets their scale from their distance, in a local function of
-        /// OnPostPostLateBUpdate; this scales that. The compiler numbers local functions (<c>|23_1</c>), and the
-        /// number changes when the game adds a method, so the function is found by its name without the number.
-        /// Only that function is patched: the whole of OnPostPostLateBUpdate doesn't always set the scale, and
-        /// scaling a scale the game didn't set that frame would compound it.
+        /// OnPostPostLateBUpdate; this multiplies the computed scale before <c>Transform.localScale</c> is written
+        /// so stationary/culled tags never double-write <c>localScale</c> and force every-frame <c>Canvas.BuildBatch</c>
+        /// rebuilds. Falls back automatically to the Postfix if a future game update changes the IL.
         /// </summary>
         [HarmonyPatch]
         internal static class NameTagPatch
@@ -143,9 +204,12 @@ namespace LightGreen.Systems
 
             private static MethodBase TargetMethod() => Target();
 
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+                TranspileScaleAssignment(instructions, ApplyNameTagScaleMethod, out _nameTagTranspiled);
+
             private static void Postfix(NameTagUi __instance)
             {
-                if (NameTagGuard.Broken) return;
+                if (_nameTagTranspiled || NameTagGuard.Broken) return;
                 try
                 {
                     float k = HudScaler.Scale(HudPart.NameTags);
@@ -158,13 +222,16 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>The pop-up words: the game sets their scale from their distance and pop; this scales that.</summary>
+        /// <summary>The pop-up words: scales the computed vector before <c>Transform.localScale</c> assignment.</summary>
         [HarmonyPatch(typeof(TextPopupUi), "UpdateSize")]
         internal static class PopupPatch
         {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+                TranspileScaleAssignment(instructions, ApplyPopupScaleMethod, out _popupTranspiled);
+
             private static void Postfix(TextPopupUi __instance)
             {
-                if (PopupGuard.Broken) return;
+                if (_popupTranspiled || PopupGuard.Broken) return;
                 try
                 {
                     float k = HudScaler.Scale(HudPart.PopupText);

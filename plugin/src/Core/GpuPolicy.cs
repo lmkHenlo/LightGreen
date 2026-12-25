@@ -151,5 +151,12 @@ namespace LightGreen.Core
         /// </summary>
         internal static bool ShouldSkipDecalUpdate(bool initialized, float timer) =>
             initialized && timer <= 0f;
+
+        /// <summary>
+        /// True when effective Bloom is active on the current hole, so enabling <c>ScreenSpaceLensFlare</c> will not
+        /// force a wasted 16-blit 6-mip Bloom pyramid that <c>UberPost</c> subsequently multiplies by zero.
+        /// </summary>
+        internal static bool HasActiveBloomForFlare(float courseBloom, float nightBloom, float filterBloom) =>
+            courseBloom > 0.001f || nightBloom > 0.01f || filterBloom > 0.001f;
     }
 }

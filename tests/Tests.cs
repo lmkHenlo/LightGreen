@@ -58,6 +58,7 @@ namespace LightGreen.Tests
             LightingShadowAndVrPolicy();
             FootprintBatchPolicy();
             TireAndDecalGpuPolicy();
+            WeatherHudAndFlareGpuPolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1343,6 +1344,39 @@ namespace LightGreen.Tests
                 "Actively fading decal updates _Tint and _Erosion_XFactor");
             Check(GpuPolicy.ShouldSkipDecalUpdate(initialized: true, timer: 0f),
                 "Settled initialized decal (timer <= 0) skips per-frame Update completely");
+        }
+
+        private static void WeatherHudAndFlareGpuPolicy()
+        {
+            Check(FlakeArt.CrispRadius >= 0.78f && FlakeArt.CrispScaleCompensation < 0.80f,
+                "Crisp snowflakes use tighter radius with proportional scale compensation (~40% less quad area)");
+            float[] crisp = FlakeArt.Atlas(64, 2, 0.03f, 17);
+            float[] soft = FlakeArt.Atlas(64, 2, 0.35f, 29);
+            // Verify every 64x64 tile's outer 1-pixel border stays alpha == 0 (zero edge clipping at CrispRadius/SoftRadius).
+            bool crispBorderClean = true, softBorderClean = true;
+            for (int ty = 0; ty < 2; ty++)
+            for (int tx = 0; tx < 2; tx++)
+            for (int i = 0; i < 64; i++)
+            {
+                int x0 = tx * 64, y0 = ty * 64;
+                if (crisp[((y0 + 0) * 128 + (x0 + i)) * 4 + 3] > 0f || crisp[((y0 + 63) * 128 + (x0 + i)) * 4 + 3] > 0f ||
+                    crisp[((y0 + i) * 128 + (x0 + 0)) * 4 + 3] > 0f || crisp[((y0 + i) * 128 + (x0 + 63)) * 4 + 3] > 0f)
+                    crispBorderClean = false;
+                if (soft[((y0 + 0) * 128 + (x0 + i)) * 4 + 3] > 0f || soft[((y0 + 63) * 128 + (x0 + i)) * 4 + 3] > 0f ||
+                    soft[((y0 + i) * 128 + (x0 + 0)) * 4 + 3] > 0f || soft[((y0 + i) * 128 + (x0 + 63)) * 4 + 3] > 0f)
+                    softBorderClean = false;
+            }
+            Check(crispBorderClean, "Crisp flake atlas keeps 1 px transparent border on all tiles (zero clipping)");
+            Check(softBorderClean, "Soft flake atlas keeps 1 px transparent border on all tiles (zero clipping)");
+
+            Check(!GpuPolicy.HasActiveBloomForFlare(0f, 0f, 0f),
+                "ScreenSpaceLensFlare stays inactive on non-bloom courses (avoids wasted 16-blit Bloom pyramid)");
+            Check(GpuPolicy.HasActiveBloomForFlare(0.7f, 0f, 0f),
+                "ScreenSpaceLensFlare runs when course Bloom is active");
+            Check(GpuPolicy.HasActiveBloomForFlare(0f, 0.5f, 0f),
+                "ScreenSpaceLensFlare runs when night Bloom is active");
+            Check(GpuPolicy.HasActiveBloomForFlare(0f, 0f, 0.2f),
+                "ScreenSpaceLensFlare runs when photo-filter Bloom is active");
         }
     }
 }
