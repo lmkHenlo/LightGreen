@@ -76,7 +76,7 @@ namespace LightGreen.Core
         internal static long Now => Stopwatch.GetTimestamp();
 
         /// <summary>General.TimingLog: also log frames much longer than usual, whatever caused them. Set by the plugin.</summary>
-        internal static bool LogLongFrames;
+        internal static bool LogLongFrames { get; set; }
 
         /// <summary>Adds the time since <paramref name="start"/> (from <see cref="Now"/>) to a part.</summary>
         internal static void Add(int part, long start) => Ticks[part] += Stopwatch.GetTimestamp() - start;
