@@ -33,6 +33,7 @@ namespace LightGreen.Core
 
         internal static void Hook(ManualLogSource log)
         {
+            if (Unhooks.Count > 0) Unhook();
             _log = log;
             TryHook("Scenes loaded", () =>
             {
@@ -68,6 +69,8 @@ namespace LightGreen.Core
             BiomeChanged = null;
             HoleChanged = null;
             GraphicsSettingsApplied = null;
+            CurrentBiome = Biome.None;
+            _log = null;
         }
 
         // The game's types are only touched inside these lambdas, so a missing type or event throws
@@ -77,11 +80,11 @@ namespace LightGreen.Core
             try
             {
                 hook();
-                _log.LogInfo($"[ok] Hook: {label}");
+                _log?.LogInfo($"[ok] Hook: {label}");
             }
             catch (Exception e)
             {
-                _log.LogError($"[FAILED] Hook: {label}: {e}");
+                _log?.LogError($"[FAILED] Hook: {label}: {e}");
             }
         }
 
@@ -107,7 +110,7 @@ namespace LightGreen.Core
             foreach (Action<Biome> handler in handlers.GetInvocationList())
             {
                 try { handler(biome); }
-                catch (Exception e) { _log.LogError($"BiomeChanged handler failed: {e}"); }
+                catch (Exception e) { _log?.LogError($"BiomeChanged handler failed: {e}"); }
             }
         }
 
@@ -118,7 +121,7 @@ namespace LightGreen.Core
             foreach (Action handler in handlers.GetInvocationList())
             {
                 try { handler(); }
-                catch (Exception e) { _log.LogError($"{name} handler failed: {e}"); }
+                catch (Exception e) { _log?.LogError($"{name} handler failed: {e}"); }
             }
         }
     }

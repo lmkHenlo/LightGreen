@@ -25,6 +25,29 @@ namespace LightGreen.Core
             using (StreamReader reader = OpenText(path, maxBytes)) return reader.ReadToEnd();
         }
 
+        /// <summary>Reads a binary file up to <paramref name="maxBytes"/> using a single open and bounded stream.</summary>
+        internal static byte[] ReadBytes(string path, long maxBytes)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (stream.CanSeek && stream.Length > maxBytes)
+                    throw TooBig(stream.Length, maxBytes);
+                using (var bounded = new BoundedStream(stream, maxBytes))
+                using (var ms = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, maxBytes) : 4096))
+                {
+                    bounded.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            }
+        }
+
+        /// <summary>Reads UTF-8 text from any stream (including non-seekable streams) up to <paramref name="maxBytes"/>.</summary>
+        internal static string ReadStreamBounded(Stream stream, long maxBytes)
+        {
+            using (var reader = new StreamReader(new BoundedStream(stream, maxBytes), Encoding.UTF8, true, 1 << 16, leaveOpen: true))
+                return reader.ReadToEnd();
+        }
+
         /// <summary>The file for reading line by line, size-checked on the opened stream and bounded while reading.</summary>
         internal static StreamReader OpenText(string path, long maxBytes)
         {
@@ -42,8 +65,15 @@ namespace LightGreen.Core
             }
         }
 
+        private static string FormatSize(long bytes)
+        {
+            if (bytes >= 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):0.##} MB";
+            if (bytes >= 1024) return $"{bytes / 1024.0:0.##} KB";
+            return $"{bytes} B";
+        }
+
         private static InvalidDataException TooBig(long length, long maxBytes) =>
-            new InvalidDataException($"the file is {length / (1024.0 * 1024.0):0.#} MB; LightGreen reads files up to {maxBytes / (1024 * 1024)} MB");
+            new InvalidDataException($"the file is {FormatSize(length)}; LightGreen reads files up to {FormatSize(maxBytes)}");
 
         /// <summary>Read-only stream wrapper that stops a growing file or special stream from exceeding <see cref="_max"/> bytes.</summary>
         private sealed class BoundedStream : Stream
@@ -102,25 +132,41 @@ namespace LightGreen.Core
             return Path.Combine(folder, $"{stem}_{Guid.NewGuid():N}{extension}");
         }
 
-        /// <summary>Writes the file whole or not at all: to "<paramref name="path"/>.tmp" first, which then replaces it.</summary>
+        /// <summary>Writes the file whole or not at all: flushed to a unique temp file first, then atomically swapped in.</summary>
         internal static void WriteText(string path, string text)
         {
-            string temp = path + ".tmp";
+            string temp = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {
-                File.WriteAllText(temp, text, Utf8);
-                if (!File.Exists(path))
+                byte[] bytes = Utf8.GetBytes(text ?? "");
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    File.Move(temp, path);
-                    return;
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(flushToDisk: true);
                 }
+
                 try
                 {
                     File.Replace(temp, path, null);
+                    return;
                 }
-                catch (Exception e) when (e is PlatformNotSupportedException || e is IOException || e is UnauthorizedAccessException)
+                catch (FileNotFoundException)
                 {
-                    // Some file systems can't swap files in one step: copy over instead (the temp file is complete).
+                    try
+                    {
+                        File.Move(temp, path);
+                        return;
+                    }
+                    catch (IOException) when (File.Exists(path))
+                    {
+                        // Target appeared between Replace and Move; retry atomic replace once.
+                        File.Replace(temp, path, null);
+                        return;
+                    }
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // File systems that cannot swap files in one step: copy over from the flushed temp file.
                     File.Copy(temp, path, true);
                     TryDelete(temp);
                 }

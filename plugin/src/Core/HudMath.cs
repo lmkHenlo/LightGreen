@@ -43,5 +43,11 @@ namespace LightGreen.Core
 
         /// <summary>Whether two coordinates are the same, give or take float rounding.</summary>
         internal static bool Same(float a, float b) => Math.Abs(a - b) <= 1e-4f * Math.Max(1f, Math.Max(Math.Abs(a), Math.Abs(b)));
+
+        /// <summary>
+        /// Whether two scale components are the same. Strictly tighter than <see cref="Hidden"/> (1e-4) so a game-set
+        /// zero scale is never conflated with LightGreen's hidden scale.
+        /// </summary>
+        internal static bool SameScale(float a, float b) => Math.Abs(a - b) <= 1e-6f * Math.Max(1f, Math.Max(Math.Abs(a), Math.Abs(b)));
     }
 }

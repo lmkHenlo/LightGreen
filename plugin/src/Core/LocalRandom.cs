@@ -10,8 +10,8 @@ namespace LightGreen.Core
     {
         private static readonly System.Random Source = new System.Random();
 
-        /// <summary>0 (included) to 1 (not included).</summary>
-        internal static float Value => (float)Source.NextDouble();
+        /// <summary>0 (included) to 1 (not included), uniform across all 24-bit mantissa steps.</summary>
+        internal static float Value => Source.Next(1 << 24) * (1f / (1 << 24));
 
         /// <summary>From <paramref name="min"/> to <paramref name="max"/>.</summary>
         internal static float Range(float min, float max) => min + (max - min) * Value;

@@ -11,22 +11,30 @@ namespace LightGreen.Core
     {
         private static bool _explosionBroken;
         private static bool _cameraBroken;
+        private static bool _lastExplosionOff;
+        private static bool _lastCameraOff;
 
         /// <summary>True when the player turned the game's explosion flashes off. Read each frame; cheap.</summary>
         internal static bool Off
         {
             get
             {
-                if (_explosionBroken) return false;
+                if (_explosionBroken) return _lastExplosionOff;
                 try
                 {
-                    return ReadExplosionFlashesOff();
+                    _lastExplosionOff = ReadExplosionFlashesOff();
+                    return _lastExplosionOff;
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
                 {
                     _explosionBroken = true;
                     CoreLog.FailedOnce("game:flashes", "Couldn't read the game's Explosion flashes setting", e);
-                    return false;   // settings unavailable: assume the game's default (flashes on)
+                    return _lastExplosionOff;
+                }
+                catch (Exception e)
+                {
+                    CoreLog.FailedOnce("game:flashes:transient", "Temporarily couldn't read the game's Explosion flashes setting", e);
+                    return _lastExplosionOff;
                 }
             }
         }
@@ -36,16 +44,22 @@ namespace LightGreen.Core
         {
             get
             {
-                if (_cameraBroken) return false;
+                if (_cameraBroken) return _lastCameraOff;
                 try
                 {
-                    return ReadCameraFlashesOff();
+                    _lastCameraOff = ReadCameraFlashesOff();
+                    return _lastCameraOff;
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
                 {
                     _cameraBroken = true;
                     CoreLog.FailedOnce("game:cameraflashes", "Couldn't read the game's Camera flashes setting", e);
-                    return false;
+                    return _lastCameraOff;
+                }
+                catch (Exception e)
+                {
+                    CoreLog.FailedOnce("game:cameraflashes:transient", "Temporarily couldn't read the game's Camera flashes setting", e);
+                    return _lastCameraOff;
                 }
             }
         }

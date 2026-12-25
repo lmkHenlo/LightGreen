@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace LightGreen.Core
 {
@@ -17,16 +18,16 @@ namespace LightGreen.Core
     internal sealed class PatchGuard
     {
         internal readonly string Label;
+        private int _broken;
 
         internal PatchGuard(string label) => Label = label;
 
         /// <summary>True once the body has failed: it does nothing more this session.</summary>
-        internal bool Broken { get; private set; }
+        internal bool Broken => Volatile.Read(ref _broken) != 0;
 
         internal void Fail(Exception e)
         {
-            if (Broken) return;
-            Broken = true;
+            if (Interlocked.Exchange(ref _broken, 1) != 0) return;
             CoreLog.Source?.LogError($"[FAILED] {Label}: {e}\n{Label} is off until the game restarts; the game's own behaviour is left as it is.");
         }
     }

@@ -36,7 +36,7 @@ namespace LightGreen.Core
         internal static float SafeDomeRadius(float fogStart, float nearClip, bool vr)
         {
             float minR = Mathf.Max(nearClip * 4f, vr ? 12f : 5f);
-            float maxR = 45f;
+            float maxR = Mathf.Max(minR, 45f);
             if (fogStart <= 0.5f) return minR;
             return Mathf.Clamp(fogStart * 0.75f, minR, maxR);
         }

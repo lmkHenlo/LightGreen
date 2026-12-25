@@ -12,15 +12,29 @@ namespace LightGreen.Core
     internal static class CoreLog
     {
         /// <summary>BepInEx's log for LightGreen; null only before the plugin starts (and in the offline checks).</summary>
-        internal static ManualLogSource Source = null;
+        internal static volatile ManualLogSource Source = null;
 
         private static readonly HashSet<string> Said = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>Logs a warning the first time <paramref name="key"/> fails this session, with the exception in full.</summary>
         internal static void FailedOnce(string key, string what, Exception e)
         {
-            if (!Said.Add(key)) return;
-            Source?.LogWarning($"{what} ({e.GetType().Name}: {e.Message}). Said once; LightGreen carries on without it.\n{e}");
+            lock (Said)
+            {
+                if (!Said.Add(key ?? "")) return;
+            }
+            ManualLogSource log = Source;
+            if (log == null) return;
+            if (e == null)
+                log.LogWarning($"{what}. Said once; LightGreen carries on without it.");
+            else
+                log.LogWarning($"{what} ({e.GetType().Name}: {e.Message}). Said once; LightGreen carries on without it.\n{e}");
+        }
+
+        internal static void Reset()
+        {
+            Source = null;
+            lock (Said) Said.Clear();
         }
     }
 }
