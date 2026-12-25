@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using BepInEx;
@@ -78,6 +79,7 @@ namespace LightGreen.Presets
         internal struct ReadResult
         {
             internal byte[] Bytes;
+            internal byte[] RawRgb24;
             internal int Width;
             internal int Height;
             internal string Error;
@@ -164,11 +166,64 @@ namespace LightGreen.Presets
                         : "exceeds the 16384x8192 pixel budget";
                     return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px {reason}." };
                 }
+                if (TryDecodeRgb24OffThread(bytes, w, h, out byte[] rawRgb24))
+                    return new ReadResult { RawRgb24 = rawRgb24, Width = w, Height = h };
                 return new ReadResult { Bytes = bytes, Width = w, Height = h };
             }
             catch (Exception e)
             {
                 return new ReadResult { Error = $"Couldn't read custom skyline \"{name}\": {e.Message}" };
+            }
+        }
+
+        /// <summary>
+        /// Decodes a validated JPG/PNG off Unity's main thread into a bottom-up <c>RGB24</c> buffer using
+        /// <see cref="System.Drawing.Bitmap"/> so Unity only uploads raw pixels instead of stalling the main thread
+        /// inside <c>ImageConversion.LoadImage</c>. Returns <c>false</c> on any failure (e.g. Proton without GDI+,
+        /// exotic pixel format, or OOM) so the caller falls back cleanly to <c>ImageConversion.LoadImage</c>.
+        /// </summary>
+        private static bool TryDecodeRgb24OffThread(byte[] encodedBytes, int expectedWidth, int expectedHeight, out byte[] rawRgb24)
+        {
+            rawRgb24 = null;
+            try
+            {
+                using (var ms = new MemoryStream(encodedBytes, writable: false))
+                using (var bmp = new System.Drawing.Bitmap(ms))
+                {
+                    if (bmp.Width != expectedWidth || bmp.Height != expectedHeight) return false;
+                    int rowBytes = checked(expectedWidth * 3);
+                    int totalBytes = checked(rowBytes * expectedHeight);
+                    var raw = new byte[totalBytes];
+                    var rowBuf = new byte[rowBytes];
+
+                    var rect = new System.Drawing.Rectangle(0, 0, expectedWidth, expectedHeight);
+                    System.Drawing.Imaging.BitmapData data = bmp.LockBits(
+                        rect,
+                        System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                        System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                    try
+                    {
+                        long scan0 = data.Scan0.ToInt64();
+                        long stride = data.Stride;
+                        for (int y = 0; y < expectedHeight; y++)
+                        {
+                            var rowPtr = new IntPtr(scan0 + y * stride);
+                            Marshal.Copy(rowPtr, rowBuf, 0, rowBytes);
+                            TextureArt.CopyBgr24RowToRgb24Flipped(rowBuf, expectedWidth, y, expectedHeight, raw);
+                        }
+                    }
+                    finally
+                    {
+                        bmp.UnlockBits(data);
+                    }
+                    rawRgb24 = raw;
+                    return true;
+                }
+            }
+            catch
+            {
+                rawRgb24 = null;
+                return false;
             }
         }
 

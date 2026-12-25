@@ -42,6 +42,7 @@ namespace LightGreen.Tests
             Skylines();
             FaultIsolation();
             CartLensPatch();
+            SkyRowFlip();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -849,6 +850,38 @@ namespace LightGreen.Tests
                 }
             }
             Check(allValid, "All cart lens patch pixels have valid finite non-negative HDR RGB and [0,1] alpha");
+        }
+
+        private static void SkyRowFlip()
+        {
+            // 2x2 image: top row (srcRowIndex=0) has BGR (10,20,30) and (40,50,60); bottom row (srcRowIndex=1) has (70,80,90) and (100,110,120).
+            byte[] dst = new byte[2 * 2 * 3];
+            TextureArt.CopyBgr24RowToRgb24Flipped(new byte[] { 10, 20, 30, 40, 50, 60 }, 2, 0, 2, dst);
+            TextureArt.CopyBgr24RowToRgb24Flipped(new byte[] { 70, 80, 90, 100, 110, 120 }, 2, 1, 2, dst);
+            byte[] expected = { 90, 80, 70, 120, 110, 100, 30, 20, 10, 60, 50, 40 };
+            Check(dst.SequenceEqual(expected), "2x2 top-down BGR24 flips vertically to bottom-up RGB24");
+
+            // Odd width 3x2 with 4-byte padded stride (12 bytes per row, 9 valid + 3 padding bytes 0xAA, 0xBB, 0xCC).
+            byte[] paddedDst = new byte[3 * 2 * 3];
+            byte[] row0Padded = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xAA, 0xBB, 0xCC };
+            byte[] row1Padded = { 11, 12, 13, 14, 15, 16, 17, 18, 19, 0xDD, 0xEE, 0xFF };
+            TextureArt.CopyBgr24RowToRgb24Flipped(row0Padded, 3, 0, 2, paddedDst);
+            TextureArt.CopyBgr24RowToRgb24Flipped(row1Padded, 3, 1, 2, paddedDst);
+            byte[] paddedExpected = {
+                13, 12, 11, 16, 15, 14, 19, 18, 17,
+                3, 2, 1, 6, 5, 4, 9, 8, 7,
+            };
+            Check(paddedDst.SequenceEqual(paddedExpected), "Odd-width padded BGR24 stride ignores trailing pad bytes cleanly");
+
+            bool threwRow = false;
+            try { TextureArt.CopyBgr24RowToRgb24Flipped(row0Padded, 3, 2, 2, paddedDst); }
+            catch (ArgumentOutOfRangeException) { threwRow = true; }
+            Check(threwRow, "CopyBgr24RowToRgb24Flipped rejects out-of-range srcRowIndex");
+
+            bool threwSmall = false;
+            try { TextureArt.CopyBgr24RowToRgb24Flipped(new byte[5], 2, 0, 2, dst); }
+            catch (ArgumentException) { threwSmall = true; }
+            Check(threwSmall, "CopyBgr24RowToRgb24Flipped rejects undersized source row buffer");
         }
     }
 }
