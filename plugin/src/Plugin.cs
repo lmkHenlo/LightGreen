@@ -133,7 +133,7 @@ namespace LightGreen
             _features.Add(new WeatherSky(_environment));
             _features.Add(_environment);
             _skyline = new SkylineSystem(_environment);
-            _features.Add(_skyline);  // after EnvironmentController (needs sun/darkness), before VolumeLayer/MaterialTuner (horizon colour)
+            _features.Add(_skyline);  // after EnvironmentController (uses its sun/darkness/weather state and skybox override)
             _features.Add(_filter);   // before the volumes, which take its colour table
             _features.Add(_volumes);
             var materials = new MaterialTuner(_environment);
