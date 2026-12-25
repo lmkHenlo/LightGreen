@@ -43,5 +43,33 @@ namespace LightGreen.Core
 
         private static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
         private static float Smooth(float t) => t * t * (3f - 2f * t);
+
+        /// <summary>
+        /// Computes how many rain splash ground raycasts to schedule this frame (each hit emits 3 droplets), clamped to
+        /// <paramref name="maxPerFrame"/> and available particle headroom, while capping leftover debt so a saturated
+        /// particle pool or frame hitch never builds an unbounded backlog.
+        /// </summary>
+        internal static int ComputeSplashBatchCount(
+            float currentDebt, float ratePerSecond, float strength, float dt,
+            int maxParticles, int activeParticles, int maxPerFrame, out float nextDebt)
+        {
+            if (maxPerFrame <= 0 || ratePerSecond <= 0f || strength <= 0f || dt <= 0f)
+            {
+                nextDebt = currentDebt > 0f ? Math.Min(currentDebt, Math.Max(0, maxPerFrame)) : 0f;
+                return 0;
+            }
+            float debt = (currentDebt > 0f ? currentDebt : 0f) + ratePerSecond * strength * dt;
+            int want = (int)Math.Floor(debt);
+            debt -= want;
+            int room = (maxParticles - activeParticles) / 3;
+            if (room <= 0)
+            {
+                nextDebt = Math.Min(debt, maxPerFrame);
+                return 0;
+            }
+            int count = Math.Min(want, Math.Min(maxPerFrame, room));
+            nextDebt = Math.Min(debt, maxPerFrame);
+            return count;
+        }
     }
 }

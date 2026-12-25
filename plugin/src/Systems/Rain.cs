@@ -1,4 +1,6 @@
 using LightGreen.Core;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace LightGreen.Systems
@@ -19,11 +21,15 @@ namespace LightGreen.Systems
     /// No wet look: surfaces stay as the game draws them (wet surfaces and puddles needed LightGreen's own shaders).
     /// Only one weather falls at a time (<see cref="Weather"/>).
     /// </summary>
-    internal sealed class Rain : FallingWeather
+    internal sealed class Rain : FallingWeather, IMapAware
     {
         internal Rain(EnvironmentController environment) : base(environment, WeatherKind.Rain, "rain") { }
 
         public override string Name => "Rain";
+
+        public void OnBiomeChanged() => CompletePendingSplashJob();
+
+        public void OnHoleChanged() => CompletePendingSplashJob();
 
         protected override ParticleLayer CreateLayer() => new ParticleLayer("LightGreen rain",
             new ParticleLayer.Spec
@@ -54,9 +60,23 @@ namespace LightGreen.Systems
         /// <summary>Splashes per second round the camera at strength 1, and how far out.</summary>
         private const float SplashesPerSecond = 1200f;
         private const float SplashRadius = 15f;
+        private const int MaxSplashRaycasts = 60;
+        private const int MinSplashCommandsPerJob = 8;
+
+        private static readonly QueryParameters SplashQuery = new QueryParameters(
+            Physics.DefaultRaycastLayers,
+            hitMultipleFaces: false,
+            hitTriggers: QueryTriggerInteraction.Ignore,
+            hitBackfaces: false);
 
         private ParticleSystem _splashes;
         private float _splashDebt;
+        private NativeArray<RaycastCommand> _splashCommands;
+        private NativeArray<RaycastHit> _splashHits;
+        private JobHandle _splashJob;
+        private int _pendingSplashCount;
+        private Color _pendingSplashColor;
+        private bool _splashJobScheduled;
 
         protected override Vector2 WindTarget() => GameWind.Direction * (DriftAtCalm + DriftPerKmh * GameWind.SpeedKmh);
 
@@ -73,38 +93,96 @@ namespace LightGreen.Systems
                 StopSplashes();
                 return;
             }
-            if (!EnsureSplashes()) return;
+            if (!EnsureSplashes())
+            {
+                CompletePendingSplashJob();
+                return;
+            }
             if (!_splashes.gameObject.activeSelf)
             {
                 _splashes.gameObject.SetActive(true);
                 _splashes.Play();
             }
-            _splashDebt += SplashesPerSecond * strength * Time.deltaTime;
-            int want = Mathf.FloorToInt(_splashDebt);
-            _splashDebt -= want;
-            int room = (_splashes.main.maxParticles - _splashes.particleCount) / 3;
-            if (room <= 0) return;
-            int count = Mathf.Min(want, Mathf.Min(60, room));
 
+            // Drain previous frame's off-thread PhysX raycast batch before scheduling the next frame's batch.
+            if (_splashJobScheduled)
+            {
+                _splashJob.Complete();
+                _splashJobScheduled = false;
+                if (_pendingSplashCount > 0 && _splashHits.IsCreated)
+                {
+                    var emit = new ParticleSystem.EmitParams
+                    {
+                        startColor = new Color(_pendingSplashColor.r, _pendingSplashColor.g, _pendingSplashColor.b, 0.6f),
+                    };
+                    int room = (_splashes.main.maxParticles - _splashes.particleCount) / 3;
+                    int emitted = 0;
+                    for (int i = 0; i < _pendingSplashCount && emitted < room; i++)
+                    {
+                        RaycastHit hit = _splashHits[i];
+                        if (hit.colliderEntityId == default) continue;
+                        emitted++;
+                        // A few droplets thrown up and out.
+                        for (int d = 0; d < 3; d++)
+                        {
+                            Vector2 out2 = LocalRandom.InsideUnitCircle * 0.8f;
+                            emit.position = hit.point + hit.normal * 0.02f;
+                            emit.velocity = new Vector3(out2.x, LocalRandom.Range(1.2f, 2.2f), out2.y);
+                            emit.startSize = LocalRandom.Range(0.02f, 0.035f);
+                            emit.startLifetime = LocalRandom.Range(0.2f, 0.32f);
+                            _splashes.Emit(emit, 1);
+                        }
+                    }
+                }
+                _pendingSplashCount = 0;
+            }
+
+            int count = RainArt.ComputeSplashBatchCount(
+                _splashDebt, SplashesPerSecond, strength, Time.deltaTime,
+                _splashes.main.maxParticles, _splashes.particleCount, MaxSplashRaycasts, out _splashDebt);
+            if (count <= 0) return;
+
+            EnsureSplashBuffers();
             Vector3 eye = camera.transform.position;
-            var emit = new ParticleSystem.EmitParams { startColor = new Color(color.r, color.g, color.b, 0.6f) };
             for (int i = 0; i < count; i++)
             {
                 Vector2 offset = LocalRandom.InsideUnitCircle * SplashRadius;
                 var origin = new Vector3(eye.x + offset.x, eye.y + 20f, eye.z + offset.y);
-                if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 60f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                    continue;
-                // A few droplets thrown up and out.
-                for (int d = 0; d < 3; d++)
-                {
-                    Vector2 out2 = LocalRandom.InsideUnitCircle * 0.8f;
-                    emit.position = hit.point + hit.normal * 0.02f;
-                    emit.velocity = new Vector3(out2.x, LocalRandom.Range(1.2f, 2.2f), out2.y);
-                    emit.startSize = LocalRandom.Range(0.02f, 0.035f);
-                    emit.startLifetime = LocalRandom.Range(0.2f, 0.32f);
-                    _splashes.Emit(emit, 1);
-                }
+                _splashCommands[i] = new RaycastCommand(origin, Vector3.down, SplashQuery, 60f);
             }
+            _splashJob = RaycastCommand.ScheduleBatch(
+                _splashCommands.GetSubArray(0, count),
+                _splashHits.GetSubArray(0, count),
+                MinSplashCommandsPerJob);
+            _pendingSplashCount = count;
+            _pendingSplashColor = color;
+            _splashJobScheduled = true;
+            JobHandle.ScheduleBatchedJobs();
+        }
+
+        private void EnsureSplashBuffers()
+        {
+            if (!_splashCommands.IsCreated)
+                _splashCommands = new NativeArray<RaycastCommand>(MaxSplashRaycasts, Allocator.Persistent);
+            if (!_splashHits.IsCreated)
+                _splashHits = new NativeArray<RaycastHit>(MaxSplashRaycasts, Allocator.Persistent);
+        }
+
+        private void CompletePendingSplashJob()
+        {
+            if (_splashJobScheduled)
+            {
+                _splashJob.Complete();
+                _splashJobScheduled = false;
+            }
+            _pendingSplashCount = 0;
+        }
+
+        private void DisposeSplashBuffers()
+        {
+            CompletePendingSplashJob();
+            if (_splashCommands.IsCreated) _splashCommands.Dispose();
+            if (_splashHits.IsCreated) _splashHits.Dispose();
         }
 
         private bool EnsureSplashes()
@@ -140,6 +218,7 @@ namespace LightGreen.Systems
 
         private void StopSplashes()
         {
+            CompletePendingSplashJob();
             if (_splashes == null) return;
             _splashes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             _splashes.gameObject.SetActive(false);
@@ -156,6 +235,7 @@ namespace LightGreen.Systems
 
         internal override void Destroy()
         {
+            DisposeSplashBuffers();
             base.Destroy();
             if (_splashes != null)
             {

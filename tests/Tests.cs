@@ -43,6 +43,7 @@ namespace LightGreen.Tests
             FaultIsolation();
             CartLensPatch();
             SkyRowFlip();
+            RainSplashBatch();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -882,6 +883,24 @@ namespace LightGreen.Tests
             try { TextureArt.CopyBgr24RowToRgb24Flipped(new byte[5], 2, 0, 2, dst); }
             catch (ArgumentException) { threwSmall = true; }
             Check(threwSmall, "CopyBgr24RowToRgb24Flipped rejects undersized source row buffer");
+        }
+
+        private static void RainSplashBatch()
+        {
+            int count = RainArt.ComputeSplashBatchCount(0.5f, 1200f, 1f, 1f / 60f, 1500, 0, 60, out float nextDebt);
+            Check(count == 20 && Near(nextDebt, 0.5f), $"60fps splash batch yields 20 and preserves 0.5 debt (got {count}, debt={nextDebt:F3})");
+
+            int clamped = RainArt.ComputeSplashBatchCount(0f, 1200f, 1f, 0.25f, 1500, 0, 60, out float clampDebt);
+            Check(clamped == 60 && clampDebt <= 60f, $"Slow frame clamps splash batch to 60 and caps debt (got {clamped}, debt={clampDebt:F3})");
+
+            int full = RainArt.ComputeSplashBatchCount(10f, 1200f, 1f, 0.5f, 1500, 1498, 60, out float fullDebt);
+            Check(full == 0 && fullDebt <= 60f, $"Full splash pool returns 0 without unbounded debt growth (got {full}, debt={fullDebt:F3})");
+
+            int tight = RainArt.ComputeSplashBatchCount(0f, 1200f, 1f, 0.1f, 1500, 1485, 60, out _);
+            Check(tight == 5, $"Splash batch respects remaining particle headroom / 3 (got {tight})");
+
+            int zeroStrength = RainArt.ComputeSplashBatchCount(0f, 1200f, 0f, 0.1f, 1500, 0, 60, out float zeroDebt);
+            Check(zeroStrength == 0 && Near(zeroDebt, 0f), "Zero strength produces zero splash raycasts");
         }
     }
 }
