@@ -333,7 +333,7 @@ namespace LightGreen.Systems
                             if (d.MotionVectorsTexture.IsValid())
                             {
                                 try { cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, d.MotionVectorsTexture); }
-                                catch (InvalidOperationException) { Shader.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, Texture2D.blackTexture); }
+                                catch (InvalidOperationException) { cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, Texture2D.blackTexture); }
                             }
                             else
                             {

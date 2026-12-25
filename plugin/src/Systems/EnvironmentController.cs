@@ -535,6 +535,7 @@ namespace LightGreen.Systems
             _sunScaleApplied = 1f;
             _snapNext = true;
             _target = (TimeOfDay)(-1);
+            _darknessCachedFrame = -1;
             if (!_captured) return;
             RestoreSun();
             bool sameScene = SceneManager.GetActiveScene().handle == _sceneHandle;

@@ -15,13 +15,14 @@ namespace LightGreen.Presets
         private static readonly DateTime MissingWriteTime = DateTime.FromFileTimeUtc(0);
 
         internal readonly string Path;
+        private readonly float _initialOffset;
         private DateTime _readWriteTime;
-        private float _nextCheck;
+        private float _nextCheck = -1f;
 
         internal JsonFile(string path, float initialCheckOffset = 0f)
         {
             Path = path;
-            _nextCheck = initialCheckOffset;
+            _initialOffset = Math.Max(0f, initialCheckOffset);
         }
 
         internal bool Exists => File.Exists(Path);
@@ -48,8 +49,14 @@ namespace LightGreen.Presets
         /// <summary>True, at most once a second, when the file was saved since it was last read.</summary>
         internal bool Edited()
         {
-            if (Time.unscaledTime < _nextCheck) return false;
-            _nextCheck = Time.unscaledTime + 1f;
+            float now = Time.unscaledTime;
+            if (_nextCheck < 0f)
+            {
+                _nextCheck = now + _initialOffset;
+                if (_initialOffset > 0f) return false;
+            }
+            if (now < _nextCheck) return false;
+            _nextCheck = now + 1f;
             return IsDirtyOnDisk();
         }
 
