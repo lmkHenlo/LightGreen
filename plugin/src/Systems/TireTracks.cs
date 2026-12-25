@@ -38,6 +38,7 @@ namespace LightGreen.Systems
         }
 
         private readonly List<TrackState> _tracks = new List<TrackState>();
+        private bool _anyApplied;
         private static TireTracks _instance;
 
         internal TireTracks() => _instance = this;
@@ -113,20 +114,25 @@ namespace LightGreen.Systems
                 float wantedMinDist = Mathf.Max(state.StockMinDistance, Mathf.Min(0.35f, seconds * 0.004f));
                 float wantedInterval = Mathf.Max(state.StockTimeInterval, Mathf.Min(0.2f, seconds / (MaxPointsPerTrail * 0.85f)));
                 if (!state.Applied || !Mathf.Approximately(state.Trail.time, seconds) ||
-                    !Mathf.Approximately(state.Trail.minDistance, wantedMinDist))
+                    !Mathf.Approximately(state.Trail.minDistance, wantedMinDist) ||
+                    !Mathf.Approximately(state.Trail.timeInterval, wantedInterval))
                 {
                     state.Trail.time = seconds;
                     state.Trail.minDistance = wantedMinDist;
                     state.Trail.timeInterval = wantedInterval;
                     state.Applied = true;
+                    _anyApplied = true;
                     _tracks[i] = state;
                 }
                 var pts = state.Trail.points;
                 if (pts != null && pts.Count > MaxPointsPerTrail)
                 {
-                    AraTrail.Point[] data = pts.Data;
+                    // Single O(N) block shift instead of expiring front points to life = 0f (which caused AraTrail
+                    // to execute O(N) ElasticArray.RemoveAt(0) manual shifts per expired point).
                     int excess = pts.Count - MaxPointsPerTrail;
-                    for (int p = 0; p < excess; p++) data[p].life = 0f;
+                    int remaining = pts.Count - excess;
+                    Array.Copy(pts.Data, excess, pts.Data, 0, remaining);
+                    pts.SetCount(remaining);
                 }
             }
         }
@@ -143,6 +149,8 @@ namespace LightGreen.Systems
 
         public void Restore()
         {
+            if (!_anyApplied) return;
+            _anyApplied = false;
             for (int i = _tracks.Count - 1; i >= 0; i--)
             {
                 TrackState state = _tracks[i];

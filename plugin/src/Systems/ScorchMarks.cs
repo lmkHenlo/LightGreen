@@ -45,6 +45,7 @@ namespace LightGreen.Systems
             internal TerrainExplosionDecal Decal;
             internal int Id;
             internal int Generation;
+            internal float ExpiresAt;
         }
 
         private bool _hooked;
@@ -153,9 +154,11 @@ namespace LightGreen.Systems
             }
         }
 
+        private float _lastCompact = -10f;
+
         private void Track(PoolableParticleSystem effect, TerrainExplosionDecal decal, int id, int generation)
         {
-            _live.Enqueue(new Entry { Effect = effect, Decal = decal, Id = id, Generation = generation });
+            _live.Enqueue(new Entry { Effect = effect, Decal = decal, Id = id, Generation = generation, ExpiresAt = Time.time + _seconds });
             if (!_loggedFirst)
             {
                 _loggedFirst = true;
@@ -174,15 +177,18 @@ namespace LightGreen.Systems
             _active = true;
             _seconds = Mathf.Max(1f, seconds);
 
+            float now = Time.time;
+            float unscaledNow = Time.unscaledTime;
             int cap = Mathf.Max(1, max);
-            while (_live.Count > 0 && Finished(_live.Peek())) _live.Dequeue();
-            if (_live.Count > cap)
+            while (_live.Count > 0 && Finished(_live.Peek(), now, forceNativeCheck: false)) _live.Dequeue();
+            if (QueuePolicy.ShouldCompactAndTrim(_live.Count, cap, unscaledNow, _lastCompact, minSlack: 8, cooldownSeconds: 0.25f))
             {
+                _lastCompact = unscaledNow;
                 int count = _live.Count;
                 for (int i = 0; i < count; i++)
                 {
                     Entry e = _live.Dequeue();
-                    if (!Finished(e)) _live.Enqueue(e);
+                    if (!Finished(e, now, forceNativeCheck: true)) _live.Enqueue(e);
                 }
                 while (_live.Count > cap)
                 {
@@ -229,10 +235,11 @@ namespace LightGreen.Systems
             _pruneAt = Mathf.Max(PruneFloor, _changed.Count * 2);
         }
 
-        private bool Finished(Entry e)
+        private bool Finished(Entry e, float now, bool forceNativeCheck)
         {
             if (e.Effect == null) return true;
             if (!_generations.TryGetValue(e.Id, out int generation) || generation != e.Generation) return true;
+            if (!forceNativeCheck && now < e.ExpiresAt) return false;
             return !e.Effect.gameObject.activeInHierarchy || !e.Effect.Particles.IsAlive(true);
         }
 
@@ -242,8 +249,9 @@ namespace LightGreen.Systems
             ParticleSystem root = e.Effect.Particles;
             if (root != null)
             {
-                if (_buffer.Length < root.particleCount)
-                    _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(root.particleCount)];
+                int pc = root.particleCount;
+                if (_buffer.Length < pc)
+                    _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(pc)];
                 int n = root.GetParticles(_buffer);
                 if (n == 0)
                 {
@@ -288,11 +296,13 @@ namespace LightGreen.Systems
 
         internal void Clear()
         {
+            float now = Time.time;
             foreach (Entry e in _live)
-                if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
+                if (!Finished(e, now, forceNativeCheck: true)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
             _generations.Clear();
             _genPruneAt = 1024;
+            _lastCompact = -10f;
             _loggedFirst = false;
             _loggedCap = false;
         }
@@ -301,9 +311,11 @@ namespace LightGreen.Systems
         {
             if (!_active && _live.Count == 0) return;
             _active = false;
+            float now = Time.time;
             foreach (Entry e in _live)
-                if (!Finished(e)) FadeOut(e, TrimFadeSeconds);
+                if (!Finished(e, now, forceNativeCheck: true)) FadeOut(e, TrimFadeSeconds);
             _live.Clear();
+            _lastCompact = -10f;
         }
 
         internal void Destroy()

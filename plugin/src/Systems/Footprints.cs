@@ -73,6 +73,7 @@ namespace LightGreen.Systems
             internal PoolableParticleSystem Effect;
             internal int Id;
             internal int Generation;
+            internal float ExpiresAt;
         }
 
         // Read by the patches; set each frame by Update.
@@ -276,7 +277,8 @@ namespace LightGreen.Systems
             _children.Clear();
             effect.GetComponentsInChildren(true, _children);
             ParticleSystem root = effect.Particles;
-            _children.RemoveAll(ps => ps == root);
+            for (int i = _children.Count - 1; i >= 0; i--)
+                if (_children[i] == root) _children.RemoveAt(i);
             cached = _children.ToArray();
             if (_printsByEffect.Count > 2048) _printsByEffect.Clear();
             _printsByEffect[id] = cached;
@@ -311,9 +313,11 @@ namespace LightGreen.Systems
             }
         }
 
+        private float _lastCompact = -10f;
+
         private void Track(PoolableParticleSystem effect, int id, int generation)
         {
-            _live.Enqueue(new Entry { Effect = effect, Id = id, Generation = generation });
+            _live.Enqueue(new Entry { Effect = effect, Id = id, Generation = generation, ExpiresAt = Time.time + _seconds });
             if (!_loggedFirst)
             {
                 _loggedFirst = true;
@@ -341,17 +345,20 @@ namespace LightGreen.Systems
             _dirtColor = MakeColor(DirtShade, t, alpha);
             _lavaColor = MakeColor(LavaShade, t, alpha);
 
+            float now = Time.time;
+            float unscaledNow = Time.unscaledTime;
             int cap = Mathf.Max(1, max);
-            while (_live.Count > 0 && Finished(_live.Peek())) _live.Dequeue();
-            if (_live.Count > cap)
+            while (_live.Count > 0 && Finished(_live.Peek(), now, forceNativeCheck: false)) _live.Dequeue();
+            if (QueuePolicy.ShouldCompactAndTrim(_live.Count, cap, unscaledNow, _lastCompact, minSlack: 16, cooldownSeconds: 0.25f))
             {
-                // Compact expired or reused prints before trimming, so dead entries in the middle of the
-                // queue never cause genuinely live prints at the head to fade out early.
+                _lastCompact = unscaledNow;
+                // Compact expired or early-returned prints (using live native checks) before trimming, so dead
+                // entries in the middle of the queue never cause genuinely live prints at the head to fade out early.
                 int count = _live.Count;
                 for (int i = 0; i < count; i++)
                 {
                     Entry e = _live.Dequeue();
-                    if (!Finished(e)) _live.Enqueue(e);
+                    if (!Finished(e, now, forceNativeCheck: true)) _live.Enqueue(e);
                 }
                 while (_live.Count > cap)
                 {
@@ -400,10 +407,11 @@ namespace LightGreen.Systems
             _pruneAt = Mathf.Max(PruneFloor, _changed.Count * 2);
         }
 
-        private bool Finished(Entry e)
+        private bool Finished(Entry e, float now, bool forceNativeCheck)
         {
             if (e.Effect == null) return true;
             if (!_generations.TryGetValue(e.Id, out int generation) || generation != e.Generation) return true;   // reused
+            if (!forceNativeCheck && now < e.ExpiresAt) return false;
             return !e.Effect.gameObject.activeInHierarchy || !e.Effect.Particles.IsAlive(true);
         }
 
@@ -414,7 +422,8 @@ namespace LightGreen.Systems
             float life = seconds / (1f - Hold);
             foreach (ParticleSystem ps in prints)
             {
-                if (_buffer.Length < ps.particleCount) _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(ps.particleCount)];
+                int pc = ps.particleCount;
+                if (_buffer.Length < pc) _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(pc)];
                 ParticleSystem.Particle[] buffer = _buffer;
                 int n = ps.GetParticles(buffer);
                 if (n == 0)
@@ -445,12 +454,14 @@ namespace LightGreen.Systems
         /// <summary>Hole changed: the previous hole's prints go at once.</summary>
         internal void Clear()
         {
+            float now = Time.time;
             foreach (Entry e in _live)
-                if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
+                if (!Finished(e, now, forceNativeCheck: true)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
             _generations.Clear();
             _genPruneAt = 2048;
             _printsByEffect.Clear();
+            _lastCompact = -10f;
             _loggedFirst = false;
             _loggedCap = false;
         }
@@ -460,12 +471,14 @@ namespace LightGreen.Systems
         {
             if (!_active && _live.Count == 0 && _printsByEffect.Count == 0) return;
             _active = false;
+            float now = Time.time;
             foreach (Entry e in _live)
-                if (!Finished(e)) FadeOut(e.Effect, TrimFadeSeconds);
+                if (!Finished(e, now, forceNativeCheck: true)) FadeOut(e.Effect, TrimFadeSeconds);
             _live.Clear();
             _generations.Clear();
             _genPruneAt = 2048;
             _printsByEffect.Clear();
+            _lastCompact = -10f;
         }
 
         /// <summary>Plugin unloading: puts every still-pooled footprint system back before Harmony unpatches.</summary>
