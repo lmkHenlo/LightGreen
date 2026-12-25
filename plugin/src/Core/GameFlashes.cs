@@ -78,5 +78,13 @@ namespace LightGreen.Core
             GameSettings.GeneralSettings general = GameSettings.All?.General;
             return general != null && !general.CameraFlashes;
         }
+
+        internal static void Reset()
+        {
+            _explosionBroken = false;
+            _cameraBroken = false;
+            _lastExplosionOff = false;
+            _lastCameraOff = false;
+        }
     }
 }

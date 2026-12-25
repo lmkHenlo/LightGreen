@@ -170,6 +170,7 @@ namespace LightGreen.Systems
             }
             _root = null;
             _profile = null;
+            _grassQualityBroken = false;
         }
 
         private static bool _grassQualityBroken;

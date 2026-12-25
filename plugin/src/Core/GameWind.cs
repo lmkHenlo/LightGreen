@@ -73,5 +73,7 @@ namespace LightGreen.Core
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static float ReadSpeed() => WindManager.CurrentWindSpeed;
+
+        internal static void Reset() => _broken = false;
     }
 }

@@ -505,6 +505,15 @@ namespace LightGreen.Tests
                         Check(e.Message.Contains("LightGreen reads files up to 5 B"), "BoundedStream enforces byte cap on non-seekable streams: " + e.Message);
                     }
                 }
+                // Minor #4 regression test: +1 B over 4 MB must never print identical "4 MB; ... up to 4 MB".
+                string over4MbMsg = SafeFile.TooBigMessage(SafeFile.MaxSettingsBytes + 1, SafeFile.MaxSettingsBytes);
+                Check(!over4MbMsg.Contains("is 4 MB; LightGreen reads files up to 4 MB") && over4MbMsg.Contains("4 MB"),
+                    "SafeFile.TooBig distinguishes +1 B over 4 MB from the 4 MB cap: " + over4MbMsg);
+                // Minor #6 regression test: FilterChoices rejects whitespace-only strings consistently with Clamp().
+                var choices = new FilterChoices();
+                Check(!choices.IsValid("   ") && !choices.IsValid("") && choices.IsValid("Noir") &&
+                      (string)choices.Clamp("   ") == FilterStore.NoFilter,
+                    "FilterChoices.IsValid rejects whitespace-only names consistently with Clamp");
                 try
                 {
                     SafeFile.ReadText(path, 3);
@@ -720,8 +729,9 @@ namespace LightGreen.Tests
                   "SkyDomeMesh.TryReadImageSize reads JPEG SOF2 dimensions and respects GPU max texture size");
 
             Check(!SkyDomeMesh.TryReadImageSize(new byte[] { 1, 2, 3 }, out _, out _) &&
-                  !SkyDomeMesh.TryReadImageSize(null, out _, out _),
-                  "SkyDomeMesh.TryReadImageSize rejects null or truncated image headers");
+                  !SkyDomeMesh.TryReadImageSize(null, out _, out _) &&
+                  !SkyDomeMesh.IsSafeImageSize(12000, 12000, 16384),
+                  "SkyDomeMesh rejects null/truncated image headers and square sizes exceeding MaxImagePixels");
         }
 
         private sealed class NonSeekableStream : Stream

@@ -884,6 +884,8 @@ namespace LightGreen
             GrassToggle.ResetStatics();
             TireTracks.ResetStatics();
             FallingWeather.ResetStatics();
+            GameFlashes.Reset();
+            GameWind.Reset();
             Vr.Reset();
             _recentScreenshots.Clear();
             Logged.Clear();

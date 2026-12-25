@@ -63,9 +63,6 @@ namespace LightGreen.Systems
 
         // Day and night brightness (Brightness.Day, Brightness.Night).
         private float _sunScaleApplied = 1f;
-        // The sun as the time of day sets it, before the weather dims it (for Darkness), while LightGreen sets the sun.
-        private Color _clearSunColor = Color.white;
-        private float _clearSunIntensity = 1f;
 
         internal TimePreset Current { get; private set; } = new TimePreset();
         // The blend shown during a change of time or a day cycle: written in place each frame, so it makes no garbage.
@@ -417,9 +414,6 @@ namespace LightGreen.Systems
                     PresetSunDirection = SunDirection;
                     MoonDirection = SunDirection;
                 }
-
-                _clearSunColor = sunColor;
-                _clearSunIntensity = sunIntensity;
 
                 // Rain: a dimmer, greyer sun through the cloud. Snow: a little dimmer and cold white. Cartoon rain:
                 // a little dimmer, its colour kept.

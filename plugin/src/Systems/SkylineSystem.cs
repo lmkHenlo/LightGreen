@@ -52,6 +52,8 @@ namespace LightGreen.Systems
         private bool _loggedTexLimit;
         private bool _active;
         private bool _hookedCamera;
+        private float _lastRadius = -1f;
+        private float _lastFrontRadius = -1f;
 
         private SkyEntry _backEntry;
         private SkyEntry _frontEntry;
@@ -212,10 +214,11 @@ namespace LightGreen.Systems
             }
 
             if (!_root.activeSelf) _root.SetActive(true);
+            bool newlyActive = !_active;
             _active = true;
             HookCamera(true);
             _environment.SetSkyOverride(active: true);
-            SyncCamera(GameManager.Camera ?? Camera.main);
+            if (newlyActive) SyncCamera(GameManager.Camera ?? Camera.main);
         }
 
         private void HookCamera(bool on)
@@ -229,6 +232,8 @@ namespace LightGreen.Systems
         private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
         {
             if (!_active || camera == null || camera.cameraType != CameraType.Game) return;
+            Camera main = GameManager.Camera;
+            if (main != null && camera != main) return;
             SyncCamera(camera);
         }
 
@@ -245,14 +250,20 @@ namespace LightGreen.Systems
             float r = SkyDomeMesh.SafeDomeRadius(fogStart, camera.nearClipPlane, Vr.IsRunning);
 
             _root.transform.position = camPos;
-            _backTr.localRotation = Quaternion.identity;
-            _backTr.localScale = new Vector3(r, r, r);
+            if (!Mathf.Approximately(r, _lastRadius))
+            {
+                _lastRadius = r;
+                _backTr.localScale = new Vector3(r, r, r);
+            }
 
             if (_frontGo.activeSelf)
             {
                 float rf = r * 0.99f;
-                _frontTr.localRotation = Quaternion.identity;
-                _frontTr.localScale = new Vector3(rf, rf, rf);
+                if (!Mathf.Approximately(rf, _lastFrontRadius))
+                {
+                    _lastFrontRadius = rf;
+                    _frontTr.localScale = new Vector3(rf, rf, rf);
+                }
             }
         }
 
@@ -476,6 +487,8 @@ namespace LightGreen.Systems
             if (_meshHemi != null) { Object.Destroy(_meshHemi); _meshHemi = null; }
             _backEntry = null;
             _frontEntry = null;
+            _lastRadius = -1f;
+            _lastFrontRadius = -1f;
             _fade = 1f;
             _snapNext = true;
 
@@ -577,6 +590,8 @@ namespace LightGreen.Systems
             if (_frontGo != null && _frontGo.activeSelf) _frontGo.SetActive(false);
             _backEntry = null;
             _frontEntry = null;
+            _lastRadius = -1f;
+            _lastFrontRadius = -1f;
             _fade = 1f;
             _snapNext = true;
         }

@@ -72,8 +72,17 @@ namespace LightGreen.Core
             return $"{bytes} B";
         }
 
+        internal static string TooBigMessage(long length, long maxBytes)
+        {
+            string actual = FormatSize(length);
+            string limit = FormatSize(maxBytes);
+            if (actual == limit)
+                return $"the file is over {limit} ({length} B); LightGreen reads files up to {limit}";
+            return $"the file is {actual}; LightGreen reads files up to {limit}";
+        }
+
         private static InvalidDataException TooBig(long length, long maxBytes) =>
-            new InvalidDataException($"the file is {FormatSize(length)}; LightGreen reads files up to {FormatSize(maxBytes)}");
+            new InvalidDataException(TooBigMessage(length, maxBytes));
 
         /// <summary>Read-only stream wrapper that stops a growing file or special stream from exceeding <see cref="_max"/> bytes.</summary>
         private sealed class BoundedStream : Stream
