@@ -1,10 +1,15 @@
 using System;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using HarmonyLib;
+using HTraceAO.Rendering.Shared.Globals;
 using HTraceAO.Rendering.URP.Infrastructure;
 using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using AOMode = HTraceAO.Rendering.Shared.Globals.AmbientOcclusionMode;
 using AOInjection = HTraceAO.Rendering.Shared.Globals.URPInjectionPoint;
@@ -12,6 +17,7 @@ using AOResolution = HTraceAO.Rendering.Shared.Globals.GTAOResolutionMode;
 using AODenoising = HTraceAO.Rendering.Shared.Globals.GTAODenoisingMode;
 using AOTracing = HTraceAO.Rendering.Shared.Globals.GTAOTracingMode;
 using AODebugGTAO = HTraceAO.Rendering.Shared.Globals.DebugModeGTAO;
+using AODebugSSAO = HTraceAO.Rendering.Shared.Globals.DebugModeSSAO;
 using AOSpatialFilter = HTraceAO.Rendering.Shared.Globals.SpatialFilterType;
 
 namespace LightGreen.Systems
@@ -45,6 +51,9 @@ namespace LightGreen.Systems
         private const float Radius = 1f;
 
         private static readonly int OcclusionTextureId = Shader.PropertyToID("_ScreenSpaceOcclusionTexture");
+        private static readonly ProfilingSampler MotionBindSampler = new ProfilingSampler("LightGreen HTrace Motion Bind");
+        private static bool _suppressSso;
+        private static bool _skipObjectMotion;
 
         private readonly GrassToggle _grass;
         private GameObject _root;
@@ -78,22 +87,10 @@ namespace LightGreen.Systems
             {
                 _aoConfigured = true;
                 _ao.Enable.Override(true);
-                _ao.AmbientOcclusionMode.Override(AOMode.GTAO);
                 _ao.InjectionPoint.Override(AOInjection.AfterOpaque);
-                _ao.ReconstructNormals.Override(true);
-                _ao.GTAOWorldSpaceRadius.Override(Radius);
-                _ao.GTAODenoising.Override(AODenoising.SpatioTemporal);
                 _ao.DirectLightingOcclusion.Override(0f);
-                // Explicitly override GTAO fields that vanilla course volumes (priority 1000) override so they don't bleed through.
+                // Explicitly override shared AO fields that vanilla course volumes (priority 1000) override so they don't bleed through.
                 _ao.Fadeout.Override(100f);
-                _ao.DebugModeGTAO.Override(AODebugGTAO.None);
-                _ao.GTAOTracingMode.Override(AOTracing.HorizonSearch);
-                _ao.GTAOThickness.Override(0.2f);
-                _ao.GTAOScreenSpaceRadius.Override(25);
-                _ao.GTAOSampleCountTemporal.Override(8);
-                _ao.GTAOSpatialFilterType.Override(AOSpatialFilter.Box);
-                _ao.GTAOExcludeCasting.Override(default);
-                _ao.GTAOExcludeReceiving.Override(default);
                 ApplyQuality(quality);
                 _appliedQuality = quality;
                 _ao.Intensity.Override(intensity);
@@ -112,6 +109,8 @@ namespace LightGreen.Systems
                     _appliedIntensity = intensity;
                 }
             }
+            _suppressSso = true;
+            _skipObjectMotion = !GpuPolicy.UseSsaoForQuality((int)quality);
             if (!_volume.enabled) _volume.enabled = true;
             if (quality != _loggedQuality)
             {
@@ -135,29 +134,44 @@ namespace LightGreen.Systems
         /// </summary>
         private void ApplyQuality(AOQuality quality)
         {
-            switch (quality)
+            int tier = (int)quality;
+            if (GpuPolicy.UseSsaoForQuality(tier))
             {
-                case AOQuality.Low:
-                    _ao.GTAOResolution.Override(AOResolution.Quarter);
-                    _ao.GTAOSliceCount.Override(2);
-                    _ao.GTAOStepCount.Override(12);
-                    break;
-                case AOQuality.High:
-                    _ao.GTAOResolution.Override(AOResolution.Full);
-                    _ao.GTAOSliceCount.Override(2);
-                    _ao.GTAOStepCount.Override(16);
-                    break;
-                default:
-                    _ao.GTAOResolution.Override(AOResolution.Half);
-                    _ao.GTAOSliceCount.Override(2);
-                    _ao.GTAOStepCount.Override(16);
-                    break;
+                // Low tier uses lightweight HTrace SSAO (zero motion-vector passes, zero GTAO temporal RTs).
+                _ao.AmbientOcclusionMode.Override(AOMode.SSAO);
+                _ao.ReconstructNormals.Override(false);
+                _ao.DebugModeSSAO.Override(AODebugSSAO.None);
+                _ao.Radius.Override(2);
+                _ao.Thickness.Override(0.35f);
+                _ao.SSAOExcludeCasting.Override(default);
+                _ao.SSAOExcludeReceiving.Override(default);
+                return;
             }
+
+            _ao.AmbientOcclusionMode.Override(AOMode.GTAO);
+            _ao.ReconstructNormals.Override(true);
+            _ao.GTAOWorldSpaceRadius.Override(Radius);
+            _ao.GTAODenoising.Override(AODenoising.SpatioTemporal);
+            _ao.DebugModeGTAO.Override(AODebugGTAO.None);
+            _ao.GTAOTracingMode.Override(AOTracing.HorizonSearch);
+            _ao.GTAOThickness.Override(0.2f);
+            _ao.GTAOScreenSpaceRadius.Override(25);
+            _ao.GTAOSampleCountTemporal.Override(8);
+            _ao.GTAOUseSimpleRejection.Override(true);
+            _ao.GTAOSpatialFilterType.Override(AOSpatialFilter.Box);
+            _ao.GTAOBoxPassCount.Override(GpuPolicy.GtaoBoxPassCount(tier));
+            _ao.GTAOExcludeCasting.Override(default);
+            _ao.GTAOExcludeReceiving.Override(default);
+            _ao.GTAOResolution.Override(quality == AOQuality.High ? AOResolution.Full : AOResolution.Half);
+            _ao.GTAOSliceCount.Override(2);
+            _ao.GTAOStepCount.Override(16);
         }
 
         /// <summary>Hands ambient occlusion back to the courses' own volumes.</summary>
         public void Restore()
         {
+            _suppressSso = false;
+            _skipObjectMotion = false;
             if (_volume != null && _volume.enabled) _volume.enabled = false;
             bool wasHooked = _hooked;
             Hook(false);
@@ -240,6 +254,94 @@ namespace LightGreen.Systems
             _volume.weight = 1f;
             _volume.sharedProfile = _profile;
             _volume.enabled = false;
+        }
+
+        /// <summary>
+        /// Suppresses HTrace's global <c>_SCREEN_SPACE_OCCLUSION</c> keyword during the opaque Forward+ pass when
+        /// LightGreen's AfterOpaque AO is active (HTrace's AfterOpaque composition pass does not read that keyword).
+        /// </summary>
+        [HarmonyPatch(typeof(HTraceAORendererFeature), "AddRenderPasses")]
+        internal static class RendererFeaturePatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Ambient occlusion keyword hook");
+
+            private static void Postfix()
+            {
+                if (Guard.Broken || !GpuPolicy.ShouldSuppressScreenSpaceOcclusion(_suppressSso, afterOpaque: true)) return;
+                try
+                {
+                    Shader.DisableKeyword(HShaderParams._SCREEN_SPACE_OCCLUSION);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
+        private sealed class MotionBindData
+        {
+            internal TextureHandle MotionVectorsTexture;
+        }
+
+        /// <summary>
+        /// Under SimpleRejection GTAO, binds URP's 1x camera/object motion vector texture and black mask/delta
+        /// fallbacks without running HTrace's two MSAA-multiplied object motion raster passes.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class MotionVectorsPatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Ambient occlusion motion vectors hook");
+
+            private static MethodBase TargetMethod()
+            {
+                Type pass = AccessTools.TypeByName("HTraceAO.Rendering.URP.Passes.MotionVectorsPassURP");
+                return pass == null ? null : AccessTools.Method(pass, "RecordRenderGraph");
+            }
+
+            private static bool Prefix(ScriptableRenderPass __instance, RenderGraph renderGraph, ContextContainer frameData)
+            {
+                if (Guard.Broken || !_skipObjectMotion) return true;
+                try
+                {
+                    UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
+                    if (!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(_skipObjectMotion, useSimpleRejection: true,
+                            isGameCamera: cameraData.cameraType == CameraType.Game))
+                        return true;
+                    UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
+                    __instance.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Motion);
+                    TextureHandle motionVectorColor = resourceData.motionVectorColor;
+                    using (IUnsafeRenderGraphBuilder builder = renderGraph.AddUnsafePass<MotionBindData>(
+                               "LightGreen HTrace Motion Bind", out MotionBindData data, MotionBindSampler))
+                    {
+                        builder.AllowGlobalStateModification(true);
+                        builder.AllowPassCulling(false);
+                        if (motionVectorColor.IsValid()) builder.UseTexture(in motionVectorColor, AccessFlags.Read);
+                        data.MotionVectorsTexture = motionVectorColor;
+                        builder.SetRenderFunc((MotionBindData d, UnsafeGraphContext context) =>
+                        {
+                            CommandBuffer cmd = CommandBufferHelpers.GetNativeCommandBuffer(context.cmd);
+                            if (d.MotionVectorsTexture.IsValid())
+                            {
+                                try { cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, d.MotionVectorsTexture); }
+                                catch (InvalidOperationException) { Shader.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, Texture2D.blackTexture); }
+                            }
+                            else
+                            {
+                                cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionVectors, Texture2D.blackTexture);
+                            }
+                            cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionMask, Texture2D.blackTexture);
+                            cmd.SetGlobalTexture(HShaderParams.g_HTraceMotionDelta, Texture2D.blackTexture);
+                        });
+                    }
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                    return true;
+                }
+            }
         }
     }
 }

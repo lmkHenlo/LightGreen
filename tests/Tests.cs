@@ -53,6 +53,7 @@ namespace LightGreen.Tests
             SkyColorModifierParity();
             IoAndChoicesCaching();
             CpuSweepReviewFixes();
+            GpuAoAndDepthPolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1204,6 +1205,33 @@ namespace LightGreen.Tests
             });
             Check(dupIncoming.Count == 1 && dupIds.Contains(201),
                 "Duplicate follow ID still present in kept prefix stays in followIds");
+        }
+
+        private static void GpuAoAndDepthPolicy()
+        {
+            Check(GpuPolicy.GrassFreeDepthMinQueue == 1500,
+                "GrassFreeDepthMinQueue excludes background sky queues (1000..1001) while keeping opaque geometry (>= 2000)");
+            Check(GpuPolicy.UseSsaoForQuality(0), "AOQuality.Low (0) routes to lightweight SSAO mode");
+            Check(!GpuPolicy.UseSsaoForQuality(1), "AOQuality.Medium (1) uses GTAO");
+            Check(!GpuPolicy.UseSsaoForQuality(2), "AOQuality.High (2) uses GTAO");
+            Check(GpuPolicy.GtaoBoxPassCount(1) == 1, "AOQuality.Medium uses 1 spatial box filter pass");
+            Check(GpuPolicy.GtaoBoxPassCount(2) == 2, "AOQuality.High uses 2 spatial box filter passes");
+
+            Check(GpuPolicy.ShouldSkipHTraceObjectMotionPasses(aoActive: true, useSimpleRejection: true, isGameCamera: true),
+                "Skip MSAA HTrace object motion passes when LightGreen GTAO SimpleRejection drives Game camera");
+            Check(!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(aoActive: false, useSimpleRejection: true, isGameCamera: true),
+                "Never skip HTrace object motion passes when LightGreen AO is inactive");
+            Check(!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(aoActive: true, useSimpleRejection: false, isGameCamera: true),
+                "Never skip HTrace object motion passes without SimpleRejection");
+            Check(!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(aoActive: true, useSimpleRejection: true, isGameCamera: false),
+                "Never skip HTrace object motion passes on non-Game cameras");
+
+            Check(GpuPolicy.ShouldSuppressScreenSpaceOcclusion(aoActive: true, afterOpaque: true),
+                "Suppress global _SCREEN_SPACE_OCCLUSION when LightGreen AfterOpaque AO is active");
+            Check(!GpuPolicy.ShouldSuppressScreenSpaceOcclusion(aoActive: false, afterOpaque: true),
+                "Do not suppress _SCREEN_SPACE_OCCLUSION when LightGreen AO is inactive");
+            Check(!GpuPolicy.ShouldSuppressScreenSpaceOcclusion(aoActive: true, afterOpaque: false),
+                "Do not suppress _SCREEN_SPACE_OCCLUSION if AO is not AfterOpaque");
         }
     }
 }

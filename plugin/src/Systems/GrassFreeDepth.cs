@@ -85,23 +85,19 @@ namespace LightGreen.Systems
         private static readonly List<MonoBehaviour> GoneGrass = new List<MonoBehaviour>();
         private static readonly Dictionary<Material, int> OriginalQueue = new Dictionary<Material, int>();
         /// <summary>
-        /// The passes drawn into the depth. The game's toon shader (roads, buildings, most props) has no DepthOnly
-        /// pass, only DepthNormals; terrain, shader graphs and URP's Lit have both, URP's Unlit has DepthNormalsOnly,
-        /// and a few simple shaders (Unlit/Color, the base plane) only their one unlit pass. Every opaque surface the
-        /// camera draws has one of these, so nothing is missing from the depth (a missing road let the occlusion see
-        /// what lies under it). The normals these passes write go to a scratch texture that is thrown away.
+        /// The passes drawn into the depth, in priority order: lightweight <c>DepthOnly</c> runs first on Terrain,
+        /// URP/Lit, and ShaderGraph materials (with <c>Custom/GrassURP</c> excluded via <see cref="GrassQueue"/>),
+        /// while <c>Custom/ToonShader</c> (which has no <c>DepthOnly</c> pass) falls back to <c>DepthNormals</c>.
+        /// Rendered depth-only with no color attachment so normals are never written to a discarded RT.
         /// </summary>
         private static readonly List<ShaderTagId> DepthPasses = new List<ShaderTagId>
         {
+            new ShaderTagId("DepthOnly"),
             new ShaderTagId("DepthNormals"),
             new ShaderTagId("DepthNormalsOnly"),
             new ShaderTagId("SRPDefaultUnlit"),
         };
 
-        private static readonly GraphicsFormat NormalsFormat =
-            SystemInfo.IsFormatSupported(GraphicsFormat.R8G8B8A8_SNorm, GraphicsFormatUsage.Render)
-                ? GraphicsFormat.R8G8B8A8_SNorm
-                : GraphicsFormat.R16G16B16A16_SFloat;
         private static readonly ProfilingSampler Sampler = new ProfilingSampler("LightGreen depth without grass");
 
         private static readonly Dictionary<Camera, RTHandle> Depths = new Dictionary<Camera, RTHandle>();
@@ -389,18 +385,10 @@ namespace LightGreen.Systems
             desc.enableRandomWrite = false;
             TextureHandle depth = renderGraph.ImportTexture(DepthFor(camera.camera, desc));
 
-            // The normals the passes write, unused: transient, so the render graph reuses its memory.
-            TextureHandle normals = renderGraph.CreateTexture(new TextureDesc(desc.width, desc.height)
-            {
-                format = NormalsFormat,
-                name = "LightGreen normals (unused)",
-                clearBuffer = false,
-            });
-
             DrawingSettings drawing = RenderingUtils.CreateDrawingSettings(DepthPasses, rendering, camera, lights,
                                                                            SortingCriteria.CommonOpaque);
             RendererListHandle below = renderGraph.CreateRendererList(new RendererListParams(rendering.cullResults,
-                drawing, new FilteringSettings(new RenderQueueRange(RenderQueueRange.opaque.lowerBound, GrassQueue - 1))));
+                drawing, new FilteringSettings(new RenderQueueRange(GpuPolicy.GrassFreeDepthMinQueue, GrassQueue - 1))));
             RendererListHandle above = renderGraph.CreateRendererList(new RendererListParams(rendering.cullResults,
                 drawing, new FilteringSettings(new RenderQueueRange(GrassQueue + 1, RenderQueueRange.opaque.upperBound))));
 
@@ -411,7 +399,6 @@ namespace LightGreen.Systems
                 data.Above = above;
                 builder.UseRendererList(below);
                 builder.UseRendererList(above);
-                builder.SetRenderAttachment(normals, 0, AccessFlags.Write);
                 builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
                 builder.AllowPassCulling(false);
                 builder.SetRenderFunc((PassData d, RasterGraphContext context) =>
