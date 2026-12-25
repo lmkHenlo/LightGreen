@@ -53,12 +53,29 @@ namespace LightGreen.Core
             float currentDebt, float ratePerSecond, float strength, float dt,
             int maxParticles, int activeParticles, int maxPerFrame, out float nextDebt)
         {
-            if (maxPerFrame <= 0 || ratePerSecond <= 0f || strength <= 0f || dt <= 0f)
+            float safeDebt = !float.IsNaN(currentDebt) && !float.IsInfinity(currentDebt) && currentDebt > 0f
+                ? Math.Min(currentDebt, Math.Max(0, maxPerFrame))
+                : 0f;
+            if (maxPerFrame <= 0 ||
+                float.IsNaN(ratePerSecond) || float.IsInfinity(ratePerSecond) || ratePerSecond <= 0f ||
+                float.IsNaN(strength) || float.IsInfinity(strength) || strength <= 0f ||
+                float.IsNaN(dt) || float.IsInfinity(dt) || dt <= 0f)
             {
-                nextDebt = currentDebt > 0f ? Math.Min(currentDebt, Math.Max(0, maxPerFrame)) : 0f;
+                nextDebt = safeDebt;
                 return 0;
             }
-            float debt = (currentDebt > 0f ? currentDebt : 0f) + ratePerSecond * strength * dt;
+            float added = ratePerSecond * strength * dt;
+            if (float.IsNaN(added) || float.IsInfinity(added) || added <= 0f)
+            {
+                nextDebt = safeDebt;
+                return 0;
+            }
+            float debt = safeDebt + added;
+            if (float.IsNaN(debt) || float.IsInfinity(debt))
+            {
+                nextDebt = safeDebt;
+                return 0;
+            }
             int want = (int)Math.Floor(debt);
             debt -= want;
             int room = (maxParticles - activeParticles) / 3;

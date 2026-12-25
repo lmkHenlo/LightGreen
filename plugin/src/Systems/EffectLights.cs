@@ -1061,8 +1061,8 @@ namespace LightGreen.Systems
                 CartState state = _carts[i];
                 if (state.Cart != cart) continue;
                 if (!state.LensOverridden || state.BodyRenderer == null) return;
-                Texture wanted = state.LensBraking ? _cartBrakeEmissive : _cartTailEmissive;
-                if (wanted == null) return;
+                RenderTexture wanted = state.LensBraking ? _cartBrakeEmissive : _cartTailEmissive;
+                if (wanted == null || !wanted.IsCreated()) return;
                 state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
                 _cartLensBlock.SetTexture(EmissiveTexId, wanted);
                 state.BodyRenderer.SetPropertyBlock(_cartLensBlock);

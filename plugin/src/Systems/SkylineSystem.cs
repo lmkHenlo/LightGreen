@@ -431,6 +431,9 @@ namespace LightGreen.Systems
                 }
                 else
                 {
+                    if (!string.IsNullOrEmpty(res.FallbackReason))
+                        Plugin.LogChange("skyline:fallback:" + entry.Name,
+                            $"Skyline \"{entry.Name}\" fell back to Unity ImageConversion ({res.FallbackReason}).");
                     tex = new Texture2D(2, 2, TextureFormat.RGB24, mipChain: false)
                     {
                         name = "LightGreen Skyline " + entry.Name,
