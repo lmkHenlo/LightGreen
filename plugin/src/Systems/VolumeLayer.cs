@@ -1,4 +1,4 @@
-using System.Reflection;
+using System;
 using Game.Rendering.Fog;
 using HarmonyLib;
 using LightGreen.Core;
@@ -6,6 +6,7 @@ using LightGreen.Presets;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using Object = UnityEngine.Object;
 
 namespace LightGreen.Systems
 {
@@ -19,7 +20,7 @@ namespace LightGreen.Systems
     /// own. The lens effects (flare, depth of field, vignette, chromatic aberration, distortion) are off while VR is
     /// running.
     /// </summary>
-    internal sealed class VolumeLayer : IFeature
+    internal sealed class VolumeLayer : IFeature, IMapAware
     {
         private readonly EnvironmentController _env;
         private readonly PhotoFilter _filter;
@@ -43,6 +44,18 @@ namespace LightGreen.Systems
         }
 
         public void Restore() => Disable();
+
+        public void OnBiomeChanged()
+        {
+            _courseRead = false;
+            _nextCourseCheck = 0f;
+        }
+
+        public void OnHoleChanged()
+        {
+            _courseRead = false;
+            _nextCourseCheck = 0f;
+        }
 
         private const float MainPriority = 2000f;
         private const float CameraPriority = 2001f;
@@ -88,12 +101,19 @@ namespace LightGreen.Systems
         private float _courseBloomThreshold = 0.9f, _courseBloomIntensity;
 
         // The game's own values (baseVolume layered under courseVolume), which grading adds to.
-        private static readonly FieldInfo BaseVolumeField = AccessTools.Field(typeof(PostProcessingManager), "baseVolume");
-        private static readonly FieldInfo CourseVolumeField = AccessTools.Field(typeof(PostProcessingManager), "courseVolume");
+        private static readonly AccessTools.FieldRef<PostProcessingManager, UnityEngine.Rendering.Volume> BaseVolumeRef = TryBindVolume("baseVolume");
+        private static readonly AccessTools.FieldRef<PostProcessingManager, UnityEngine.Rendering.Volume> CourseVolumeRef = TryBindVolume("courseVolume");
         private VolumeProfile _baseProfile;
         private VolumeProfile _courseProfile;
         private float _courseContrast, _courseSaturation, _courseExposure, _courseTemperature, _courseTint, _courseVignette;
         private bool _courseRead;
+        private float _nextCourseCheck;
+
+        private static AccessTools.FieldRef<PostProcessingManager, UnityEngine.Rendering.Volume> TryBindVolume(string fieldName)
+        {
+            try { return AccessTools.FieldRefAccess<PostProcessingManager, UnityEngine.Rendering.Volume>(fieldName); }
+            catch (Exception) { return null; }
+        }
 
         private float _dofWeight;
         private float _focusDistance = 20f;
@@ -370,22 +390,25 @@ namespace LightGreen.Systems
         /// <summary>The game's own grading (baseVolume layered under courseVolume), so LightGreen's adds to it.</summary>
         private void ReadCourseIfChanged()
         {
+            if (_courseRead && Time.unscaledTime < _nextCourseCheck) return;
+            _nextCourseCheck = Time.unscaledTime + 1.5f;
+
             VolumeProfile baseProfile = null;
             VolumeProfile profile = null;
             try
             {
                 if (PostProcessingManager.HasInstance && PostProcessingManager.Instance != null)
                 {
-                    if (BaseVolumeField != null)
+                    if (BaseVolumeRef != null)
                     {
-                        var baseVol = BaseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
+                        UnityEngine.Rendering.Volume baseVol = BaseVolumeRef(PostProcessingManager.Instance);
                         // Match URP's Volume.profileRef without triggering Volume.profile's lazy ScriptableObject creation.
                         if (baseVol != null && baseVol.enabled)
                             baseProfile = baseVol.HasInstantiatedProfile() ? baseVol.profile : baseVol.sharedProfile;
                     }
-                    if (CourseVolumeField != null)
+                    if (CourseVolumeRef != null)
                     {
-                        var courseVol = CourseVolumeField.GetValue(PostProcessingManager.Instance) as UnityEngine.Rendering.Volume;
+                        UnityEngine.Rendering.Volume courseVol = CourseVolumeRef(PostProcessingManager.Instance);
                         if (courseVol != null && courseVol.enabled)
                             profile = courseVol.HasInstantiatedProfile() ? courseVol.profile : courseVol.sharedProfile;
                     }
