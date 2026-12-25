@@ -63,6 +63,7 @@ namespace LightGreen.Systems
         private SphericalHarmonicsL2 _stockProbe;
         private bool _ambientChanged;
         private Vector4 _lastSkyKey;
+        private bool _hasAmbientKey;
         private float _nextAmbientRefresh;
         private SkyState _lastSkyState;
         private bool _hasSkyState;
@@ -114,6 +115,7 @@ namespace LightGreen.Systems
             _fogColor = fogColor;
             _stockProbe = RenderSettings.ambientProbe;
             _hasSkyState = false;
+            _hasAmbientKey = false;
             HorizonColor = sky != null && sky.HasProperty("_HorizonColor") ? sky.GetColor("_HorizonColor") : fogColor;
         }
 
@@ -130,6 +132,7 @@ namespace LightGreen.Systems
             if (sky == null)
             {
                 _skyBrightnessDelta = _horizonBrightnessDelta = 0f;
+                HorizonColor = new Color(_fogColor.r * env.LightScale, _fogColor.g * env.LightScale, _fogColor.b * env.LightScale, _fogColor.a);
                 return;
             }
 
@@ -376,9 +379,10 @@ namespace LightGreen.Systems
             Color tint = env.Current.ambientTint;
 
             var key = new Vector4(skyDelta, horizonDelta, scale, tint.r + tint.g * 3.1f + tint.b * 7.3f);
-            bool unchanged = (key - _lastSkyKey).sqrMagnitude < 1e-8f;
+            bool unchanged = _hasAmbientKey && (key - _lastSkyKey).sqrMagnitude < 1e-8f;
             if (unchanged && (!_ambientChanged || Time.unscaledTime < _nextAmbientRefresh)) return;
             _lastSkyKey = key;
+            _hasAmbientKey = true;
             _nextAmbientRefresh = Time.unscaledTime + 2f; // re-assert now and then in case the engine resets it
 
             bool stock = Mathf.Abs(skyDelta) < 1e-4f && Mathf.Abs(horizonDelta) < 1e-4f &&
@@ -428,6 +432,7 @@ namespace LightGreen.Systems
             if (sameScene && _ambientChanged) RenderSettings.ambientProbe = _stockProbe;
             _ambientChanged = false;
             _lastSkyKey = Vector4.zero;
+            _hasAmbientKey = false;
             _hasSkyState = false;
             _material = null;
         }

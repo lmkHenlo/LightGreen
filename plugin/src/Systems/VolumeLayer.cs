@@ -313,7 +313,7 @@ namespace LightGreen.Systems
             if (target > 0f && cam != null)
             {
                 Transform t = cam.transform;
-                float wanted = Physics.Raycast(t.position, t.forward, out RaycastHit hit, 1500f, ~0, QueryTriggerInteraction.Ignore)
+                float wanted = Physics.Raycast(t.position, t.forward, out RaycastHit hit, 1500f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                     ? hit.distance : 200f;
                 _focusDistance = Mathf.Lerp(_focusDistance, wanted, 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime));
                 _dof.focusDistance.Override(Mathf.Max(0.1f, _focusDistance));
