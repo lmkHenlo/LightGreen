@@ -196,7 +196,27 @@ namespace LightGreen.Systems
                 }
             }
 
-            if (_live.Count == 0 && _generations.Count > 1024) _generations.Clear();
+            if (_generations.Count > _genPruneAt) PruneGenerations();
+        }
+
+        private int _genPruneAt = 1024;
+        private readonly Dictionary<int, int> _liveGens = new Dictionary<int, int>();
+
+        private void PruneGenerations()
+        {
+            if (_live.Count == 0)
+            {
+                _generations.Clear();
+                _genPruneAt = 1024;
+                return;
+            }
+            _liveGens.Clear();
+            foreach (Entry e in _live)
+                if (_generations.TryGetValue(e.Id, out int g)) _liveGens[e.Id] = g;
+            _generations.Clear();
+            foreach (KeyValuePair<int, int> pair in _liveGens) _generations[pair.Key] = pair.Value;
+            _liveGens.Clear();
+            _genPruneAt = Mathf.Max(1024, _generations.Count * 2);
         }
 
         private void PruneChanged()
@@ -225,16 +245,27 @@ namespace LightGreen.Systems
                 if (_buffer.Length < root.particleCount)
                     _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(root.particleCount)];
                 int n = root.GetParticles(_buffer);
-                for (int i = 0; i < n; i++)
+                if (n == 0)
                 {
-                    ParticleSystem.Particle p = _buffer[i];
-                    if (p.remainingLifetime > seconds)
-                    {
-                        p.remainingLifetime = seconds;
-                        _buffer[i] = p;
-                    }
+                    // Explosion spawned this frame before PreLateUpdate emitted its burst: clamp startLifetime so
+                    // it doesn't stay checked out of the VFX pool for up to 180 s after the decal fades.
+                    var main = root.main;
+                    if (main.startLifetime.constantMax > seconds)
+                        main.startLifetime = new ParticleSystem.MinMaxCurve(seconds);
                 }
-                root.SetParticles(_buffer, n);
+                else
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        ParticleSystem.Particle p = _buffer[i];
+                        if (p.remainingLifetime > seconds)
+                        {
+                            p.remainingLifetime = seconds;
+                            _buffer[i] = p;
+                        }
+                    }
+                    root.SetParticles(_buffer, n);
+                }
             }
             if (e.Decal != null && DecalDuration != null && DecalTimer != null)
             {
@@ -260,6 +291,8 @@ namespace LightGreen.Systems
             foreach (Entry e in _live)
                 if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
+            _generations.Clear();
+            _genPruneAt = 1024;
             _loggedFirst = false;
             _loggedCap = false;
         }

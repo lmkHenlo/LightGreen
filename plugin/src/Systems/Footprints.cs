@@ -365,8 +365,28 @@ namespace LightGreen.Systems
                 }
             }
 
-            // Pooled effects the game destroys leave their ids behind; forget them once nothing is tracked.
-            if (_live.Count == 0 && _generations.Count > 2048) _generations.Clear();
+            // Pooled effects the game destroys leave their ids behind; bound _generations even under continuous activity.
+            if (_generations.Count > _genPruneAt) PruneGenerations();
+        }
+
+        private int _genPruneAt = 2048;
+        private readonly Dictionary<int, int> _liveGens = new Dictionary<int, int>();
+
+        private void PruneGenerations()
+        {
+            if (_live.Count == 0)
+            {
+                _generations.Clear();
+                _genPruneAt = 2048;
+                return;
+            }
+            _liveGens.Clear();
+            foreach (Entry e in _live)
+                if (_generations.TryGetValue(e.Id, out int g)) _liveGens[e.Id] = g;
+            _generations.Clear();
+            foreach (KeyValuePair<int, int> pair in _liveGens) _generations[pair.Key] = pair.Value;
+            _liveGens.Clear();
+            _genPruneAt = Mathf.Max(2048, _generations.Count * 2);
         }
 
         private void PruneChanged()
@@ -397,6 +417,13 @@ namespace LightGreen.Systems
                 if (_buffer.Length < ps.particleCount) _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(ps.particleCount)];
                 ParticleSystem.Particle[] buffer = _buffer;
                 int n = ps.GetParticles(buffer);
+                if (n == 0)
+                {
+                    var main = ps.main;
+                    if (main.startLifetime.constantMax > life)
+                        main.startLifetime = new ParticleSystem.MinMaxCurve(life);
+                    continue;
+                }
                 for (int i = 0; i < n; i++)
                 {
                     ParticleSystem.Particle p = buffer[i];
@@ -421,6 +448,8 @@ namespace LightGreen.Systems
             foreach (Entry e in _live)
                 if (!Finished(e)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
+            _generations.Clear();
+            _genPruneAt = 2048;
             _printsByEffect.Clear();
             _loggedFirst = false;
             _loggedCap = false;
@@ -434,6 +463,8 @@ namespace LightGreen.Systems
             foreach (Entry e in _live)
                 if (!Finished(e)) FadeOut(e.Effect, TrimFadeSeconds);
             _live.Clear();
+            _generations.Clear();
+            _genPruneAt = 2048;
             _printsByEffect.Clear();
         }
 

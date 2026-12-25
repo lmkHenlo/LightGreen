@@ -68,15 +68,23 @@ namespace LightGreen.Systems
 
         private void Splash(Camera camera, float strength, Color color)
         {
-            if (camera == null || !EnsureSplashes()) return;
+            if (camera == null)
+            {
+                StopSplashes();
+                return;
+            }
+            if (!EnsureSplashes()) return;
             if (!_splashes.gameObject.activeSelf)
             {
                 _splashes.gameObject.SetActive(true);
                 _splashes.Play();
             }
             _splashDebt += SplashesPerSecond * strength * Time.deltaTime;
-            int count = Mathf.Min(Mathf.FloorToInt(_splashDebt), 60);
-            _splashDebt -= Mathf.FloorToInt(_splashDebt);
+            int want = Mathf.FloorToInt(_splashDebt);
+            _splashDebt -= want;
+            int room = (_splashes.main.maxParticles - _splashes.particleCount) / 3;
+            if (room <= 0) return;
+            int count = Mathf.Min(want, Mathf.Min(60, room));
 
             Vector3 eye = camera.transform.position;
             var emit = new ParticleSystem.EmitParams { startColor = new Color(color.r, color.g, color.b, 0.6f) };

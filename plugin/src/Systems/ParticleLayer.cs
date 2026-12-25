@@ -64,6 +64,9 @@ namespace LightGreen.Systems
 
         private readonly Spec[] _specs;
         private readonly string _rootName;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+
         private GameObject _root;
         private readonly List<ParticleSystem> _systems = new List<ParticleSystem>();
         private readonly List<Material> _materials = new List<Material>();
@@ -118,13 +121,14 @@ namespace LightGreen.Systems
                 if (densityChanged) _counts[i] = SetDensity(ps, spec, density);
 
                 var velocity = ps.velocityOverLifetime;
-                velocity.x = new ParticleSystem.MinMaxCurve(wind.x * 0.8f, wind.x * 1.2f);
-                velocity.y = new ParticleSystem.MinMaxCurve(-spec.Fall * 1.25f, -spec.Fall * 0.75f);
-                velocity.z = new ParticleSystem.MinMaxCurve(wind.y * 0.8f, wind.y * 1.2f);
+                float wx0 = wind.x * 0.8f, wx1 = wind.x * 1.2f;
+                float wz0 = wind.y * 0.8f, wz1 = wind.y * 1.2f;
+                velocity.x = new ParticleSystem.MinMaxCurve(Mathf.Min(wx0, wx1), Mathf.Max(wx0, wx1));
+                velocity.z = new ParticleSystem.MinMaxCurve(Mathf.Min(wz0, wz1), Mathf.Max(wz0, wz1));
 
                 Color c = color;
                 c.a *= spec.Alpha;
-                _materials[i].SetColor("_BaseColor", c);
+                _materials[i].SetColor(BaseColorId, c);
 
                 if (cut)
                 {
@@ -180,6 +184,13 @@ namespace LightGreen.Systems
             if (_root != null) return true;
             Material source = Source();
             if (source == null) return false;
+
+            // Clean up any leftover lists/materials if _root was destroyed externally.
+            for (int i = 0; i < _materials.Count; i++)
+                if (_materials[i] != null) Object.Destroy(_materials[i]);
+            _systems.Clear();
+            _materials.Clear();
+            _counts.Clear();
 
             _root = new GameObject(_rootName) { hideFlags = HideFlags.DontSave };
             Object.DontDestroyOnLoad(_root);
@@ -240,7 +251,7 @@ namespace LightGreen.Systems
             velocity.enabled = true;
             velocity.space = ParticleSystemSimulationSpace.World;
             velocity.x = new ParticleSystem.MinMaxCurve(0f, 0f);
-            velocity.y = new ParticleSystem.MinMaxCurve(-spec.Fall, -spec.Fall);
+            velocity.y = new ParticleSystem.MinMaxCurve(-spec.Fall * 1.25f, -spec.Fall * 0.75f);
             velocity.z = new ParticleSystem.MinMaxCurve(0f, 0f);
 
             if (spec.Sway > 0f)
@@ -365,9 +376,10 @@ namespace LightGreen.Systems
             _source.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
             _source.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             _source.SetFloat("_ZWrite", 0f);
+            _source.SetOverrideTag("RenderType", "Transparent");
             _source.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             _fallbackDot = SoftDot();
-            _source.SetTexture("_BaseMap", _fallbackDot);
+            _source.SetTexture(BaseMapId, _fallbackDot);
             Log("URP's particle shader with a soft dot (the game's particle material wasn't found)");
             return _source;
         }

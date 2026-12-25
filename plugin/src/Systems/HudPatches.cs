@@ -47,6 +47,7 @@ namespace LightGreen.Systems
         private static readonly PatchGuard NameTagGuard = new PatchGuard("HUD name tags");
         private static readonly PatchGuard PopupGuard = new PatchGuard("HUD pop-up words");
         private static readonly HashSet<Transform> ScaledMarkers = new HashSet<Transform>();
+        private static int _markerPruneAt = 256;
 
         internal static bool HasScaledMarkers => ScaledMarkers.Count > 0;
 
@@ -56,6 +57,14 @@ namespace LightGreen.Systems
             foreach (Transform transform in ScaledMarkers)
                 if (transform != null) transform.localScale = Vector3.one;
             ScaledMarkers.Clear();
+            _markerPruneAt = 256;
+        }
+
+        /// <summary>Drops destroyed or pooled-inactive markers on hole/biome changes.</summary>
+        internal static void PruneMarkers()
+        {
+            ScaledMarkers.RemoveWhere(t => t == null || !t.gameObject.activeInHierarchy);
+            _markerPruneAt = Math.Max(256, ScaledMarkers.Count * 2);
         }
 
         /// <summary>The markers: the game sizes them by their rectangle and keeps their scale at 1; this sets the scale.</summary>
@@ -83,7 +92,11 @@ namespace LightGreen.Systems
                     }
                     ScaledMarkers.Add(transform);
                     if (transform.localScale.x != k || transform.localScale.y != k) transform.localScale = new Vector3(k, k, k);
-                    if (ScaledMarkers.Count > 256) ScaledMarkers.RemoveWhere(t => t == null);
+                    if (ScaledMarkers.Count > _markerPruneAt)
+                    {
+                        ScaledMarkers.RemoveWhere(t => t == null);
+                        _markerPruneAt = Math.Max(256, ScaledMarkers.Count * 2);
+                    }
                 }
                 catch (Exception e)
                 {

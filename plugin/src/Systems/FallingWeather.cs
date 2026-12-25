@@ -1,3 +1,5 @@
+using System;
+using HarmonyLib;
 using LightGreen.Core;
 using UnityEngine;
 
@@ -15,6 +17,40 @@ namespace LightGreen.Systems
         private readonly WeatherKind _kind;
         private readonly string _logKey;
         private Vector2 _wind;
+        private float _lastStrength;
+        private Color _lastColor;
+        private bool _activeThisFrame;
+
+        private static FallingWeather _activeInstance;
+        internal static bool CameraHooked;
+
+        /// <summary>Syncs active weather emitter transforms after CameraModuleController moves the camera in OnPostLateBUpdate.</summary>
+        [HarmonyPatch(typeof(CameraModuleController), nameof(CameraModuleController.OnPostLateBUpdate))]
+        internal static class CameraPostPatch
+        {
+            internal static readonly PatchGuard Guard = new PatchGuard("Weather camera sync hook");
+
+            private static void Postfix()
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    FallingWeather active = _activeInstance;
+                    if (active == null || !active._activeThisFrame) return;
+                    active.SyncAfterCamera();
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
+        internal static void ResetStatics()
+        {
+            _activeInstance = null;
+            CameraHooked = false;
+        }
 
         /// <summary>The particles, created lazily the first time this weather runs.</summary>
         protected ParticleLayer Layer { get; private set; }
@@ -40,14 +76,28 @@ namespace LightGreen.Systems
             _wind = Vector2.MoveTowards(_wind, WindTarget(), Time.deltaTime * 0.5f);
             Color color = ColorAt(Mathf.Clamp01(Environment.SceneDarkness));
             color.a = 1f;
+            _lastStrength = strength;
+            _lastColor = color;
+            _activeThisFrame = true;
+            _activeInstance = this;
 
             if (Layer == null) Layer = CreateLayer();
             if (Layer == null) return;
+
+            // When CameraPostPatch is active, defer emitter placement & cut-refill until right after
+            // CameraModuleController.OnPostLateBUpdate() so particles never lag 1 frame behind camera cuts.
+            if (!CameraHooked || CameraPostPatch.Guard.Broken)
+                SyncAfterCamera();
+        }
+
+        private void SyncAfterCamera()
+        {
+            if (Layer == null) return;
             Camera camera = GameManager.Camera;
             bool wasRunning = Layer.Running;
-            Layer.Update(camera, strength, color, _wind);
-            if (!wasRunning && Layer.Running) Plugin.LogChange(_logKey, $"{Name}: on, strength {strength:0.##}.");
-            AfterFall(camera, strength, color);
+            Layer.Update(camera, _lastStrength, _lastColor, _wind);
+            if (!wasRunning && Layer.Running) Plugin.LogChange(_logKey, $"{Name}: on, strength {_lastStrength:0.##}.");
+            AfterFall(camera, _lastStrength, _lastColor);
         }
 
         /// <summary>Builds this weather's particle layer (and any procedural textures) when first needed.</summary>
@@ -64,7 +114,12 @@ namespace LightGreen.Systems
         {
         }
 
-        public virtual void Restore() => Layer?.Stop();
+        public virtual void Restore()
+        {
+            _activeThisFrame = false;
+            if (ReferenceEquals(_activeInstance, this)) _activeInstance = null;
+            Layer?.Stop();
+        }
 
         internal virtual void Destroy()
         {
