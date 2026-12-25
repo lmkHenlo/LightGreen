@@ -4,8 +4,8 @@ using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
 using LightGreen.Core;
-using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace LightGreen.Systems
 {
@@ -153,7 +153,17 @@ namespace LightGreen.Systems
         private static readonly Quaternion BrakeCenterRot = Quaternion.Euler(-20f, 0f, 0f);
         private static readonly int EmissiveTexId = Shader.PropertyToID("_EmissiveTex");
         private static readonly int BurningEnableId = Shader.PropertyToID("_BurningEnable");
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int SurfaceId = Shader.PropertyToID("_Surface");
+        private static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
+        private static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
+        private static readonly int SrcBlendAlphaId = Shader.PropertyToID("_SrcBlendAlpha");
+        private static readonly int DstBlendAlphaId = Shader.PropertyToID("_DstBlendAlpha");
+        private static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
+        private static readonly int CullId = Shader.PropertyToID("_Cull");
         private const string EmissiveKeyword = "_EMISSIVEENABLE_ON";
+        private const string UnlitShaderName = "Universal Render Pipeline/Unlit";
         /// <summary>Remote carts within this many metres of the camera get both headlights; farther, one centred beam.</summary>
         private const float DualBeamDistance = 60f;
         private const float DualRearDistance = 45f;
@@ -338,8 +348,11 @@ namespace LightGreen.Systems
         private readonly List<ItemBoxState> _itemBoxes = new List<ItemBoxState>();
         private readonly List<MineState> _mines = new List<MineState>();
         private readonly MaterialPropertyBlock _cartLensBlock = new MaterialPropertyBlock();
-        private Texture2D _cartTailEmissive;
-        private Texture2D _cartBrakeEmissive;
+        private RenderTexture _cartTailEmissive;
+        private RenderTexture _cartBrakeEmissive;
+        private Texture2D _cartTailPatch;
+        private Texture2D _cartBrakePatch;
+        private Material _cartLensMat;
         private bool _cartLensFailed;
         private readonly bool[] _subFailed = new bool[9];
 
@@ -1058,118 +1071,132 @@ namespace LightGreen.Systems
 
         private void EnsureCartLensTextures(Texture srcTex)
         {
-            if (_cartTailEmissive != null || _cartLensFailed || srcTex == null) return;
-            const int size = 512;
-            RenderTexture rt = null;
+            if (_cartLensFailed || srcTex == null) return;
+            if (_cartTailEmissive != null && _cartBrakeEmissive != null &&
+                _cartTailEmissive.IsCreated() && _cartBrakeEmissive.IsCreated())
+                return;
+
+            // Release stale targets if a GPU device reset / Alt-Tab invalidated them.
+            if (_cartTailEmissive != null) { _cartTailEmissive.Release(); UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
+            if (_cartBrakeEmissive != null) { _cartBrakeEmissive.Release(); UnityEngine.Object.Destroy(_cartBrakeEmissive); _cartBrakeEmissive = null; }
+
+            const int size = TextureArt.CartLensAtlasSize;
             RenderTexture prev = RenderTexture.active;
-            Texture2D temp = null;
-            Texture2D tailTex = null;
-            Texture2D brakeTex = null;
+            RenderTexture tailRt = null;
+            RenderTexture brakeRt = null;
             try
             {
-                rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                Graphics.Blit(srcTex, rt);
-                RenderTexture.active = rt;
-                temp = new Texture2D(size, size, TextureFormat.RGBA32, false, linear: false);
-                temp.ReadPixels(new Rect(0, 0, size, size), 0, 0);
-                temp.Apply(false, false);
-
-                // Read 1 MB raw RGBA32 directly instead of allocating 3 x 4.2 MB LOH Color[] arrays.
-                NativeArray<Color32> srcRaw = temp.GetRawTextureData<Color32>();
-                tailTex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
+                if (_cartLensMat == null)
                 {
-                    wrapMode = TextureWrapMode.Repeat,
-                    filterMode = FilterMode.Bilinear,
-                    hideFlags = HideFlags.DontSave,
-                };
-                brakeTex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
-                {
-                    wrapMode = TextureWrapMode.Repeat,
-                    filterMode = FilterMode.Bilinear,
-                    hideFlags = HideFlags.DontSave,
-                };
-                NativeArray<ushort> tailRaw = tailTex.GetRawTextureData<ushort>();
-                NativeArray<ushort> brakeRaw = brakeTex.GetRawTextureData<ushort>();
-                ushort oneHalf = Mathf.FloatToHalf(1f);
-
-                // Exact UV island of both rear taillight lenses on Golf_Cart_01 (right side wraps negative U via Repeat).
-                const float uCenter = 0.8805f, uHalf = 0.0195f;
-                const float vCenter = 0.8035f, vHalf = 0.0215f;
-                Color tailOuter = new Color(0.95f, 0.045f, 0.015f, 1f);
-                Color tailCore = new Color(1.85f, 0.22f, 0.05f, 1f);
-                Color brakeOuter = new Color(4.2f, 0.35f, 0.12f, 1f);
-                Color brakeCore = new Color(8.5f, 1.85f, 0.72f, 1f);
-
-                for (int i = 0; i < srcRaw.Length; i++)
-                {
-                    Color32 c32 = srcRaw[i];
-                    ushort hr = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.r * (1f / 255f)));
-                    ushort hg = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.g * (1f / 255f)));
-                    ushort hb = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.b * (1f / 255f)));
-                    int o = i * 4;
-                    tailRaw[o] = hr; tailRaw[o + 1] = hg; tailRaw[o + 2] = hb; tailRaw[o + 3] = oneHalf;
-                    brakeRaw[o] = hr; brakeRaw[o + 1] = hg; brakeRaw[o + 2] = hb; brakeRaw[o + 3] = oneHalf;
-                }
-
-                for (int y = 399; y <= 424; y++)
-                {
-                    float v = (y + 0.5f) / size;
-                    float ny = (v - vCenter) / vHalf;
-                    float nyAbs = Mathf.Abs(ny);
-                    float ny4 = nyAbs * nyAbs;
-                    ny4 *= ny4;
-                    int row = y * size;
-                    for (int x = 439; x <= 463; x++)
+                    Shader shader = Shader.Find(UnlitShaderName);
+                    if (shader == null)
                     {
-                        float u = (x + 0.5f) / size;
-                        float nx = (u - uCenter) / uHalf;
-                        float nxAbs = Mathf.Abs(nx);
-                        float nx4 = nxAbs * nxAbs;
-                        nx4 *= nx4;
-                        float box = Mathf.Pow(nx4 + ny4, 0.25f);
-                        float mask = 1f - Mathf.SmoothStep(0.72f, 1.0f, box);
-                        if (mask <= 0f) continue;
-
-                        float r = Mathf.Sqrt(nx * nx + ny * ny);
-                        float core = Mathf.Clamp01(1f - r * 0.85f);
-                        core *= core;
-
-                        int idx = row + x;
-                        Color32 c32 = srcRaw[idx];
-                        float er = Mathf.GammaToLinearSpace(c32.r * (1f / 255f));
-                        float eg = Mathf.GammaToLinearSpace(c32.g * (1f / 255f));
-                        float eb = Mathf.GammaToLinearSpace(c32.b * (1f / 255f));
-                        Color t = Color.Lerp(tailOuter, tailCore, core) * mask;
-                        Color b = Color.Lerp(brakeOuter, brakeCore, core) * mask;
-                        int o = idx * 4;
-                        tailRaw[o] = Mathf.FloatToHalf(Mathf.Max(er, t.r));
-                        tailRaw[o + 1] = Mathf.FloatToHalf(Mathf.Max(eg, t.g));
-                        tailRaw[o + 2] = Mathf.FloatToHalf(Mathf.Max(eb, t.b));
-                        brakeRaw[o] = Mathf.FloatToHalf(Mathf.Max(er, b.r));
-                        brakeRaw[o + 1] = Mathf.FloatToHalf(Mathf.Max(eg, b.g));
-                        brakeRaw[o + 2] = Mathf.FloatToHalf(Mathf.Max(eb, b.b));
+                        _cartLensFailed = true;
+                        CoreLog.FailedOnce("cart:lens-shader", $"Couldn't find shader '{UnlitShaderName}' for cart taillight lenses", null);
+                        return;
                     }
+                    _cartLensMat = new Material(shader)
+                    {
+                        name = "LightGreen Cart Lens Composite",
+                        hideFlags = HideFlags.HideAndDontSave,
+                    };
+                    _cartLensMat.SetFloat(SurfaceId, 1f);
+                    _cartLensMat.SetFloat(SrcBlendId, (float)BlendMode.One);
+                    _cartLensMat.SetFloat(DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
+                    _cartLensMat.SetFloat(SrcBlendAlphaId, (float)BlendMode.One);
+                    _cartLensMat.SetFloat(DstBlendAlphaId, (float)BlendMode.OneMinusSrcAlpha);
+                    _cartLensMat.SetFloat(ZWriteId, 0f);
+                    _cartLensMat.SetFloat(CullId, (float)CullMode.Off);
+                    _cartLensMat.SetColor(BaseColorId, Color.white);
                 }
 
-                tailTex.Apply(false, makeNoLongerReadable: true);
-                brakeTex.Apply(false, makeNoLongerReadable: true);
-                _cartTailEmissive = tailTex;
-                _cartBrakeEmissive = brakeTex;
-                tailTex = null;
-                brakeTex = null;
+                if (_cartTailPatch == null)
+                    _cartTailPatch = CreateCartLensPatchTexture("LightGreen Cart Tail Patch", braking: false);
+                if (_cartBrakePatch == null)
+                    _cartBrakePatch = CreateCartLensPatchTexture("LightGreen Cart Brake Patch", braking: true);
+
+                tailRt = CreateCartLensTarget("LightGreen Cart Tail Emissive", size);
+                brakeRt = CreateCartLensTarget("LightGreen Cart Brake Emissive", size);
+
+                // Pure GPU copy (hardware sRGB -> linear ARGBHalf) + single 25x26 HDR quad composite: zero ReadPixels.
+                Graphics.Blit(srcTex, tailRt);
+                CompositeCartLensPatch(tailRt, _cartTailPatch, size);
+
+                Graphics.Blit(srcTex, brakeRt);
+                CompositeCartLensPatch(brakeRt, _cartBrakePatch, size);
+
+                _cartTailEmissive = tailRt;
+                _cartBrakeEmissive = brakeRt;
+                tailRt = null;
+                brakeRt = null;
             }
             catch (Exception e)
             {
                 _cartLensFailed = true;
-                if (tailTex != null) UnityEngine.Object.Destroy(tailTex);
-                if (brakeTex != null) UnityEngine.Object.Destroy(brakeTex);
+                if (tailRt != null) { tailRt.Release(); UnityEngine.Object.Destroy(tailRt); }
+                if (brakeRt != null) { brakeRt.Release(); UnityEngine.Object.Destroy(brakeRt); }
                 CoreLog.FailedOnce("cart:lens", "Couldn't build golf cart tail light lens textures", e);
             }
             finally
             {
                 RenderTexture.active = prev;
-                if (rt != null) RenderTexture.ReleaseTemporary(rt);
-                if (temp != null) UnityEngine.Object.Destroy(temp);
+            }
+        }
+
+        private static Texture2D CreateCartLensPatchTexture(string name, bool braking)
+        {
+            var tex = new Texture2D(TextureArt.CartLensWidth, TextureArt.CartLensHeight, TextureFormat.RGBAHalf, false, linear: true)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Point,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            tex.SetPixels(TextureArt.BuildCartLensPatch(braking));
+            tex.Apply(false, makeNoLongerReadable: true);
+            return tex;
+        }
+
+        private static RenderTexture CreateCartLensTarget(string name, int size)
+        {
+            var rt = new RenderTexture(size, size, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                useMipMap = false,
+                autoGenerateMips = false,
+                hideFlags = HideFlags.DontSave,
+            };
+            rt.Create();
+            return rt;
+        }
+
+        private void CompositeCartLensPatch(RenderTexture target, Texture2D patch, int size)
+        {
+            RenderTexture.active = target;
+            _cartLensMat.SetTexture(BaseMapId, patch);
+            Matrix4x4 proj = GL.GetGPUProjectionMatrix(Matrix4x4.Ortho(0f, size, 0f, size, -1f, 1f), renderIntoTexture: true);
+            GL.PushMatrix();
+            try
+            {
+                GL.LoadProjectionMatrix(proj);
+                GL.modelview = Matrix4x4.identity;
+                if (!_cartLensMat.SetPass(0)) return;
+                float x0 = TextureArt.CartLensMinX;
+                float x1 = TextureArt.CartLensMaxX + 1;
+                float y0 = TextureArt.CartLensMinY;
+                float y1 = TextureArt.CartLensMaxY + 1;
+                GL.Begin(GL.QUADS);
+                GL.TexCoord2(0f, 0f); GL.Vertex3(x0, y0, 0f);
+                GL.TexCoord2(1f, 0f); GL.Vertex3(x1, y0, 0f);
+                GL.TexCoord2(1f, 1f); GL.Vertex3(x1, y1, 0f);
+                GL.TexCoord2(0f, 1f); GL.Vertex3(x0, y1, 0f);
+                GL.End();
+            }
+            finally
+            {
+                GL.PopMatrix();
             }
         }
 
@@ -1188,10 +1215,10 @@ namespace LightGreen.Systems
             }
             Texture matTex = mat.GetTexture(EmissiveTexId);
             if (matTex != null && matTex != _cartTailEmissive && matTex != _cartBrakeEmissive)
-            {
                 state.OrigEmissiveTex = matTex;
-                EnsureCartLensTextures(matTex);
-            }
+            Texture srcTex = state.OrigEmissiveTex != null ? state.OrigEmissiveTex : matTex;
+            if (srcTex != null && srcTex != _cartTailEmissive && srcTex != _cartBrakeEmissive)
+                EnsureCartLensTextures(srcTex);
             Texture wanted = braking ? _cartBrakeEmissive : _cartTailEmissive;
             if (wanted == null) return;
             state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
@@ -1952,8 +1979,11 @@ namespace LightGreen.Systems
             ClearTracked();
             _carts.Clear();
             _itemBoxes.Clear();
-            if (_cartTailEmissive != null) { UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
-            if (_cartBrakeEmissive != null) { UnityEngine.Object.Destroy(_cartBrakeEmissive); _cartBrakeEmissive = null; }
+            if (_cartTailEmissive != null) { _cartTailEmissive.Release(); UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
+            if (_cartBrakeEmissive != null) { _cartBrakeEmissive.Release(); UnityEngine.Object.Destroy(_cartBrakeEmissive); _cartBrakeEmissive = null; }
+            if (_cartTailPatch != null) { UnityEngine.Object.Destroy(_cartTailPatch); _cartTailPatch = null; }
+            if (_cartBrakePatch != null) { UnityEngine.Object.Destroy(_cartBrakePatch); _cartBrakePatch = null; }
+            if (_cartLensMat != null) { UnityEngine.Object.Destroy(_cartLensMat); _cartLensMat = null; }
             _cartLensFailed = false;
         }
     }

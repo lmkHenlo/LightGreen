@@ -41,6 +41,7 @@ namespace LightGreen.Tests
             PresetIndex();
             Skylines();
             FaultIsolation();
+            CartLensPatch();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -805,6 +806,49 @@ namespace LightGreen.Tests
             Check(!guard.Broken, "PatchGuard starts unbroken");
             guard.Fail(new Exception("fail"));
             Check(guard.Broken, "PatchGuard latches Broken after Fail");
+        }
+
+        private static void CartLensPatch()
+        {
+            const int w = TextureArt.CartLensWidth;
+            const int h = TextureArt.CartLensHeight;
+            Check(w == 25 && h == 26, "Cart lens patch dimensions are 25x26");
+
+            Color[] tail = TextureArt.BuildCartLensPatch(braking: false);
+            Color[] brake = TextureArt.BuildCartLensPatch(braking: true);
+            Check(tail.Length == w * h && brake.Length == w * h, "Cart lens patches contain 650 pixels");
+
+            int[] corners = { 0, w - 1, (h - 1) * w, h * w - 1 };
+            bool cornersZero = true;
+            foreach (int c in corners)
+            {
+                if (tail[c].a != 0f || tail[c].r != 0f || tail[c].g != 0f || tail[c].b != 0f ||
+                    brake[c].a != 0f || brake[c].r != 0f || brake[c].g != 0f || brake[c].b != 0f)
+                    cornersZero = false;
+            }
+            Check(cornersZero, "Cart lens patch corners have zero alpha and zero RGB so surrounding atlas stays untouched");
+
+            int center = (h / 2) * w + (w / 2);
+            Check(tail[center].a > 0.24f && tail[center].a <= 0.281f && Near(tail[center].a, brake[center].a),
+                $"Cart lens patch center matches v0.6.0 mask curve (a={tail[center].a:F3})");
+            Check(tail[center].r >= 0.40f && tail[center].r <= 0.55f, $"Tail center HDR red matches v0.6.0 ({tail[center].r:F3})");
+            Check(brake[center].r >= 1.9f && brake[center].r <= 2.5f, $"Brake center HDR red matches v0.6.0 ({brake[center].r:F3})");
+            Check(brake[center].r > tail[center].r * 4f, "Brake lens core is significantly brighter HDR than tail lens core");
+
+            bool allValid = true;
+            for (int i = 0; i < tail.Length; i++)
+            {
+                Color t = tail[i];
+                Color b = brake[i];
+                if (t.a < 0f || t.a > 1f || b.a < 0f || b.a > 1f ||
+                    float.IsNaN(t.r) || float.IsInfinity(t.r) || t.r < 0f || t.g < 0f || t.b < 0f ||
+                    float.IsNaN(b.r) || float.IsInfinity(b.r) || b.r < 0f || b.g < 0f || b.b < 0f)
+                {
+                    allValid = false;
+                    break;
+                }
+            }
+            Check(allValid, "All cart lens patch pixels have valid finite non-negative HDR RGB and [0,1] alpha");
         }
     }
 }
