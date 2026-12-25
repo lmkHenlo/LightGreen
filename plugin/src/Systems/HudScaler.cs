@@ -43,6 +43,9 @@ namespace LightGreen.Systems
         /// <summary>Whether ToggleKey is in a no-HUD mode (hides all HUD groups; Chat stays visible only while a LightGreen notice fades out).</summary>
         internal static bool HideAll { get; private set; }
 
+        /// <summary>Cached once per frame in <see cref="SetState"/> / <see cref="OnWillRenderCanvases"/> so per-marker hooks skip O(31) config scans.</summary>
+        internal static bool HasAnyOverrideCached { get; private set; }
+
         /// <summary>While HideAll is active, keeps Chat at its [HUD] size until LightGreen's latest chat notice finishes fading.</summary>
         private static bool _keepChat;
 
@@ -53,6 +56,7 @@ namespace LightGreen.Systems
             Active = active;
             HideAll = active && hideAll;
             _keepChat = HideAll && keepChat;
+            HasAnyOverrideCached = Active && HasAnyOverride();
             if (leavingHideAll) HudPatches.RestoreMarkers();
         }
 
@@ -103,6 +107,7 @@ namespace LightGreen.Systems
         private readonly Dictionary<Transform, Held> _held = new Dictionary<Transform, Held>();
         /// <summary>Containers whose children come and go (world interact prompts, lock-on markers, timer bars), and their group.</summary>
         private readonly List<Container> _containers = new List<Container>();
+        private readonly Dictionary<Transform, HudPart> _timerBarParts = new Dictionary<Transform, HudPart>();
         private readonly HashSet<int> _logged = new HashSet<int>();
 
         /// <summary>After a scene or hole loads the HUD may still be building: looked at immediately, then again after these delays.</summary>
@@ -144,6 +149,7 @@ namespace LightGreen.Systems
             _hooked = false;
             Active = false;
             HideAll = false;
+            HasAnyOverrideCached = false;
             _keepChat = false;
             _wasActive = false;
             RestoreAll();
@@ -176,7 +182,9 @@ namespace LightGreen.Systems
             long start = WorkTiming.Now;
             try
             {
-                if (!Active || !HasAnyOverride())
+                bool hasOverride = Active && HasAnyOverride();
+                HasAnyOverrideCached = hasOverride;
+                if (!hasOverride)
                 {
                     if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreHeld();
                     _wasActive = false;
@@ -209,7 +217,12 @@ namespace LightGreen.Systems
                     for (int c = 0; c < holder.childCount; c++)
                     {
                         Transform child = holder.GetChild(c);
-                        HudPart part = container.SplitTimerBars ? TimerBarPart(child) : container.Part;
+                        if (!child.gameObject.activeInHierarchy)
+                        {
+                            if (_held.ContainsKey(child)) Restore(child);
+                            continue;
+                        }
+                        HudPart part = container.SplitTimerBars ? CachedTimerBarPart(child) : container.Part;
                         Apply(new Target { Piece = child, Part = part, AboutPivot = true });
                     }
                 }
@@ -254,6 +267,12 @@ namespace LightGreen.Systems
 
         private void Scan()
         {
+            if (!GameEvents.InHole && !HideAll)
+            {
+                _nextScan = float.PositiveInfinity;
+                _scansLeft = 0;
+                return;
+            }
             _lastScan = Time.unscaledTime;
             if (_scansLeft > 0) _scansLeft--;
             _nextScan = _scansLeft > 0
@@ -608,17 +627,18 @@ namespace LightGreen.Systems
         private void Apply(Target target)
         {
             Transform piece = target.Piece;
-            if (piece == null) return;
             float k = Scale(target.Part);
-            bool outerScaled = target.Outer != null && _held.TryGetValue(target.Outer, out _);
+            Held outerHeld = default;
+            bool outerScaled = target.Outer != null && _held.TryGetValue(target.Outer, out outerHeld);
+            bool known = _held.TryGetValue(piece, out Held held);
+            if (HudMath.CanSkipHudApply(known, outerScaled, k)) return;   // nothing to do and nothing to put back
 
             Vector3 position = piece.localPosition, scale = piece.localScale;
-            bool known = _held.TryGetValue(piece, out Held held);
-            if (!known && !outerScaled && Mathf.Approximately(k, 1f)) return;   // nothing to do and nothing to put back
-
             // What the game set since our last frame becomes the base.
-            if (!known || !Same(position, held.Position)) held.BasePosition = position;
-            if (!known || !SameScale(scale, held.Scale)) held.BaseScale = scale;
+            bool basePosChanged = !known || !Same(position, held.Position);
+            bool baseScaleChanged = !known || !SameScale(scale, held.Scale);
+            if (basePosChanged) held.BasePosition = position;
+            if (baseScaleChanged) held.BaseScale = scale;
 
             if (!outerScaled && Mathf.Approximately(k, 1f))
             {
@@ -631,20 +651,25 @@ namespace LightGreen.Systems
             // Its scale in its parent: its own, undone through the outer element's scale when that moves it along.
             bool follow = outerScaled && !Hides(target.OuterPart);
             Vector3 factor = Vector3.one * k;
-            if (follow) factor = Vector3.Scale(factor, Divide(_held[target.Outer].BaseScale, target.Outer.localScale));
+            if (follow) factor = Vector3.Scale(factor, Divide(outerHeld.BaseScale, target.Outer.localScale));
             Vector3 newScale = Vector3.Scale(held.BaseScale, factor);
             Vector3 newPosition = held.BasePosition;
             if (!target.AboutPivot && StillPoint(piece, held, target.Outer != null, out Vector3 still))
                 newPosition = new Vector3(HudMath.Toward(held.BasePosition.x, still.x, factor.x),
                     HudMath.Toward(held.BasePosition.y, still.y, factor.y), HudMath.Toward(held.BasePosition.z, still.z, factor.z));
             // The outer element hidden: where it would be with the outer one at the game's size.
-            if (outerScaled && !follow) AgainstOuter(target, ref newPosition, ref newScale);
+            if (outerScaled && !follow) AgainstOuter(target, outerHeld, ref newPosition, ref newScale);
 
-            if (!Same(position, newPosition)) piece.localPosition = newPosition;
-            if (!SameScale(scale, newScale)) piece.localScale = newScale;
-            held.Position = piece.localPosition;
-            held.Scale = piece.localScale;
-            _held[piece] = held;
+            bool wrotePos = !Same(position, newPosition);
+            bool wroteScale = !SameScale(scale, newScale);
+            if (wrotePos) piece.localPosition = newPosition;
+            if (wroteScale) piece.localScale = newScale;
+            if (!known || basePosChanged || baseScaleChanged || wrotePos || wroteScale)
+            {
+                held.Position = wrotePos ? piece.localPosition : position;
+                held.Scale = wroteScale ? piece.localScale : scale;
+                _held[piece] = held;
+            }
         }
 
         /// <summary>
@@ -652,10 +677,9 @@ namespace LightGreen.Systems
         /// size, into the ones that give the same result with the outer element as scaled now. The outer element and
         /// what lies between are taken as unrotated, as the HUD is.
         /// </summary>
-        private void AgainstOuter(Target target, ref Vector3 position, ref Vector3 scale)
+        private void AgainstOuter(Target target, Held o, ref Vector3 position, ref Vector3 scale)
         {
             Transform outer = target.Outer, parent = target.Piece.parent;
-            Held o = _held[outer];
             Vector3 now = outer.localPosition, nowScale = outer.localScale;
             // The piece's parent in the outer element's own space: x_outer = a + b * x_parent (unchanged by its scale).
             Vector3 a = parent == outer ? Vector3.zero : outer.InverseTransformPoint(parent.position);
@@ -720,6 +744,7 @@ namespace LightGreen.Systems
         {
             _targets.Clear();
             _containers.Clear();
+            _timerBarParts.Clear();
             _canvases.Clear();
             _canvasCounts.Clear();
         }
@@ -747,6 +772,15 @@ namespace LightGreen.Systems
                 return AccessTools.FieldRefAccess<TimerBarUi, TimerBarUiSettings>(field);
             CoreLog.Source?.LogWarning("HUD: TimerBarUi.settings isn't in this game version; wall timers will use GiantTimer.");
             return null;
+        }
+
+        private HudPart CachedTimerBarPart(Transform child)
+        {
+            if (_timerBarParts.TryGetValue(child, out HudPart cached)) return cached;
+            if (_timerBarParts.Count >= 256) _timerBarParts.Clear();
+            HudPart part = TimerBarPart(child);
+            _timerBarParts[child] = part;
+            return part;
         }
 
         private static HudPart TimerBarPart(Transform child)

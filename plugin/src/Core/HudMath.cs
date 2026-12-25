@@ -59,5 +59,12 @@ namespace LightGreen.Core
                 if (scales[i] != 100) return true;
             return false;
         }
+
+        /// <summary>
+        /// True when an individual HUD element needs neither scaling, outer-container compensation, nor restoration
+        /// back to stock — allowing <c>HudScaler.Apply</c> to exit before reading native <c>Transform</c> state.
+        /// </summary>
+        internal static bool CanSkipHudApply(bool knownHeld, bool outerScaled, float scale) =>
+            !knownHeld && !outerScaled && Math.Abs(scale - 1f) < 1e-5f;
     }
 }

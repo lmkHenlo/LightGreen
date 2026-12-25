@@ -20,13 +20,15 @@ namespace LightGreen.Systems
         {
             if (!WorldspaceIconManager.HasInstance || IconSettings == null) return null;
             WorldspaceIconUiSettings settings = IconSettings(icon);
-            if (settings == null) return null;
-            if (settings == WorldspaceIconManager.HoleIconSettings) return HudPart.HoleMarker;
-            if (settings == WorldspaceIconManager.BallIconSettings) return HudPart.BallMarker;
-            if (settings == WorldspaceIconManager.TeammateIconSettings) return HudPart.TeammateMarkers;
-            if (settings == WorldspaceIconManager.ObjectiveIconSettings || settings == WorldspaceIconManager.BallDispenserIconSettings ||
-                settings == WorldspaceIconManager.HomingWarningIconSettings || settings == WorldspaceIconManager.BallDeflectionIconSettings ||
-                settings == WorldspaceIconManager.CustomizationMenuIconSettings) return HudPart.OtherMarkers;
+            if (ReferenceEquals(settings, null)) return null;
+            if (ReferenceEquals(settings, WorldspaceIconManager.HoleIconSettings)) return HudPart.HoleMarker;
+            if (ReferenceEquals(settings, WorldspaceIconManager.BallIconSettings)) return HudPart.BallMarker;
+            if (ReferenceEquals(settings, WorldspaceIconManager.TeammateIconSettings)) return HudPart.TeammateMarkers;
+            if (ReferenceEquals(settings, WorldspaceIconManager.ObjectiveIconSettings) ||
+                ReferenceEquals(settings, WorldspaceIconManager.BallDispenserIconSettings) ||
+                ReferenceEquals(settings, WorldspaceIconManager.HomingWarningIconSettings) ||
+                ReferenceEquals(settings, WorldspaceIconManager.BallDeflectionIconSettings) ||
+                ReferenceEquals(settings, WorldspaceIconManager.CustomizationMenuIconSettings)) return HudPart.OtherMarkers;
             return null;
         }
 
@@ -83,12 +85,13 @@ namespace LightGreen.Systems
             private static void Postfix(WorldspaceIconUi __instance)
             {
                 if (MarkerGuard.Broken) return;
+                if (!HudScaler.HasAnyOverrideCached && ScaledMarkers.Count == 0) return;
                 try
                 {
                     Transform transform = __instance.transform;
                     if (!HudScaler.Active)
                     {
-                        if (ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
+                        if (ScaledMarkers.Count > 0 && ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
                         return;
                     }
                     HudPart? part = MarkerPart(__instance);
@@ -96,11 +99,12 @@ namespace LightGreen.Systems
                     float k = HudScaler.Scale(part.Value);
                     if (k == 1f)
                     {
-                        if (ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
+                        if (ScaledMarkers.Count > 0 && ScaledMarkers.Remove(transform)) transform.localScale = Vector3.one;
                         return;
                     }
                     ScaledMarkers.Add(transform);
-                    if (transform.localScale.x != k || transform.localScale.y != k) transform.localScale = new Vector3(k, k, k);
+                    Vector3 cur = transform.localScale;
+                    if (cur.x != k || cur.y != k) transform.localScale = new Vector3(k, k, k);
                     if (ScaledMarkers.Count > _markerPruneAt)
                     {
                         ScaledMarkers.RemoveWhere(t => t == null);
