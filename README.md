@@ -109,7 +109,7 @@ AmbientOcclusionQuality = Low
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, 0–120 seconds (0 keeps the game's ~2 s). |
 | `[5. World & Lens]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
-| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky), or the name of any 2:1 full-sphere or 4:1 upper-hemisphere equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (up to 32 MB and 16K; hot-reloaded while playing). |
+| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky), or the name of any 2:1 full-sphere or 4:1 upper-hemisphere equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (up to 128 MB and 16K; hot-reloaded while playing). |
 | `[5. World & Lens]` `SkylineExposure` | `1` | Brightness multiplier for custom 2D skylines, 0.5–1.5 (0.5 darker, 1 balanced, 1.5 brighter). |
 | `[6. Lighting & Night]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`. |
 | `[6. Lighting & Night]` `BallGlowOwnOnly` | `false` | Only your own ball glows. |

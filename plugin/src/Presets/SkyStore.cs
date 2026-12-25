@@ -26,7 +26,7 @@ namespace LightGreen.Presets
     internal static class SkyStore
     {
         internal const string OffMode = SkyDomeMesh.OffMode;
-        internal const long MaxCustomBytes = 32L * 1024 * 1024;
+        internal const long MaxCustomBytes = 128L * 1024 * 1024;
 
         internal static string FolderPath => Path.Combine(Paths.ConfigPath, "LightGreen.skies");
 
@@ -129,7 +129,7 @@ namespace LightGreen.Presets
         }
 
         /// <summary>
-        /// Reads and validates a custom skyline file off the main thread (bounded 32 MB stream + PNG/JPEG header
+        /// Reads and validates a custom skyline file off the main thread (bounded 128 MB stream + PNG/JPEG header
         /// dimension cap against decompression bombs). Touches no Unity APIs.
         /// </summary>
         internal static Task<ReadResult> StartRead(SkyEntry entry, int gpuMaxTextureSize)
