@@ -52,7 +52,7 @@ namespace LightGreen.Presets
         private static string[] _lastCustomFiles = Array.Empty<string>();
         private static Task<FolderScan> _folderCheck;
         private static int _folderCheckRevision;
-        private static float _nextFolderCheck;
+        private static float _nextFolderCheck = 3f;
         private static ManualLogSource _log;
 
         internal static void Load(ManualLogSource log)
@@ -86,7 +86,7 @@ namespace LightGreen.Presets
             internal string FallbackReason;
         }
 
-        internal static void Poll()
+        internal static void Poll(bool active = true)
         {
             if (_folderCheck != null)
             {
@@ -118,7 +118,7 @@ namespace LightGreen.Presets
             }
 
             if (Time.unscaledTime < _nextFolderCheck) return;
-            _nextFolderCheck = Time.unscaledTime + 2f;
+            _nextFolderCheck = Time.unscaledTime + (active ? 2f : 5f);
             string folder = FolderPath;
             _folderCheckRevision = Revision;
             _folderCheck = Task.Run(() => ScanFolder(folder));
@@ -302,24 +302,24 @@ namespace LightGreen.Presets
         {
             try
             {
-                if (!Directory.Exists(folder))
+                var dirInfo = new DirectoryInfo(folder);
+                if (!dirInfo.Exists)
                     return new FolderScan { Fingerprint = "", Files = Array.Empty<string>() };
 
-                var files = Directory.EnumerateFiles(folder)
-                    .Where(IsImageFile)
-                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+                var matched = new List<FileInfo>();
+                foreach (FileInfo info in dirInfo.EnumerateFiles())
+                    if (IsImageFile(info.Name)) matched.Add(info);
+                matched.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullName, b.FullName));
 
-                var validFiles = new List<string>(files.Length);
-                var fp = new StringBuilder(files.Length * 48);
-                foreach (string f in files)
+                var validFiles = new List<string>(matched.Count);
+                var fp = new StringBuilder(matched.Count * 48);
+                for (int i = 0; i < matched.Count; i++)
                 {
                     try
                     {
-                        var info = new FileInfo(f);
-                        if (!info.Exists) continue;
+                        FileInfo info = matched[i];
                         fp.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
-                        validFiles.Add(f);
+                        validFiles.Add(info.FullName);
                     }
                     catch
                     {
@@ -334,12 +334,9 @@ namespace LightGreen.Presets
             }
         }
 
-        private static bool IsImageFile(string path)
-        {
-            string ext = Path.GetExtension(path);
-            return string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool IsImageFile(string name) =>
+            name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
     }
 }

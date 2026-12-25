@@ -73,7 +73,7 @@ namespace LightGreen.Presets
         private static readonly List<string> _names = new List<string>();
         private static readonly Dictionary<string, FilterEntry> _entries = new Dictionary<string, FilterEntry>(StringComparer.OrdinalIgnoreCase);
         private static JsonFile _disk;
-        private static JsonFile Disk => _disk ?? (_disk = new JsonFile(FilePath));
+        private static JsonFile Disk => _disk ?? (_disk = new JsonFile(FilePath, initialCheckOffset: 0.66f));
         private static FilterFile _file = DefaultFilters.Create();
         private static bool _fileWasEmpty;
         private static string _folderFingerprint = "";
@@ -89,7 +89,7 @@ namespace LightGreen.Presets
         // 10-15 ms with 439 files, once a second, which was a steady hitch.
         private static Task<FolderScan> _folderCheck;
         private static int _folderCheckRevision;
-        private static float _nextFolderCheck;
+        private static float _nextFolderCheck = 2f;
         private static int _fromJson;
         private static ManualLogSource _log;
         private static FilterEntry _withCube;   // the one filter whose .cube is in memory
@@ -146,7 +146,7 @@ namespace LightGreen.Presets
         private static int _ioRetries;
 
         /// <summary>Reloads the file or the folder if either changed. Call once a frame.</summary>
-        internal static void Poll()
+        internal static void Poll(bool active = true)
         {
             bool changed = false;
             try
@@ -178,7 +178,7 @@ namespace LightGreen.Presets
                 if (_readingTask != null && _readingTask.IsCompleted && _readingRevision != Revision)
                     DropFinishedRead(null);
                 FolderScan? folderScan = null;
-                if (FolderChanged(out FolderScan scanned))
+                if (FolderChanged(active, out FolderScan scanned))
                 {
                     folderScan = scanned;
                     changed = true;
@@ -405,7 +405,7 @@ namespace LightGreen.Presets
         /// Whether the last look at the folder (on a worker thread, every 2 s) found it changed; starts the next look.
         /// Only file names, sizes and times are read there, nothing of Unity's.
         /// </summary>
-        private static bool FolderChanged(out FolderScan scan)
+        private static bool FolderChanged(bool active, out FolderScan scan)
         {
             scan = default;
             if (_folderCheck != null)
@@ -431,7 +431,7 @@ namespace LightGreen.Presets
                 return scan.Fingerprint != _folderFingerprint;
             }
             if (Time.unscaledTime < _nextFolderCheck) return false;
-            _nextFolderCheck = Time.unscaledTime + 2f;
+            _nextFolderCheck = Time.unscaledTime + (active ? 2f : 5f);
             string previous = _folderFingerprint;
             string folder = FolderPath;
             _folderCheckRevision = Revision;
@@ -445,21 +445,21 @@ namespace LightGreen.Presets
             string dir = folder ?? FolderPath;
             try
             {
-                if (!Directory.Exists(dir)) return new FolderScan { Fingerprint = "", Files = Array.Empty<string>() };
-                string[] files = Directory.EnumerateFiles(dir)
-                    .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                var validFiles = new List<string>(files.Length);
-                var sb = new StringBuilder();
-                foreach (string path in files)
+                var dirInfo = new DirectoryInfo(dir);
+                if (!dirInfo.Exists) return new FolderScan { Fingerprint = "", Files = Array.Empty<string>() };
+                var matched = new List<FileInfo>();
+                foreach (FileInfo info in dirInfo.EnumerateFiles())
+                    if (info.Name.EndsWith(".cube", StringComparison.OrdinalIgnoreCase)) matched.Add(info);
+                matched.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullName, b.FullName));
+                var validFiles = new List<string>(matched.Count);
+                var sb = new StringBuilder(matched.Count * 48);
+                for (int i = 0; i < matched.Count; i++)
                 {
                     try
                     {
-                        var info = new FileInfo(path);
-                        if (!info.Exists) continue;
+                        FileInfo info = matched[i];
                         sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append(';');
-                        validFiles.Add(path);
+                        validFiles.Add(info.FullName);
                     }
                     catch
                     {

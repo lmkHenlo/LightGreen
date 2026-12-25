@@ -18,7 +18,7 @@ namespace LightGreen.Presets
         internal static string FilePath => Path.Combine(Paths.ConfigPath, "LightGreen.presets.json");
 
         private static JsonFile _disk;
-        private static JsonFile Disk => _disk ?? (_disk = new JsonFile(FilePath));
+        private static JsonFile Disk => _disk ?? (_disk = new JsonFile(FilePath, initialCheckOffset: 0.33f));
         private static PresetFile _file = DefaultPresets.Create();
         private static bool _fileWasEmpty;
         private static ManualLogSource _log;
