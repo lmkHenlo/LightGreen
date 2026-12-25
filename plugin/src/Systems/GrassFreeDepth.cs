@@ -101,24 +101,27 @@ namespace LightGreen.Systems
 
         /// <summary>Set by Plugin when the hooks applied.</summary>
         internal static bool GrassHooked, HTraceHooked;
+        private static bool? _compatibilityMode;
 
         private static bool IsCompatibilityMode()
         {
+            if (_compatibilityMode.HasValue) return _compatibilityMode.Value;
             try
             {
                 RenderGraphSettings rg = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
-                return rg != null && rg.enableRenderCompatibilityMode;
+                _compatibilityMode = rg != null && rg.enableRenderCompatibilityMode;
             }
             catch (Exception)
             {
-                return false;
+                _compatibilityMode = false;
             }
+            return _compatibilityMode.Value;
         }
 
         /// <summary>Called every frame by ambient occlusion: on while it's on and the setting allows.</summary>
         internal static void ForOcclusion(bool on)
         {
-            on &= HTraceHooked && SetCameraDepth != null && !IsCompatibilityMode();
+            on = on && HTraceHooked && SetCameraDepth != null && !IsCompatibilityMode();
             if (on == _forOcclusion) return;
             _forOcclusion = on;
             Refresh();
@@ -160,6 +163,7 @@ namespace LightGreen.Systems
             Grass.Clear();
             OriginalQueue.Clear();
             _failureLogged = false;
+            _compatibilityMode = null;
             GrassHooked = false;
             HTraceHooked = false;
             _swapped = false;

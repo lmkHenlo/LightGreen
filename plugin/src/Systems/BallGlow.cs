@@ -64,6 +64,7 @@ namespace LightGreen.Systems
         private readonly List<Renderer> _done = new List<Renderer>();
         private readonly HashSet<Material> _cantGlow = new HashSet<Material>();
         private readonly List<MeshRenderer> _ballRenderers = new List<MeshRenderer>();
+        private readonly List<GolfBall> _deadBalls = new List<GolfBall>();
 
         private GolfBall[] _balls = System.Array.Empty<GolfBall>();
         private float _nextScan;
@@ -135,7 +136,11 @@ namespace LightGreen.Systems
             if (Time.unscaledTime >= _nextScan)
             {
                 _nextScan = Time.unscaledTime + 1f;
-                if (Made.RemoveAll(Destroyed) > 0) MadeSet.RemoveWhere(Destroyed);
+                if (Made.RemoveAll(Destroyed) > 0)
+                {
+                    MadeSet.RemoveWhere(Destroyed);
+                    PruneBallCache();
+                }
             }
             return Made;
         }
@@ -236,9 +241,20 @@ namespace LightGreen.Systems
         /// glow gets none again, so it's drawn (and batched) as before, but only if the block is still the glow's
         /// own: one the game has put on it since (the glow's values gone from it) is left as the game set it.
         /// </summary>
+        private void PruneBallCache()
+        {
+            if (_ballCache.Count == 0) return;
+            _deadBalls.Clear();
+            foreach (GolfBall b in _ballCache.Keys)
+                if (b == null) _deadBalls.Add(b);
+            for (int i = 0; i < _deadBalls.Count; i++) _ballCache.Remove(_deadBalls[i]);
+            _deadBalls.Clear();
+        }
+
         private MeshRenderer[] GetBallRenderers(GolfBall ball, float now)
         {
-            if (_ballCache.TryGetValue(ball, out CachedBall cached) && now < cached.RefreshAt)
+            bool hadCached = _ballCache.TryGetValue(ball, out CachedBall cached);
+            if (hadCached && now < cached.RefreshAt)
             {
                 bool allAlive = true;
                 for (int i = 0; i < cached.Renderers.Length; i++)
@@ -247,6 +263,18 @@ namespace LightGreen.Systems
             }
             _ballRenderers.Clear();
             ball.GetComponentsInChildren(true, _ballRenderers);
+            if (hadCached && cached.Renderers.Length == _ballRenderers.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < cached.Renderers.Length; i++)
+                    if (cached.Renderers[i] != _ballRenderers[i]) { same = false; break; }
+                if (same)
+                {
+                    cached.RefreshAt = now + 1f;
+                    _ballCache[ball] = cached;
+                    return cached.Renderers;
+                }
+            }
             MeshRenderer[] arr = _ballRenderers.ToArray();
             _ballCache[ball] = new CachedBall { Renderers = arr, RefreshAt = now + 1f };
             return arr;
@@ -281,6 +309,7 @@ namespace LightGreen.Systems
 
         public void OnHoleChanged()
         {
+            _ballCache.Clear();
             if (Made.RemoveAll(Destroyed) > 0) MadeSet.RemoveWhere(Destroyed);
         }
 

@@ -60,10 +60,19 @@ namespace LightGreen.Systems
             _markerPruneAt = 256;
         }
 
-        /// <summary>Drops destroyed or pooled-inactive markers on hole/biome changes.</summary>
+        /// <summary>Drops destroyed or pooled-inactive markers on hole/biome changes, restoring scale first.</summary>
         internal static void PruneMarkers()
         {
-            ScaledMarkers.RemoveWhere(t => t == null || !t.gameObject.activeInHierarchy);
+            ScaledMarkers.RemoveWhere(t =>
+            {
+                if (t == null) return true;
+                if (!t.gameObject.activeInHierarchy)
+                {
+                    t.localScale = Vector3.one;
+                    return true;
+                }
+                return false;
+            });
             _markerPruneAt = Math.Max(256, ScaledMarkers.Count * 2);
         }
 
