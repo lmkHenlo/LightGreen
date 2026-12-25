@@ -120,6 +120,22 @@ namespace LightGreen.Core
         }
 
         /// <summary>
+        /// Places the sky dome near the camera's far clip plane (98%, capped at 4,000 m) for rendering after opaque
+        /// geometry with <c>ZTest LEqual</c> so hardware Early-Z/Hi-Z rejects occluded world pixels while staying
+        /// comfortably inside the clip frustum.
+        /// </summary>
+        internal static float FarDomeRadius(float farClip, float nearClip)
+        {
+            float safeNear = (!float.IsNaN(nearClip) && !float.IsInfinity(nearClip) && nearClip > 0f)
+                ? nearClip * 2f
+                : 1f;
+            if (float.IsNaN(farClip) || float.IsInfinity(farClip) || farClip <= 0f)
+                return Mathf.Max(safeNear, 500f);
+            float r = Mathf.Min(farClip * 0.98f, 4000f);
+            return Mathf.Max(safeNear, r);
+        }
+
+        /// <summary>
         /// Computes distance-haze fog colour from the hole's stock fog and the active sky horizon. Preserves stock biome
         /// fog on <c>HoleDefault</c>, while dimming bright daytime stock fog and letting time-of-day overrides converge
         /// cleanly toward darker twilight and night skies so distant silhouettes don't glow like midday cutouts.

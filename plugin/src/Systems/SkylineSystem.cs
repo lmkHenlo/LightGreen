@@ -5,27 +5,31 @@ using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace LightGreen.Systems
 {
     /// <summary>
-    /// Renders custom 2D equirectangular skylines dropped into <c>BepInEx/config/LightGreen.skies/</c> behind the
-    /// world using SBG's compiled <c>Universal Render Pipeline/Unlit</c> shader — supporting both 2:1 full-sphere and
-    /// 4:1 upper-hemisphere panoramas with zero custom shader bundles, zero fog washout, zero depth writes, and smooth
-    /// dual-dome crossfades.
+    /// Renders custom 2D equirectangular skylines dropped into <c>BepInEx/config/LightGreen.skies/</c> behind opaque
+    /// world geometry via a URP <see cref="ScriptableRenderPass"/> at <see cref="RenderPassEvent.BeforeRenderingSkybox"/>
+    /// with <c>ZTest LEqual</c> / <c>ZWrite Off</c> at far-plane radius, so hardware Early-Z/Hi-Z rejects occluded
+    /// pixels while keeping zero fog washout, full stereo VR support, and smooth dual-dome crossfades.
     /// </summary>
     internal sealed class SkylineSystem : IFeature, IMapAware
     {
         private const string UnlitShaderName = "Universal Render Pipeline/Unlit";
-        private const int IgnoreRaycastLayer = 2;
         private const int MaxCachedTextures = 2;
         private const float CrossfadeSeconds = 0.75f;
 
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly GlobalKeyword FogLinearKeyword = GlobalKeyword.Create("FOG_LINEAR");
+        private static readonly GlobalKeyword FogExpKeyword = GlobalKeyword.Create("FOG_EXP");
+        private static readonly GlobalKeyword FogExp2Keyword = GlobalKeyword.Create("FOG_EXP2");
+        private static readonly ProfilingSampler PassSampler = new ProfilingSampler("LightGreen 2D Skyline");
+        private static readonly PatchGuard PassGuard = new PatchGuard("2D skyline render pass");
 
         private static readonly Color RainTint = new Color(0.74f, 0.78f, 0.84f, 1f);
         private static readonly Color SnowTint = new Color(0.84f, 0.92f, 1.04f, 1f);
@@ -42,20 +46,14 @@ namespace LightGreen.Systems
         private readonly List<CachedTexture> _cache = new List<CachedTexture>(MaxCachedTextures + 1);
         private readonly HashSet<string> _failedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private GameObject _root;
         private Mesh _meshFull, _meshHemi;
-        private GameObject _backGo, _frontGo;
-        private Transform _backTr, _frontTr;
-        private MeshFilter _backFilter, _frontFilter;
+        private Mesh _backMesh, _frontMesh;
         private Material _backMat, _frontMat;
+        private SkylineRenderPass _renderPass;
         private bool _loggedMissingShader;
         private bool _loggedTexLimit;
         private bool _active;
         private bool _hookedCamera;
-        private float _lastRadius = -1f;
-        private float _lastFrontRadius = -1f;
-        private Vector3 _lastCamPos;
-        private bool _hasCamPos;
         private Color _lastBackTint;
         private bool _hasBackTint;
         private Color _lastFrontTint;
@@ -89,13 +87,11 @@ namespace LightGreen.Systems
             }
 
             string wantedSetting = Settings.Skyline.Value;
-            if (string.IsNullOrWhiteSpace(wantedSetting) ||
-                string.Equals(wantedSetting.Trim(), SkyStore.OffMode, StringComparison.OrdinalIgnoreCase))
+            if (IsOffSetting(wantedSetting))
             {
                 _lastMissingName = null;
                 DrainCompletedLoad();
                 Restore();
-                ReleaseCache();
                 return;
             }
 
@@ -108,6 +104,8 @@ namespace LightGreen.Systems
                 ReleaseCache();
                 _backEntry = null;
                 _frontEntry = null;
+                _backMesh = null;
+                _frontMesh = null;
                 _fade = 1f;
                 _snapNext = true;
             }
@@ -148,9 +146,10 @@ namespace LightGreen.Systems
             {
                 _backEntry = target;
                 _frontEntry = null;
+                _frontMesh = null;
+                _frontMat.SetTexture(BaseMapId, null);
                 _fade = 1f;
-                BindDome(_backFilter, _backMat, targetTex);
-                _frontGo.SetActive(false);
+                BindBack(targetTex);
                 _snapNext = false;
                 Plugin.LogChange("hole:skyline", $"Skyline: {target.Name}.");
             }
@@ -160,9 +159,10 @@ namespace LightGreen.Systems
                 {
                     _backEntry = target;
                     _frontEntry = null;
+                    _frontMesh = null;
+                    _frontMat.SetTexture(BaseMapId, null);
                     _fade = 1f;
-                    BindDome(_backFilter, _backMat, targetTex);
-                    _frontGo.SetActive(false);
+                    BindBack(targetTex);
                     _snapNext = false;
                 }
                 else
@@ -174,20 +174,19 @@ namespace LightGreen.Systems
                         if (midTex != null)
                         {
                             _backEntry = _frontEntry;
-                            BindDome(_backFilter, _backMat, midTex);
+                            BindBack(midTex);
                         }
                     }
                     _frontEntry = target;
-                    BindDome(_frontFilter, _frontMat, targetTex);
+                    BindFront(targetTex);
                     _fade = 0f;
-                    _frontGo.SetActive(true);
                 }
                 EvictCacheIfNeeded(null);
                 Plugin.LogChange("hole:skyline", $"Skyline: {target.Name}.");
             }
             else if (_frontEntry != null && _frontMat.GetTexture(BaseMapId) == null)
             {
-                BindDome(_frontFilter, _frontMat, targetTex);
+                BindFront(targetTex);
             }
             _snapNext = false;
 
@@ -198,10 +197,11 @@ namespace LightGreen.Systems
                 if (_fade >= 1f)
                 {
                     Texture2D frontTex = FindCachedTexture(_frontEntry.FilePath) ?? targetTex;
-                    if (frontTex != null) BindDome(_backFilter, _backMat, frontTex);
+                    if (frontTex != null) BindBack(frontTex);
                     _backEntry = _frontEntry;
                     _frontEntry = null;
-                    _frontGo.SetActive(false);
+                    _frontMesh = null;
+                    _frontMat.SetTexture(BaseMapId, null);
                     EvictCacheIfNeeded(null);
                 }
             }
@@ -219,13 +219,14 @@ namespace LightGreen.Systems
                 SetFrontColor(frontTint);
             }
 
-            if (!_root.activeSelf) _root.SetActive(true);
-            bool newlyActive = !_active;
             _active = true;
             HookCamera(true);
             _environment.SetSkyOverride(active: true);
-            if (newlyActive) SyncCamera(GameManager.Camera ?? Camera.main);
         }
+
+        private static bool IsOffSetting(string value) =>
+            string.IsNullOrWhiteSpace(value) ||
+            string.Equals(value.Trim(), SkyStore.OffMode, StringComparison.OrdinalIgnoreCase);
 
         private void HookCamera(bool on)
         {
@@ -237,44 +238,18 @@ namespace LightGreen.Systems
 
         private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
         {
-            if (!_active || camera == null || camera.cameraType != CameraType.Game) return;
+            if (PassGuard.Broken || !_active || _renderPass == null || camera == null || camera.cameraType != CameraType.Game)
+                return;
             Camera main = GameManager.Camera;
             if (main != null && camera != main) return;
-            SyncCamera(camera);
-        }
-
-        /// <summary>
-        /// Keeps the 2D sky dome locked to the camera right before rendering (after CameraModuleController, XR pose
-        /// updates, and EnvironmentFogRendererFeature's fog override), preventing 1-frame lag and fog washout.
-        /// </summary>
-        private void SyncCamera(Camera camera)
-        {
-            if (!_active || _root == null || camera == null) return;
-
-            Vector3 camPos = camera.transform.position;
-            float fogStart = RenderSettings.fog ? RenderSettings.fogStartDistance : 250f;
-            float r = SkyDomeMesh.SafeDomeRadius(fogStart, camera.nearClipPlane, Vr.IsRunning);
-
-            if (!_hasCamPos || camPos != _lastCamPos)
+            try
             {
-                _lastCamPos = camPos;
-                _hasCamPos = true;
-                _root.transform.position = camPos;
+                UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
+                data?.scriptableRenderer?.EnqueuePass(_renderPass);
             }
-            if (!Mathf.Approximately(r, _lastRadius))
+            catch (Exception e)
             {
-                _lastRadius = r;
-                _backTr.localScale = new Vector3(r, r, r);
-            }
-
-            if (_frontEntry != null)
-            {
-                float rf = r * 0.99f;
-                if (!Mathf.Approximately(rf, _lastFrontRadius))
-                {
-                    _lastFrontRadius = rf;
-                    _frontTr.localScale = new Vector3(rf, rf, rf);
-                }
+                PassGuard.Fail(e);
             }
         }
 
@@ -480,8 +455,9 @@ namespace LightGreen.Systems
         {
             string backKey = _backEntry != null ? _backEntry.FilePath : null;
             string frontKey = _frontEntry != null ? _frontEntry.FilePath : null;
+            int limit = GpuPolicy.SkylineCacheLimit(_frontEntry != null, _loadTask != null);
 
-            for (int i = 0; i < _cache.Count && _cache.Count > MaxCachedTextures; )
+            for (int i = 0; i < _cache.Count && _cache.Count > limit; )
             {
                 string k = _cache[i].Key;
                 if (string.Equals(k, protectKey, StringComparison.OrdinalIgnoreCase) ||
@@ -498,16 +474,8 @@ namespace LightGreen.Systems
 
         private void ReleaseCache()
         {
-            if (_backMat != null)
-            {
-                _backMat.SetTexture(BaseMapId, null);
-                _backMat.SetTexture(MainTexId, null);
-            }
-            if (_frontMat != null)
-            {
-                _frontMat.SetTexture(BaseMapId, null);
-                _frontMat.SetTexture(MainTexId, null);
-            }
+            if (_backMat != null) _backMat.SetTexture(BaseMapId, null);
+            if (_frontMat != null) _frontMat.SetTexture(BaseMapId, null);
             for (int i = 0; i < _cache.Count; i++)
                 if (_cache[i].Texture != null) Object.Destroy(_cache[i].Texture);
             _cache.Clear();
@@ -515,24 +483,17 @@ namespace LightGreen.Systems
 
         private bool EnsureResources()
         {
-            if (_root != null && _meshFull != null && _meshHemi != null && _backMat != null && _frontMat != null &&
-                _backGo != null && _frontGo != null && _backFilter != null && _frontFilter != null &&
-                _backTr != null && _frontTr != null)
+            if (_meshFull != null && _meshHemi != null && _backMat != null && _frontMat != null && _renderPass != null)
                 return true;
 
-            // Partial external destruction: clean up any surviving objects before recreating cleanly.
-            if (_root != null) { Object.Destroy(_root); _root = null; }
-            _backGo = _frontGo = null;
-            _backTr = _frontTr = null;
-            _backFilter = _frontFilter = null;
             if (_backMat != null) { Object.Destroy(_backMat); _backMat = null; }
             if (_frontMat != null) { Object.Destroy(_frontMat); _frontMat = null; }
             if (_meshFull != null) { Object.Destroy(_meshFull); _meshFull = null; }
             if (_meshHemi != null) { Object.Destroy(_meshHemi); _meshHemi = null; }
+            _backMesh = null;
+            _frontMesh = null;
             _backEntry = null;
             _frontEntry = null;
-            _lastRadius = -1f;
-            _lastFrontRadius = -1f;
             _fade = 1f;
             _snapNext = true;
 
@@ -549,22 +510,13 @@ namespace LightGreen.Systems
 
             _meshFull = SkyDomeMesh.CreateUnityMesh(64, 32, hemisphere: false);
             _meshHemi = SkyDomeMesh.CreateUnityMesh(64, 32, hemisphere: true);
-            _backMat = CreateDomeMaterial(shader, "LightGreen Skyline Back", transparent: false, queue: 1000);
-            _frontMat = CreateDomeMaterial(shader, "LightGreen Skyline Front", transparent: true, queue: 1001);
-
-            _root = new GameObject("LightGreen 2D skyline") { hideFlags = HideFlags.DontSave };
-            Object.DontDestroyOnLoad(_root);
-
-            _backGo = CreateDomeObject("BackDome", _backMat, out _backFilter);
-            _frontGo = CreateDomeObject("FrontDome", _frontMat, out _frontFilter);
-            _backTr = _backGo.transform;
-            _frontTr = _frontGo.transform;
-            _frontGo.SetActive(false);
-            _root.SetActive(false);
+            _backMat = CreateDomeMaterial(shader, "LightGreen Skyline Back", transparent: false);
+            _frontMat = CreateDomeMaterial(shader, "LightGreen Skyline Front", transparent: true);
+            if (_renderPass == null) _renderPass = new SkylineRenderPass(this);
             return true;
         }
 
-        private static Material CreateDomeMaterial(Shader shader, string name, bool transparent, int queue)
+        private static Material CreateDomeMaterial(Shader shader, string name, bool transparent)
         {
             var mat = new Material(shader) { name = name, hideFlags = HideFlags.DontSave };
             mat.SetFloat("_Surface", transparent ? 1f : 0f);
@@ -580,40 +532,25 @@ namespace LightGreen.Systems
             if (transparent) mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             else mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
 
-            // Never write to the depth, depth-normals, or shadow maps (keeps HTrace AO, fog, and shadows unaffected).
             mat.SetShaderPassEnabled("DepthOnly", false);
             mat.SetShaderPassEnabled("DepthNormals", false);
             mat.SetShaderPassEnabled("DepthNormalsOnly", false);
             mat.SetShaderPassEnabled("ShadowCaster", false);
 
-            mat.renderQueue = queue;
             mat.SetColor(BaseColorId, Color.white);
-            mat.SetColor(ColorId, Color.white);
             return mat;
         }
 
-        private GameObject CreateDomeObject(string name, Material mat, out MeshFilter mf)
+        private void BindBack(Texture2D tex)
         {
-            var go = new GameObject(name) { hideFlags = HideFlags.DontSave, layer = IgnoreRaycastLayer };
-            go.transform.SetParent(_root.transform, false);
-            mf = go.AddComponent<MeshFilter>();
-            mf.sharedMesh = _meshFull;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            mr.lightProbeUsage = LightProbeUsage.Off;
-            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
-            mr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
-            return go;
+            _backMesh = SkyDomeMesh.IsHemisphereTexture(tex.width, tex.height) ? _meshHemi : _meshFull;
+            _backMat.SetTexture(BaseMapId, tex);
         }
 
-        private void BindDome(MeshFilter filter, Material mat, Texture2D tex)
+        private void BindFront(Texture2D tex)
         {
-            if (filter != null)
-                filter.sharedMesh = SkyDomeMesh.IsHemisphereTexture(tex.width, tex.height) ? _meshHemi : _meshFull;
-            mat.SetTexture(BaseMapId, tex);
-            mat.SetTexture(MainTexId, tex);
+            _frontMesh = SkyDomeMesh.IsHemisphereTexture(tex.width, tex.height) ? _meshHemi : _meshFull;
+            _frontMat.SetTexture(BaseMapId, tex);
         }
 
         private void SetBackColor(Color color)
@@ -621,7 +558,7 @@ namespace LightGreen.Systems
             if (_hasBackTint && color == _lastBackTint) return;
             _lastBackTint = color;
             _hasBackTint = true;
-            SetColor(_backMat, color);
+            _backMat.SetColor(BaseColorId, color);
         }
 
         private void SetFrontColor(Color color)
@@ -629,13 +566,7 @@ namespace LightGreen.Systems
             if (_hasFrontTint && color == _lastFrontTint) return;
             _lastFrontTint = color;
             _hasFrontTint = true;
-            SetColor(_frontMat, color);
-        }
-
-        private static void SetColor(Material mat, Color color)
-        {
-            mat.SetColor(BaseColorId, color);
-            mat.SetColor(ColorId, color);
+            _frontMat.SetColor(BaseColorId, color);
         }
 
         public void Restore()
@@ -646,17 +577,17 @@ namespace LightGreen.Systems
                 _active = false;
                 _environment.SetSkyOverride(active: false);
             }
-            if (_root != null && _root.activeSelf) _root.SetActive(false);
-            if (_frontGo != null && _frontGo.activeSelf) _frontGo.SetActive(false);
             _backEntry = null;
             _frontEntry = null;
-            _lastRadius = -1f;
-            _lastFrontRadius = -1f;
-            _hasCamPos = false;
+            _backMesh = null;
+            _frontMesh = null;
             _hasBackTint = false;
             _hasFrontTint = false;
             _fade = 1f;
             _snapNext = true;
+
+            if (GpuPolicy.ShouldReleaseSkylineCache(GameEvents.InHole, Settings.Enabled.Value, IsOffSetting(Settings.Skyline.Value)))
+                ReleaseCache();
         }
 
         internal void Destroy()
@@ -667,37 +598,105 @@ namespace LightGreen.Systems
             _loadingKey = null;
             _loadingName = null;
             ReleaseCache();
-            if (_root != null)
-            {
-                Object.Destroy(_root);
-                _root = null;
-            }
-            _backGo = _frontGo = null;
-            _backTr = _frontTr = null;
-            _backFilter = _frontFilter = null;
-            if (_backMat != null)
-            {
-                Object.Destroy(_backMat);
-                _backMat = null;
-            }
-            if (_frontMat != null)
-            {
-                Object.Destroy(_frontMat);
-                _frontMat = null;
-            }
-            if (_meshFull != null)
-            {
-                Object.Destroy(_meshFull);
-                _meshFull = null;
-            }
-            if (_meshHemi != null)
-            {
-                Object.Destroy(_meshHemi);
-                _meshHemi = null;
-            }
+            _renderPass = null;
+            if (_backMat != null) { Object.Destroy(_backMat); _backMat = null; }
+            if (_frontMat != null) { Object.Destroy(_frontMat); _frontMat = null; }
+            if (_meshFull != null) { Object.Destroy(_meshFull); _meshFull = null; }
+            if (_meshHemi != null) { Object.Destroy(_meshHemi); _meshHemi = null; }
             _failedKeys.Clear();
             _storeRevisionSeen = -1;
             _lastMissingName = null;
+        }
+
+        private sealed class SkylinePassData
+        {
+            internal Mesh BackMesh;
+            internal Material BackMat;
+            internal Matrix4x4 BackMatrix;
+            internal bool DrawFront;
+            internal Mesh FrontMesh;
+            internal Material FrontMat;
+            internal Matrix4x4 FrontMatrix;
+        }
+
+        /// <summary>
+        /// Draws the far-radius 2D sky dome(s) after opaque geometry populates depth (<c>BeforeRenderingSkybox</c>)
+        /// with <c>ZTest LEqual</c> / <c>ZWrite Off</c>, temporarily suppressing fog keywords so distant horizons
+        /// never wash out while hardware Early-Z/Hi-Z skips all occluded world pixels.
+        /// </summary>
+        private sealed class SkylineRenderPass : ScriptableRenderPass
+        {
+            private readonly SkylineSystem _owner;
+
+            internal SkylineRenderPass(SkylineSystem owner)
+            {
+                _owner = owner;
+                renderPassEvent = RenderPassEvent.BeforeRenderingSkybox;
+            }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                if (PassGuard.Broken || !_owner._active || _owner._backMesh == null || _owner._backMat == null)
+                    return;
+                try
+                {
+                    UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
+                    if (cameraData.cameraType != CameraType.Game || cameraData.camera == null) return;
+                    UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
+                    if (!resourceData.activeColorTexture.IsValid() || !resourceData.activeDepthTexture.IsValid())
+                        return;
+
+                    Vector3 camPos = cameraData.worldSpaceCameraPos;
+                    float r = SkyDomeMesh.FarDomeRadius(cameraData.camera.farClipPlane, cameraData.camera.nearClipPlane);
+                    bool drawFront = _owner._frontEntry != null && _owner._frontMesh != null && _owner._frontMat != null;
+
+                    using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<SkylinePassData>(
+                               "LightGreen 2D Skyline", out SkylinePassData data, PassSampler))
+                    {
+                        data.BackMesh = _owner._backMesh;
+                        data.BackMat = _owner._backMat;
+                        data.BackMatrix = Matrix4x4.TRS(camPos, Quaternion.identity, new Vector3(r, r, r));
+                        data.DrawFront = drawFront;
+                        if (drawFront)
+                        {
+                            float rf = r * 0.999f;
+                            data.FrontMesh = _owner._frontMesh;
+                            data.FrontMat = _owner._frontMat;
+                            data.FrontMatrix = Matrix4x4.TRS(camPos, Quaternion.identity, new Vector3(rf, rf, rf));
+                        }
+                        builder.SetRenderAttachment(resourceData.activeColorTexture, 0, AccessFlags.Write);
+                        builder.SetRenderAttachmentDepth(resourceData.activeDepthTexture, AccessFlags.Read);
+                        builder.AllowGlobalStateModification(true);
+                        builder.AllowPassCulling(false);
+                        builder.SetRenderFunc((SkylinePassData d, RasterGraphContext context) =>
+                        {
+                            bool fogOn = RenderSettings.fog;
+                            FogMode mode = RenderSettings.fogMode;
+                            bool disableLinear = fogOn && mode == FogMode.Linear;
+                            bool disableExp = fogOn && mode == FogMode.Exponential;
+                            bool disableExp2 = fogOn && mode == FogMode.ExponentialSquared;
+                            if (disableLinear) context.cmd.SetKeyword(FogLinearKeyword, false);
+                            else if (disableExp) context.cmd.SetKeyword(FogExpKeyword, false);
+                            else if (disableExp2) context.cmd.SetKeyword(FogExp2Keyword, false);
+                            try
+                            {
+                                context.cmd.DrawMesh(d.BackMesh, d.BackMatrix, d.BackMat, 0, 0);
+                                if (d.DrawFront) context.cmd.DrawMesh(d.FrontMesh, d.FrontMatrix, d.FrontMat, 0, 0);
+                            }
+                            finally
+                            {
+                                if (disableLinear) context.cmd.SetKeyword(FogLinearKeyword, true);
+                                else if (disableExp) context.cmd.SetKeyword(FogExpKeyword, true);
+                                else if (disableExp2) context.cmd.SetKeyword(FogExp2Keyword, true);
+                            }
+                        });
+                    }
+                }
+                catch (Exception e)
+                {
+                    PassGuard.Fail(e);
+                }
+            }
         }
     }
 }
