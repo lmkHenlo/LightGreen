@@ -20,11 +20,13 @@ namespace LightGreen.Presets
 
         internal bool Exists => File.Exists(Path);
 
-        /// <summary>The file parsed into a tree (see <see cref="Json.Parse"/>); remembers its time, for <see cref="Edited"/>.</summary>
+        /// <summary>The file parsed into a tree (see <see cref="Json.Parse"/>); remembers its time only once read succeeds.</summary>
         internal object Read()
         {
-            _readWriteTime = File.GetLastWriteTimeUtc(Path);
-            return Json.Parse(SafeFile.ReadText(Path, SafeFile.MaxSettingsBytes));
+            DateTime writeTime = File.GetLastWriteTimeUtc(Path);
+            object tree = Json.Parse(SafeFile.ReadText(Path, SafeFile.MaxSettingsBytes));
+            _readWriteTime = writeTime;
+            return tree;
         }
 
         internal void Write(object value) => SafeFile.WriteText(Path, Json.Serialize(value));
@@ -42,8 +44,11 @@ namespace LightGreen.Presets
         {
             if (Time.unscaledTime < _nextCheck) return false;
             _nextCheck = Time.unscaledTime + 1f;
-            return File.Exists(Path) && File.GetLastWriteTimeUtc(Path) != _readWriteTime;
+            return IsDirtyOnDisk();
         }
+
+        /// <summary>True when the file on disk has a different write time than the last successful <see cref="Read"/>.</summary>
+        internal bool IsDirtyOnDisk() => File.Exists(Path) && File.GetLastWriteTimeUtc(Path) != _readWriteTime;
 
         /// <summary>Takes the file as it is now as seen, after a reload that failed, so the same error isn't logged each second.</summary>
         internal void Seen() => _readWriteTime = File.Exists(Path) ? File.GetLastWriteTimeUtc(Path) : default;

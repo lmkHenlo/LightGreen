@@ -528,6 +528,18 @@ namespace LightGreen.Tests
                 file.Write(DefaultFilters.Create());
                 var read = (FilterFile)Json.FromTree(typeof(FilterFile), file.Read(), "");
                 Check(read.filters.Length == DefaultFilters.Create().filters.Length, "a settings file written and read back");
+                // Critical #1 regression test: a failed Read() under a transient sharing lock must NOT mark the new write time as seen.
+                File.SetLastWriteTimeUtc(file.Path, File.GetLastWriteTimeUtc(file.Path).AddSeconds(5));
+                Check(file.IsDirtyOnDisk(), "JsonFile detects updated file write time before read");
+                bool lockThrew = false;
+                using (new FileStream(file.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    try { file.Read(); }
+                    catch (IOException) { lockThrew = true; }
+                }
+                Check(lockThrew && file.IsDirtyOnDisk(), "JsonFile stays dirty after IOException sharing lock so Poll retries");
+                file.Read();
+                Check(!file.IsDirtyOnDisk(), "JsonFile clears dirty state once Read succeeds after lock release");
                 string backup = file.Backup(3);
                 Check(backup.EndsWith(".v3.bak", StringComparison.Ordinal) && File.Exists(backup), "a settings file backed up by version");
                 string cube = Path.Combine(folder, "two.cube");

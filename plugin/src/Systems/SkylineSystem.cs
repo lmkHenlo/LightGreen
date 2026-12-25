@@ -174,6 +174,7 @@ namespace LightGreen.Systems
                     _fade = 0f;
                     _frontGo.SetActive(true);
                 }
+                EvictCacheIfNeeded(null);
                 Plugin.LogChange("hole:skyline", $"Skyline: {target.Name}.");
             }
             else if (_frontEntry != null && _frontMat.GetTexture(BaseMapId) == null)
@@ -193,6 +194,7 @@ namespace LightGreen.Systems
                     _backEntry = _frontEntry;
                     _frontEntry = null;
                     _frontGo.SetActive(false);
+                    EvictCacheIfNeeded(null);
                 }
             }
 
