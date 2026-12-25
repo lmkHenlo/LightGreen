@@ -117,7 +117,8 @@ namespace LightGreen.Systems
 
             private static bool Prefix(TerrainExplosionDecal __instance)
             {
-                if (Guard.Broken || !DecalRefsReady || !Application.isPlaying || __instance == null) return true;
+                if (Guard.Broken || !DecalRefsReady || !Application.isPlaying || __instance == null ||
+                    !GpuPolicy.ShouldRunRuntimePatch(Settings.Enabled.Value)) return true;
                 try
                 {
                     Terrain activeTerrain = Terrain.activeTerrain;
