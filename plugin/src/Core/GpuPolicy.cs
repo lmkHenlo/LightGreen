@@ -137,5 +137,19 @@ namespace LightGreen.Core
             int safeCap = Math.Max(0, cap);
             return totalLive > safeCap ? totalLive - safeCap : 0;
         }
+
+        /// <summary>
+        /// Minimum distance between consecutive <c>AraTrail</c> vertices scaled gently with lingering duration
+        /// (0.12 m floor, 0.16 m at default 20 s, 0.30 m ceiling at 120 s) to cut per-frame dynamic mesh uploads.
+        /// </summary>
+        internal static float TireMinVertexDistance(float seconds) =>
+            Mathf.Clamp(seconds * 0.008f, 0.12f, 0.30f);
+
+        /// <summary>
+        /// True when a <c>TerrainExplosionDecal</c> has already completed its frame-1 height snap and static material
+        /// binding and its fade timer has settled (<c>&lt;= 0</c>), allowing per-frame <c>Update</c> to skip completely.
+        /// </summary>
+        internal static bool ShouldSkipDecalUpdate(bool initialized, float timer) =>
+            initialized && timer <= 0f;
     }
 }

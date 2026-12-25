@@ -21,12 +21,28 @@ namespace LightGreen.Systems
         private const float TrimFadeSeconds = 1.5f;
         private const int PruneFloor = 256;
 
-        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalDuration = TryBindFloat("duration");
-        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalTimer = TryBindFloat("timer");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalDuration = TryBind<float>("duration");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalTimer = TryBind<float>("timer");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, Material> DecalMaterial = TryBind<Material>("instanceMaterial");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, Texture2D> DecalTexture = TryBind<Texture2D>("texture");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, Color> DecalStartColor = TryBind<Color>("startColor");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, Color> DecalEndColor = TryBind<Color>("endColor");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, Vector2> DecalErosionRange = TryBind<Vector2>("erosionRange");
+        private static readonly AccessTools.FieldRef<TerrainExplosionDecal, float> DecalErosionOffset = TryBind<float>("erosionOffset");
 
-        private static AccessTools.FieldRef<TerrainExplosionDecal, float> TryBindFloat(string name)
+        private static readonly int BaseMapId = Shader.PropertyToID("Base_Map");
+        private static readonly int TintId = Shader.PropertyToID("_Tint");
+        private static readonly int ErosionXId = Shader.PropertyToID("_Erosion_XFactor");
+        private static readonly int ErosionYId = Shader.PropertyToID("_Erosion_YFactor");
+        private static readonly bool DecalRefsReady =
+            DecalDuration != null && DecalTimer != null && DecalMaterial != null && DecalTexture != null &&
+            DecalStartColor != null && DecalEndColor != null && DecalErosionRange != null && DecalErosionOffset != null;
+
+        private static readonly HashSet<int> DecalInitialized = new HashSet<int>();
+
+        private static AccessTools.FieldRef<TerrainExplosionDecal, T> TryBind<T>(string name)
         {
-            try { return AccessTools.FieldRefAccess<TerrainExplosionDecal, float>(name); }
+            try { return AccessTools.FieldRefAccess<TerrainExplosionDecal, T>(name); }
             catch (Exception) { return null; }
         }
 
@@ -76,6 +92,71 @@ namespace LightGreen.Systems
                 if (_instance == null || !_instance._hooked) return;
                 if (vfxType != VfxType.ExplosionDecal && vfxType != VfxType.IceExplosionDecal) return;
                 additionalVfxCallback = additionalVfxCallback == null ? Callback : additionalVfxCallback + Callback;
+            }
+        }
+
+        /// <summary>Marks recycled explosion decals uninitialized so frame 1 snaps height and binds Base_Map once.</summary>
+        [HarmonyPatch(typeof(TerrainExplosionDecal), "OnEnable")]
+        internal static class DecalEnablePatch
+        {
+            private static void Postfix(TerrainExplosionDecal __instance)
+            {
+                if (__instance != null) DecalInitialized.Remove(__instance.GetInstanceID());
+            }
+        }
+
+        /// <summary>
+        /// Replaces vanilla <see cref="TerrainExplosionDecal.Update"/>'s per-frame terrain height sampling, transform
+        /// dirtying, and unhashed string material uploads with a one-time spawn snap + cached property ID updates,
+        /// skipping Update entirely once the decal's fade timer settles.
+        /// </summary>
+        [HarmonyPatch(typeof(TerrainExplosionDecal), "Update")]
+        internal static class DecalUpdatePatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Scorch decal update hook");
+
+            private static bool Prefix(TerrainExplosionDecal __instance)
+            {
+                if (Guard.Broken || !DecalRefsReady || !Application.isPlaying || __instance == null) return true;
+                try
+                {
+                    Terrain activeTerrain = Terrain.activeTerrain;
+                    if (activeTerrain == null) return false;
+                    int id = __instance.GetInstanceID();
+                    bool init = DecalInitialized.Contains(id);
+                    float t = DecalTimer(__instance);
+                    if (GpuPolicy.ShouldSkipDecalUpdate(init, t)) return false;
+
+                    Material mat = DecalMaterial(__instance);
+                    if (mat == null) return false;
+
+                    if (!init)
+                    {
+                        Transform tr = __instance.transform;
+                        Vector3 pos = tr.position;
+                        float h = activeTerrain.SampleHeight(pos);
+                        tr.position = new Vector3(pos.x, h + 10f, pos.z);
+                        Texture2D tex = DecalTexture(__instance);
+                        mat.SetTexture(BaseMapId, tex != null ? tex : Texture2D.whiteTexture);
+                        mat.SetFloat(ErosionYId, DecalErosionOffset(__instance));
+                        if (DecalInitialized.Count > 2048) DecalInitialized.Clear();
+                        DecalInitialized.Add(id);
+                    }
+
+                    float dur = DecalDuration(__instance);
+                    t = Mathf.Clamp(t - Time.deltaTime, 0f, dur);
+                    DecalTimer(__instance) = t;
+                    float frac = dur > 0f ? 1f - t / dur : 1f;
+                    mat.SetColor(TintId, Color.Lerp(DecalStartColor(__instance), DecalEndColor(__instance), frac));
+                    Vector2 er = DecalErosionRange(__instance);
+                    mat.SetFloat(ErosionXId, Mathf.Lerp(er.x, er.y, frac));
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                    return true;
+                }
             }
         }
 
@@ -301,6 +382,7 @@ namespace LightGreen.Systems
                 if (!Finished(e, now, forceNativeCheck: true)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
             _live.Clear();
             _generations.Clear();
+            DecalInitialized.Clear();
             _genPruneAt = 1024;
             _lastCompact = -10f;
             _loggedFirst = false;
@@ -325,6 +407,7 @@ namespace LightGreen.Systems
                 RestoreStock(stock);
             _changed.Clear();
             _generations.Clear();
+            DecalInitialized.Clear();
             _hooked = false;
             _instance = null;
         }

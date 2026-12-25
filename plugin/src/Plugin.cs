@@ -165,7 +165,10 @@ namespace LightGreen
             new PatchModule(typeof(Footprints.StepPatch), "Hook: Footsteps").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.EffectPatch), "Hook: Footprint effects").TryApply(_harmony, Log);
             new PatchModule(typeof(ScorchMarks.EffectPatch), "Hook: Scorch marks").TryApply(_harmony, Log);
+            new PatchModule(typeof(ScorchMarks.DecalEnablePatch), "Hook: Scorch decal enable").TryApply(_harmony, Log);
+            new PatchModule(typeof(ScorchMarks.DecalUpdatePatch), "Hook: Scorch decal update").TryApply(_harmony, Log);
             new PatchModule(typeof(TireTracks.TrackPatch), "Hook: Golf cart tire tracks").TryApply(_harmony, Log);
+            new PatchModule(typeof(TireTracks.UpdateMeshPatch), "Hook: Golf cart tire track culling").TryApply(_harmony, Log);
             FallingWeather.CameraHooked =
                 new PatchModule(typeof(FallingWeather.CameraPostPatch), "Hook: Weather camera sync").TryApply(_harmony, Log);
             GrassToggle.Hooked = new PatchModule(typeof(GrassToggle.DrawPatch), "Hook: Grass drawing").TryApply(_harmony, Log);
