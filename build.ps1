@@ -83,8 +83,8 @@ if ($Test) {
     $tested = @('Core/CubeLut.cs', 'Core/LutBuilder.cs', 'Core/Json.cs', 'Core/HudMath.cs', 'Core/FlakeArt.cs', 'Core/RainArt.cs',
                 'Core/SkyDomeMesh.cs', 'Core/LocalRandom.cs', 'Core/MaterialEdits.cs', 'Core/SafeFile.cs', 'Core/CoreLog.cs', 'Core/TextureArt.cs',
                 'Core/Biome.cs', 'Core/PatchGuard.cs', 'Core/Features.cs', 'Core/WorkTiming.cs',
-                'Presets/Presets.cs', 'Presets/Filters.cs', 'Presets/FilterStore.cs', 'Presets/JsonFile.cs',
-                'Presets/PresetStore.cs') |
+                'Presets/Presets.cs', 'Presets/Filters.cs', 'Presets/FilterStore.cs', 'Presets/FilterChoices.cs',
+                'Presets/JsonFile.cs', 'Presets/PresetStore.cs') |
               ForEach-Object { Join-Path $PSScriptRoot "plugin/src/$_" }
     $testFiles = @(Get-ChildItem -Filter *.cs (Join-Path $PSScriptRoot 'tests') | ForEach-Object FullName) + $tested
     $testTrees = [Microsoft.CodeAnalysis.SyntaxTree[]]@($testFiles | ForEach-Object {

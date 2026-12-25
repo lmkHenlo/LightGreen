@@ -159,7 +159,10 @@ namespace LightGreen.Presets
                 if (!SkyDomeMesh.IsSafeImageSize(w, h, gpuMaxTextureSize))
                 {
                     int limit = gpuMaxTextureSize > 0 ? Math.Min(SkyDomeMesh.MaxImageDimension, gpuMaxTextureSize) : SkyDomeMesh.MaxImageDimension;
-                    return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px exceeds the safe texture limit ({limit} px max)." };
+                    string reason = (w > limit || h > limit)
+                        ? $"exceeds the {limit} px axis limit"
+                        : "exceeds the 16384x8192 pixel budget";
+                    return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px {reason}." };
                 }
                 return new ReadResult { Bytes = bytes, Width = w, Height = h };
             }

@@ -185,11 +185,11 @@ namespace LightGreen.Presets
                 }
                 if (!changed) return;
                 Rebuild(announce: false, preScanned: folderScan);
-                _log.LogInfo($"Photo filters reloaded: {Summary()}.");
+                _log?.LogInfo($"Photo filters reloaded: {Summary()}.");
             }
             catch (Exception e)
             {
-                _log.LogError($"Couldn't refresh the photo filters: {e}");
+                _log?.LogError($"Couldn't refresh the photo filters: {e}");
             }
         }
 

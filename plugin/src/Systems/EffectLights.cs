@@ -1479,6 +1479,11 @@ namespace LightGreen.Systems
         {
             _subFailed[index] = true;
             CoreLog.Source?.LogError($"[FAILED] Effect lights ({label}): {e}\n{label} lighting is off until the game restarts; other effect lights carry on.");
+            if (index == 4)
+            {
+                try { RestoreCartHeadlights(); }
+                catch { /* best-effort restore after cart lighting failure */ }
+            }
         }
 
         private void UpdateFireballs(LightPool pool, float strength)
