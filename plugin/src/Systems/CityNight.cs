@@ -117,6 +117,10 @@ namespace LightGreen.Systems
 
         public void OnHoleChanged() => Rescan();
 
+        private const float LampCullDistanceSq = 120f * 120f;
+        private readonly Dictionary<string, Color> _baseEmissiveStock = new Dictionary<string, Color>(StringComparer.Ordinal);
+        private bool _canRenderLamps;
+
         /// <summary>Called on a new hole: look for lampposts and materials again.</summary>
         internal void Rescan()
         {
@@ -156,9 +160,15 @@ namespace LightGreen.Systems
                 return;
             }
 
+            _canRenderLamps = pool.CanRender;
             if (!_scanned || _sweep.Running || Time.unscaledTime >= _nextScan) Scan();
-            if (_lampWalking) FindLamps();
-            if (!_logged && _lampsReady && !_lampWalking && !_sweep.Running && (_materials == null || !_materials.Sweeping))
+            if (_canRenderLamps && !_lampsReady && !_lampWalking && _scanned && !_sweep.Running) StartLampWalk();
+            if (_lampWalking)
+            {
+                if (_canRenderLamps) FindLamps();
+                else StopLampWalk();
+            }
+            if (!_logged && (!_canRenderLamps || (_lampsReady && !_lampWalking)) && !_sweep.Running && (_materials == null || !_materials.Sweeping))
             {
                 _logged = true;
                 _glowing.RemoveAll(m => m == null);
@@ -169,8 +179,13 @@ namespace LightGreen.Systems
             }
             ApplyGlow(level);
 
+            if (!_canRenderLamps || _lamps.Count == 0) return;
+            Camera camera = GameManager.Camera;
+            bool haveEye = camera != null;
+            Vector3 eye = haveEye ? camera.transform.position : Vector3.zero;
             foreach (Lamp lamp in _lamps)
             {
+                if (haveEye && (lamp.Position - eye).sqrMagnitude > LampCullDistanceSq) continue;
                 pool.Request(new LightRequest
                 {
                     Position = lamp.Position,
@@ -207,7 +222,7 @@ namespace LightGreen.Systems
                     added++;
                 }
                 if (added > 0) _appliedLevel = -1f;
-                if (first) StartLampWalk();
+                if (first && _canRenderLamps) StartLampWalk();
                 return;
             }
 
@@ -239,7 +254,7 @@ namespace LightGreen.Systems
             if (!_sweep.EndFrame()) return;
             if (_added > 0) _appliedLevel = -1f;
 
-            if (_sweepFirst) StartLampWalk();
+            if (_sweepFirst && _canRenderLamps) StartLampWalk();
         }
 
         private void StartLampWalk()
@@ -274,10 +289,27 @@ namespace LightGreen.Systems
 
         private bool ShouldGlow(Material m)
         {
-            string name = m.name.Replace(" (Instance)", "");
-            if (!StartsWithAny(name, GlowPrefixes) || StartsWithAny(name, NoGlow)) return false;
+            string rawName = m.name;
+            if (!StartsWithAny(rawName, GlowPrefixes)) return false;
+            bool isInstance = rawName.EndsWith(" (Instance)", StringComparison.Ordinal);
+            string name = isInstance ? rawName.Replace(" (Instance)", "") : rawName;
+            if (StartsWithAny(name, NoGlow)) return false;
+            if (!ToonEmissive.IsToon(m)) return false;
             if (!m.HasProperty(EmissiveTex) || m.GetTexture(EmissiveTex) == null || !m.HasProperty(EmissiveColor)) return false;
-            if (m.IsKeywordEnabled(Emissive)) return false;   // already glowing: the game's own night copies
+            if (m.IsKeywordEnabled(Emissive))
+            {
+                // Traffic vehicles clone shared materials into "(Instance)" copies while CityNight is active, inheriting
+                // _EMISSIVEENABLE_ON. Adopt those copies back into _edits so they track level and restore cleanly.
+                if (isInstance && !_edits.IsTracked(m) && _baseEmissiveStock.TryGetValue(name, out Color baseStock))
+                {
+                    if (!ToonEmissive.HasVariant(m)) { _skipped++; return false; }
+                    _edits.AdoptKeyword(m, Emissive, false);
+                    if (m.HasProperty(EmissiveToggle)) _edits.AdoptFloat(m, EmissiveToggle, 0f);
+                    _edits.AdoptColor(m, EmissiveColor, baseStock);
+                    return true;
+                }
+                return false;   // already glowing: the game's own night copies
+            }
             if (!ToonEmissive.HasVariant(m)) { _skipped++; return false; }
             return true;
         }
@@ -292,6 +324,8 @@ namespace LightGreen.Systems
                 _edits.SetKeyword(m, Emissive, true);
                 if (m.HasProperty(EmissiveToggle)) _edits.SetFloat(m, EmissiveToggle, 1f);
                 Color stock = _edits.StockColor(m, EmissiveColor);
+                string baseName = m.name.EndsWith(" (Instance)", StringComparison.Ordinal) ? m.name.Replace(" (Instance)", "") : m.name;
+                if (!_baseEmissiveStock.ContainsKey(baseName)) _baseEmissiveStock[baseName] = stock;
                 float k = Glow * level;
                 _edits.SetColor(m, EmissiveColor, new Color(stock.r * k, stock.g * k, stock.b * k, stock.a));
             }
@@ -388,6 +422,7 @@ namespace LightGreen.Systems
             if (_glowing.Count == 0 && !_scanned && _checked.Count == 0 && _lamps.Count == 0) return;
             _edits.Restore();
             _glowing.Clear();
+            _baseEmissiveStock.Clear();
             _checked.Clear();
             _lamps.Clear();
             _scanned = false;

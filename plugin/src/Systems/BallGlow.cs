@@ -39,6 +39,8 @@ namespace LightGreen.Systems
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        private static readonly int BurningEnableId = Shader.PropertyToID("_BurningEnable");
+        private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
 
         private struct GlowState
         {
@@ -47,14 +49,21 @@ namespace LightGreen.Systems
             internal float Level;
         }
 
+        private struct CachedBall
+        {
+            internal MeshRenderer[] Renderers;
+            internal float RefreshAt;
+        }
+
         private readonly MaterialEdits _edits = new MaterialEdits();
         private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
         /// <summary>Renderers given an emission, whether they had a property block before, and the last applied glow.</summary>
         private readonly Dictionary<Renderer, GlowState> _glowing = new Dictionary<Renderer, GlowState>();
+        private readonly Dictionary<GolfBall, CachedBall> _ballCache = new Dictionary<GolfBall, CachedBall>();
         private readonly HashSet<Renderer> _thisFrame = new HashSet<Renderer>();
         private readonly List<Renderer> _done = new List<Renderer>();
         private readonly HashSet<Material> _cantGlow = new HashSet<Material>();
-        private readonly List<Renderer> _ballRenderers = new List<Renderer>();
+        private readonly List<MeshRenderer> _ballRenderers = new List<MeshRenderer>();
 
         private GolfBall[] _balls = System.Array.Empty<GolfBall>();
         private float _nextScan;
@@ -69,6 +78,14 @@ namespace LightGreen.Systems
         private static bool _seeded;
 
         private static bool Listing => Hooked && !AwakePatch.Guard.Broken;
+
+        internal static void ResetStatics()
+        {
+            Made.Clear();
+            MadeSet.Clear();
+            _seeded = false;
+            Hooked = false;
+        }
 
         private static void Remember(GolfBall ball)
         {
@@ -135,6 +152,7 @@ namespace LightGreen.Systems
 
             IReadOnlyList<GolfBall> balls = Balls();
             bool ownOnly = Settings.BallGlowOwnOnly.Value;
+            float now = Time.unscaledTime;
             _thisFrame.Clear();
             for (int i = 0; i < balls.Count; i++)
             {
@@ -144,9 +162,12 @@ namespace LightGreen.Systems
                 if (ownOnly && !own) continue;
 
                 float glow = (own ? OwnGlow : OtherGlow) * strength * dark;
-                ball.GetComponentsInChildren(false, _ballRenderers);
-                foreach (Renderer r in _ballRenderers)
-                    if (Glow(r, glow)) _thisFrame.Add(r);
+                MeshRenderer[] renderers = GetBallRenderers(ball, now);
+                for (int j = 0; j < renderers.Length; j++)
+                {
+                    MeshRenderer r = renderers[j];
+                    if (r != null && r.gameObject.activeInHierarchy && Glow(r, glow)) _thisFrame.Add(r);
+                }
             }
             _ballRenderers.Clear();
 
@@ -215,13 +236,31 @@ namespace LightGreen.Systems
         /// glow gets none again, so it's drawn (and batched) as before, but only if the block is still the glow's
         /// own: one the game has put on it since (the glow's values gone from it) is left as the game set it.
         /// </summary>
+        private MeshRenderer[] GetBallRenderers(GolfBall ball, float now)
+        {
+            if (_ballCache.TryGetValue(ball, out CachedBall cached) && now < cached.RefreshAt)
+            {
+                bool allAlive = true;
+                for (int i = 0; i < cached.Renderers.Length; i++)
+                    if (cached.Renderers[i] == null) { allAlive = false; break; }
+                if (allAlive) return cached.Renderers;
+            }
+            _ballRenderers.Clear();
+            ball.GetComponentsInChildren(true, _ballRenderers);
+            MeshRenderer[] arr = _ballRenderers.ToArray();
+            _ballCache[ball] = new CachedBall { Renderers = arr, RefreshAt = now + 1f };
+            return arr;
+        }
+
         private void Unglow(Renderer r)
         {
             if (!_glowing.TryGetValue(r, out GlowState state)) return;
             _glowing.Remove(r);
             if (r == null) return;
             r.GetPropertyBlock(_block);
-            if (!state.HadBlock)
+            if (!state.HadBlock &&
+                !_block.HasColor(BaseColorId) && !_block.HasColor(ColorId) &&
+                !_block.HasFloat(BurningEnableId) && !_block.HasInt(BurningEnableId) && !_block.HasFloat(AlphaId))
             {
                 if (_block.HasColor(EmissiveColorId) && _block.HasTexture(EmissiveTexId)) r.SetPropertyBlock(null);
                 return;
@@ -257,6 +296,7 @@ namespace LightGreen.Systems
             // Let go of every renderer and material, so nothing from a map that's gone stays referenced (the
             // renderer list kept the last frame's balls while the glow was off). Also called at each map change.
             _glowing.Clear();
+            _ballCache.Clear();
             _thisFrame.Clear();
             _done.Clear();
             _cantGlow.Clear();
