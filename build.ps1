@@ -59,14 +59,16 @@ $opts = $opts.WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $name = 'LightGreen'
-$files = @(Get-ChildItem -Recurse -Filter *.cs (Join-Path $PSScriptRoot 'plugin/src') | ForEach-Object FullName)
+$files = @(Get-ChildItem -Recurse -Filter *.cs (Join-Path $PSScriptRoot 'plugin/src') | Sort-Object FullName | ForEach-Object FullName)
 $trees = [Microsoft.CodeAnalysis.SyntaxTree[]]@($files | ForEach-Object {
-    [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_), $parse, $_) })
+    [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_), $parse, $_, [Text.Encoding]::UTF8) })
 $comp = [Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create($name, $trees, $refs, $opts)
+$emitOpts = [Microsoft.CodeAnalysis.Emit.EmitOptions]::new($false, [Microsoft.CodeAnalysis.Emit.DebugInformationFormat]::Embedded)
+$win32 = $comp.CreateDefaultWin32Resources($true, $false, $null, $null)
 
 $out = Join-Path $OutDir "$name.dll"
 $fs = [IO.File]::Create($out)
-try { $res = $comp.Emit($fs) } finally { $fs.Dispose() }
+try { $res = $comp.Emit($fs, $null, $null, $win32, $null, $emitOpts) } finally { $fs.Dispose(); if ($win32) { $win32.Dispose() } }
 
 # CS1701: BepInEx/Harmony reference mscorlib 2.0, the game ships 4.0. Normal for BepInEx 5 mods.
 $diags = @($res.Diagnostics | Where-Object { $_.Severity -ge [Microsoft.CodeAnalysis.DiagnosticSeverity]::Warning -and $_.Id -ne 'CS1701' })
@@ -80,7 +82,8 @@ Write-Host "Built $out"
 if ($Test) {
     $tested = @('Core/CubeLut.cs', 'Core/LutBuilder.cs', 'Core/Json.cs', 'Core/HudMath.cs', 'Core/FlakeArt.cs', 'Core/RainArt.cs',
                 'Core/SkyDomeMesh.cs', 'Core/LocalRandom.cs', 'Core/MaterialEdits.cs', 'Core/SafeFile.cs', 'Core/CoreLog.cs', 'Core/TextureArt.cs',
-                'Core/Biome.cs', 'Presets/Presets.cs', 'Presets/Filters.cs', 'Presets/FilterStore.cs', 'Presets/JsonFile.cs',
+                'Core/Biome.cs', 'Core/PatchGuard.cs', 'Core/Features.cs', 'Core/WorkTiming.cs',
+                'Presets/Presets.cs', 'Presets/Filters.cs', 'Presets/FilterStore.cs', 'Presets/JsonFile.cs',
                 'Presets/PresetStore.cs') |
               ForEach-Object { Join-Path $PSScriptRoot "plugin/src/$_" }
     $testFiles = @(Get-ChildItem -Filter *.cs (Join-Path $PSScriptRoot 'tests') | ForEach-Object FullName) + $tested
