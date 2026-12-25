@@ -53,6 +53,9 @@ namespace LightGreen.Systems
         private HTraceAOVolume _ao;
         private bool _hooked;
         private AOQuality? _loggedQuality;
+        private bool _aoConfigured;
+        private float _appliedIntensity = -1f;
+        private AOQuality _appliedQuality;
 
         internal AmbientOcclusion(GrassToggle grass) => _grass = grass;
 
@@ -69,30 +72,51 @@ namespace LightGreen.Systems
             }
 
             EnsureVolume();
-            _ao.Enable.Override(true);
-            _ao.AmbientOcclusionMode.Override(AOMode.GTAO);
-            _ao.InjectionPoint.Override(AOInjection.AfterOpaque);
-            _ao.ReconstructNormals.Override(true);
-            ApplyQuality(Settings.AmbientOcclusionQuality.Value);
-            _ao.GTAOWorldSpaceRadius.Override(Radius);
-            _ao.GTAODenoising.Override(AODenoising.SpatioTemporal);
-            _ao.Intensity.Override(Mathf.Clamp(TunedIntensity * s, 0f, 4f));
-            _ao.DirectLightingOcclusion.Override(0f);
-            // Explicitly override GTAO fields that vanilla course volumes (priority 1000) override so they don't bleed through.
-            _ao.Fadeout.Override(100f);
-            _ao.DebugModeGTAO.Override(AODebugGTAO.None);
-            _ao.GTAOTracingMode.Override(AOTracing.HorizonSearch);
-            _ao.GTAOThickness.Override(0.2f);
-            _ao.GTAOScreenSpaceRadius.Override(25);
-            _ao.GTAOSampleCountTemporal.Override(8);
-            _ao.GTAOSpatialFilterType.Override(AOSpatialFilter.Box);
-            _ao.GTAOExcludeCasting.Override(default);
-            _ao.GTAOExcludeReceiving.Override(default);
-            _volume.enabled = true;
-            if (Settings.AmbientOcclusionQuality.Value != _loggedQuality)
+            AOQuality quality = Settings.AmbientOcclusionQuality.Value;
+            float intensity = Mathf.Clamp(TunedIntensity * s, 0f, 4f);
+            if (!_aoConfigured)
+            {
+                _aoConfigured = true;
+                _ao.Enable.Override(true);
+                _ao.AmbientOcclusionMode.Override(AOMode.GTAO);
+                _ao.InjectionPoint.Override(AOInjection.AfterOpaque);
+                _ao.ReconstructNormals.Override(true);
+                _ao.GTAOWorldSpaceRadius.Override(Radius);
+                _ao.GTAODenoising.Override(AODenoising.SpatioTemporal);
+                _ao.DirectLightingOcclusion.Override(0f);
+                // Explicitly override GTAO fields that vanilla course volumes (priority 1000) override so they don't bleed through.
+                _ao.Fadeout.Override(100f);
+                _ao.DebugModeGTAO.Override(AODebugGTAO.None);
+                _ao.GTAOTracingMode.Override(AOTracing.HorizonSearch);
+                _ao.GTAOThickness.Override(0.2f);
+                _ao.GTAOScreenSpaceRadius.Override(25);
+                _ao.GTAOSampleCountTemporal.Override(8);
+                _ao.GTAOSpatialFilterType.Override(AOSpatialFilter.Box);
+                _ao.GTAOExcludeCasting.Override(default);
+                _ao.GTAOExcludeReceiving.Override(default);
+                ApplyQuality(quality);
+                _appliedQuality = quality;
+                _ao.Intensity.Override(intensity);
+                _appliedIntensity = intensity;
+            }
+            else
+            {
+                if (quality != _appliedQuality)
+                {
+                    ApplyQuality(quality);
+                    _appliedQuality = quality;
+                }
+                if (!Mathf.Approximately(intensity, _appliedIntensity))
+                {
+                    _ao.Intensity.Override(intensity);
+                    _appliedIntensity = intensity;
+                }
+            }
+            if (!_volume.enabled) _volume.enabled = true;
+            if (quality != _loggedQuality)
             {
                 // Once, and when the quality changes; not on every ToggleKey press.
-                _loggedQuality = Settings.AmbientOcclusionQuality.Value;
+                _loggedQuality = quality;
                 Plugin.Log.LogInfo($"Ambient occlusion: on, {_loggedQuality} quality.");
             }
 
@@ -134,7 +158,7 @@ namespace LightGreen.Systems
         /// <summary>Hands ambient occlusion back to the courses' own volumes.</summary>
         public void Restore()
         {
-            if (_volume != null) _volume.enabled = false;
+            if (_volume != null && _volume.enabled) _volume.enabled = false;
             bool wasHooked = _hooked;
             Hook(false);
             if (wasHooked) Shader.SetGlobalTexture(OcclusionTextureId, Texture2D.whiteTexture);
@@ -170,6 +194,8 @@ namespace LightGreen.Systems
             }
             _root = null;
             _profile = null;
+            _aoConfigured = false;
+            _appliedIntensity = -1f;
             _grassQualityBroken = false;
         }
 

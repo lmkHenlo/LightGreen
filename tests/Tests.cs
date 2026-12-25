@@ -50,6 +50,7 @@ namespace LightGreen.Tests
             LiveQueuePolicy();
             HudApplyFastPath();
             EmissiveAndBoundedOrigins();
+            SkyColorModifierParity();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1067,6 +1068,43 @@ namespace LightGreen.Tests
             origins.Replace(500, 501, 20);
             Check(origins.TryGet(500, out int resolved) && resolved == 10, "Value becomes unambiguous again when conflicting owner moves off");
             Check(origins.TryGet(501, out int moved) && moved == 20, "Moved owner registers its new value cleanly");
+        }
+
+        private static void SkyColorModifierParity()
+        {
+            var stock = new Color(0.2f, 0.4f, 0.8f, 0.9f);
+            var target = new Color(0.9f, 0.5f, 0.2f, 1f);
+            var snowColor = new Color(0.62f, 0.76f, 0.97f, 1f);
+            var mistColor = new Color(0.55f, 0.72f, 0.86f, 1f);
+            var cityGlow = new Color(0.45f, 0.26f, 0.13f, 1f);
+
+            // Reference sequential operations matching SkyLook's Blend -> Grey -> Snow -> Mist -> CityGlow -> Scale.
+            Color expected = Color.Lerp(stock, target, 0.6f);
+            expected.a = stock.a;
+            float g = expected.grayscale * 0.9f;
+            expected = Color.Lerp(expected, new Color(g, g, g, expected.a), 0.35f);
+            expected = Color.Lerp(expected, snowColor, 0.2f);
+            expected.a = stock.a;
+            expected = Color.Lerp(expected, mistColor, 0.1f);
+            expected.a = stock.a;
+            expected = Color.Lerp(expected, cityGlow, 0.25f);
+            expected.a = stock.a;
+            Color preScaleExpected = expected;
+            expected = new Color(expected.r * 1.15f, expected.g * 1.15f, expected.b * 1.15f, expected.a);
+
+            Color preScale = TextureArt.ApplySkyColorModifiers(stock, target, 0.6f, 0.35f, snowColor, 0.2f, mistColor, 0.1f, cityGlow, 0.25f);
+            Color scaled = TextureArt.ScaleRgb(preScale, 1.15f);
+            Check(Near(preScale.r, preScaleExpected.r) && Near(preScale.g, preScaleExpected.g) &&
+                  Near(preScale.b, preScaleExpected.b) && Near(preScale.a, stock.a),
+                "ApplySkyColorModifiers matches SkyLook sequential Blend->Grey->Snow->Mist->ExtraTint exact order");
+            Check(Near(scaled.r, expected.r) && Near(scaled.g, expected.g) &&
+                  Near(scaled.b, expected.b) && Near(scaled.a, expected.a),
+                "ScaleRgb preserves alpha while scaling RGB identically to SkyLook.Scale");
+
+            // Identity case: zero blend/overcast/tints preserves stock verbatim.
+            Color identity = TextureArt.ApplySkyColorModifiers(stock, target, 0f, 0f, snowColor, 0f, mistColor, 0f, cityGlow, 0f);
+            Check(Near(identity.r, stock.r) && Near(identity.g, stock.g) && Near(identity.b, stock.b) && Near(identity.a, stock.a),
+                "Zero modifier weights preserve stock sky color verbatim");
         }
     }
 }

@@ -57,14 +57,28 @@ namespace LightGreen.Systems
         private static readonly Color CityGlow = new Color(0.45f, 0.26f, 0.13f);
         private const float CityGlowBlend = 0.25f;
 
+        private static readonly int SkyColorId = MaterialEdits.RegisterProperty("_SkyColor");
+        private static readonly int HorizonColorId = MaterialEdits.RegisterProperty("_HorizonColor");
+        private static readonly int SunGradientColorId = MaterialEdits.RegisterProperty("_SunGradientColor");
+        private static readonly int CutoffId = MaterialEdits.RegisterProperty("_Cutoff");
+        private static readonly int StarsExposureId = MaterialEdits.RegisterProperty("_StarsExposure");
+        private static readonly int SunSizeId = MaterialEdits.RegisterProperty("_SunSize");
+        private static readonly int MoonCycleId = MaterialEdits.RegisterProperty("_MoonCycle");
+        private static readonly int LightFuzzinessId = MaterialEdits.RegisterProperty("_LightFuzziness");
+        private static readonly int SunScatterIntensityId = MaterialEdits.RegisterProperty("_SunScatterIntensity");
+        private static readonly int SunDirectionId = MaterialEdits.RegisterProperty("_SunDirection");
+
         private readonly LightGreen.Core.MaterialEdits _sky = new LightGreen.Core.MaterialEdits();
         private Material _material;
+        private bool _hasSkyColor, _hasHorizonColor, _hasSunGlowColor, _hasCutoff, _hasStarsExposure;
+        private bool _hasSunSize, _hasMoonCycle, _hasLightFuzziness, _hasSunScatter, _hasSunDirection;
         private Color _fogColor = Color.grey;
         private SphericalHarmonicsL2 _stockProbe;
         private bool _ambientChanged;
         private Vector4 _lastSkyKey;
         private bool _hasAmbientKey;
         private float _nextAmbientRefresh;
+        private float _nextProbeCapture;
         private SkyState _lastSkyState;
         private bool _hasSkyState;
         private float _nextSkyRefresh;
@@ -114,9 +128,29 @@ namespace LightGreen.Systems
             _material = sky;
             _fogColor = fogColor;
             _stockProbe = RenderSettings.ambientProbe;
+            _nextProbeCapture = Time.unscaledTime + 2f;
             _hasSkyState = false;
             _hasAmbientKey = false;
-            HorizonColor = sky != null && sky.HasProperty("_HorizonColor") ? sky.GetColor("_HorizonColor") : fogColor;
+            if (sky != null)
+            {
+                _hasSkyColor = sky.HasProperty(SkyColorId);
+                _hasHorizonColor = sky.HasProperty(HorizonColorId);
+                _hasSunGlowColor = sky.HasProperty(SunGradientColorId);
+                _hasCutoff = sky.HasProperty(CutoffId);
+                _hasStarsExposure = sky.HasProperty(StarsExposureId);
+                _hasSunSize = sky.HasProperty(SunSizeId);
+                _hasMoonCycle = sky.HasProperty(MoonCycleId);
+                _hasLightFuzziness = sky.HasProperty(LightFuzzinessId);
+                _hasSunScatter = sky.HasProperty(SunScatterIntensityId);
+                _hasSunDirection = sky.HasProperty(SunDirectionId);
+                HorizonColor = _hasHorizonColor ? sky.GetColor(HorizonColorId) : fogColor;
+            }
+            else
+            {
+                _hasSkyColor = _hasHorizonColor = _hasSunGlowColor = _hasCutoff = _hasStarsExposure = false;
+                _hasSunSize = _hasMoonCycle = _hasLightFuzziness = _hasSunScatter = _hasSunDirection = false;
+                HorizonColor = fogColor;
+            }
         }
 
         /// <summary>This frame's sky and ambient light, from the time of day, the weather and the brightness.</summary>
@@ -166,80 +200,94 @@ namespace LightGreen.Systems
             _nextSkyRefresh = Time.unscaledTime + 2f;
 
             float blend = Mathf.Clamp01(state.SkyBlend);
-            Blend(sky, "_SkyColor", state.SkyColor, blend);
-            Blend(sky, "_HorizonColor", state.HorizonColor, blend);
-            Blend(sky, "_SunGradientColor", state.SunGlowColor, blend);
-
-            // Rain: the sky's colours toward a soft grey. Snow: toward a bright, pale blue, dimmed at night.
             float overcast = Mathf.Clamp01(state.Overcast);
-            if (overcast > 0f)
-            {
-                float snowy = Mathf.Clamp01(state.Snowy);
-                float misty = Mathf.Clamp01(state.Misty);
-                float grey = OvercastSkyGrey * overcast * (1f - Mathf.Clamp01(snowy + misty));
-                Grey(sky, "_SkyColor", grey);
-                Grey(sky, "_HorizonColor", grey);
-                Grey(sky, "_SunGradientColor", grey);
-                float snow = SnowSkyBlend * overcast * snowy;
-                if (snow > 0f)
-                {
-                    float dim = Mathf.Lerp(1f, 0.25f, darkness);
-                    Tint(sky, "_SkyColor", SnowSkyTop * dim, snow);
-                    Tint(sky, "_HorizonColor", SnowSkyHorizon * dim, snow);
-                    Tint(sky, "_SunGradientColor", SnowSkyGlow * dim, snow);
-                }
-                float mist = MistSkyBlend * overcast * misty;
-                if (mist > 0f)
-                {
-                    float dim = Mathf.Lerp(1f, 0.25f, darkness);
-                    Tint(sky, "_SkyColor", MistSkyTop * dim, mist);
-                    Tint(sky, "_HorizonColor", MistSkyHorizon * dim, mist);
-                    Tint(sky, "_SunGradientColor", MistSkyGlow * dim, mist);
-                }
-            }
+            float snowy = Mathf.Clamp01(state.Snowy);
+            float misty = Mathf.Clamp01(state.Misty);
+            float grey = overcast > 0f ? OvercastSkyGrey * overcast * (1f - Mathf.Clamp01(snowy + misty)) : 0f;
+            float snow = overcast > 0f ? SnowSkyBlend * overcast * snowy : 0f;
+            float mist = overcast > 0f ? MistSkyBlend * overcast * misty : 0f;
+            float weatherDim = Mathf.Lerp(1f, 0.25f, darkness);
+            float cityGlow = state.Biome == Biome.City ? CityGlowBlend * darkness * Mathf.Clamp01(state.CityNight) : 0f;
+            if (cityGlow <= 0.001f) cityGlow = 0f;
 
-            // Weather: thicker cloud in the sky's own clouds; rain and snow most, cartoon rain's mist half as much.
-            // Never raise a sky's cutoff above stock (which would thin clouds that are already thicker than overcast).
-            float cover = overcast * (1f - 0.5f * Mathf.Clamp01(state.Misty));
-            if (sky.HasProperty("_Cutoff"))
-            {
-                float stockCutoff = _sky.StockFloat(sky, "_Cutoff");
-                _sky.SetFloat(sky, "_Cutoff", Mathf.Lerp(stockCutoff, Mathf.Min(stockCutoff, OvercastCloudCutoff), cover));
-            }
-
-            // City nights: the streets light the horizon a little, warm, with City night's strength.
-            if (state.Biome == Biome.City)
-            {
-                float glow = CityGlowBlend * darkness * Mathf.Clamp01(state.CityNight);
-                if (glow > 0.001f) Tint(sky, "_HorizonColor", CityGlow, glow);
-            }
-
-            // Night: the sky's own stars, brighter with Effects.Stars, coming out late at dusk (eased) and hidden by the
-            // weather's cloud. 1 is the sky's own night level; in HoleDefault (sunWeight = 0) stock night skies keep
-            // theirs, while daytime presets (sunWeight = 1, starsOut = 0) clear stars even on stock night skies.
             float night = Mathf.Clamp01(state.Night);
             float sunWeight = Mathf.Clamp01(state.SunWeight);
-            float starsOut = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 1f, night));
-            float clear = 1f - 0.9f * overcast;
-            if (sky.HasProperty("_StarsExposure"))
-            {
-                float stock = _sky.StockFloat(sky, "_StarsExposure");
-                float starBase = Mathf.Lerp(stock, starsOut, sunWeight);
-                float stars = starBase * Mathf.Max(0f, state.Stars) * clear;
-                _sky.SetFloat(sky, "_StarsExposure", stock > 0f || starsOut > 0f ? stars : stock);
-            }
-
-            // The sun and moon: the shader draws both with the sun's disc, shaded by _MoonCycle. With the sun below the
-            // horizon (the scene's light is then the moon), the disc stays at the moon's own direction, growing in over
-            // the first degrees after sunset and scaling with sunWeight so Night -> HoleDefault fades it out in place.
-            // With the sun above the horizon under a LightGreen time of day (daySun > 0), blend away any stock night
-            // sky's moon phase, oversized disc and moon scatter so daytime cycles draw a round sun on night-sky holes too.
             _moonUp = state.SunMoved && state.HasSun && sunWeight > 0f && state.SunElevation < 0f;
             float moon = _moonUp ? Mathf.SmoothStep(0f, 1f, -state.SunElevation / MoonRise) * sunWeight : 0f;
             float daySun = !_moonUp && state.SunMoved && state.HasSun ? sunWeight : 0f;
-            if (sky.HasProperty("_SunSize"))
+
+            bool unscaled = EnvironmentController.Unscaled(state.LightScale);
+
+            // Compute sky, horizon, and sun-glow colors locally (0 intermediate native writes/readbacks, 0 Origins churn).
+            if (_hasSkyColor)
             {
-                float stockSize = _sky.StockFloat(sky, "_SunSize");
+                Color stockSky = _sky.StockColor(sky, SkyColorId);
+                Color preScale = TextureArt.ApplySkyColorModifiers(
+                    stockSky, state.SkyColor, blend, grey,
+                    SnowSkyTop * weatherDim, snow,
+                    MistSkyTop * weatherDim, mist,
+                    default, 0f);
+                _skyBrightnessDelta = Luminance(preScale) - Luminance(stockSky);
+                _sky.SetColor(sky, SkyColorId, unscaled ? preScale : TextureArt.ScaleRgb(preScale, state.LightScale), trackOrigin: false);
+            }
+            else
+            {
+                _skyBrightnessDelta = 0f;
+            }
+
+            if (_hasHorizonColor)
+            {
+                Color stockHorizon = _sky.StockColor(sky, HorizonColorId);
+                Color preScale = TextureArt.ApplySkyColorModifiers(
+                    stockHorizon, state.HorizonColor, blend, grey,
+                    SnowSkyHorizon * weatherDim, snow,
+                    MistSkyHorizon * weatherDim, mist,
+                    CityGlow, cityGlow);
+                _horizonBrightnessDelta = Luminance(preScale) - Luminance(stockHorizon);
+                Color finalHorizon = unscaled ? preScale : TextureArt.ScaleRgb(preScale, state.LightScale);
+                _sky.SetColor(sky, HorizonColorId, finalHorizon, trackOrigin: false);
+                HorizonColor = finalHorizon;
+            }
+            else
+            {
+                _horizonBrightnessDelta = 0f;
+                HorizonColor = _fogColor;
+            }
+
+            if (_hasSunGlowColor)
+            {
+                Color stockGlow = _sky.StockColor(sky, SunGradientColorId);
+                Color preScale = TextureArt.ApplySkyColorModifiers(
+                    stockGlow, state.SunGlowColor, blend, grey,
+                    SnowSkyGlow * weatherDim, snow,
+                    MistSkyGlow * weatherDim, mist,
+                    GameMoonGlow, moon);
+                // Preserve exact Color.Lerp alpha behavior for GameMoonGlow when moon > 0 (GameMoonGlow.a == 1f).
+                if (moon > 0f) preScale.a = Mathf.Lerp(stockGlow.a, GameMoonGlow.a, moon);
+                _sky.SetColor(sky, SunGradientColorId, unscaled ? preScale : TextureArt.ScaleRgb(preScale, state.LightScale), trackOrigin: false);
+            }
+
+            // Weather: thicker cloud in the sky's own clouds; rain and snow most, cartoon rain's mist half as much.
+            float cover = overcast * (1f - 0.5f * misty);
+            if (_hasCutoff)
+            {
+                float stockCutoff = _sky.StockFloat(sky, CutoffId);
+                _sky.SetFloat(sky, CutoffId, Mathf.Lerp(stockCutoff, Mathf.Min(stockCutoff, OvercastCloudCutoff), cover), trackOrigin: false);
+            }
+
+            float starsOut = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 1f, night));
+            float clear = 1f - 0.9f * overcast;
+            if (_hasStarsExposure)
+            {
+                float stock = _sky.StockFloat(sky, StarsExposureId);
+                float starBase = Mathf.Lerp(stock, starsOut, sunWeight);
+                float stars = starBase * Mathf.Max(0f, state.Stars) * clear;
+                _sky.SetFloat(sky, StarsExposureId, stock > 0f || starsOut > 0f ? stars : stock, trackOrigin: false);
+            }
+
+            if (_hasSunSize)
+            {
+                float stockSize = _sky.StockFloat(sky, SunSizeId);
                 float size;
                 if (_moonUp)
                 {
@@ -252,42 +300,28 @@ namespace LightGreen.Systems
                         ? sunDisc * Mathf.SmoothStep(0f, 1f, Mathf.Max(0f, state.SunElevation) / SunRise)
                         : sunDisc;
                 }
-                _sky.SetFloat(sky, "_SunSize", size);
+                _sky.SetFloat(sky, SunSizeId, size, trackOrigin: false);
             }
             if (_moonUp)
             {
-                BlendFloat(sky, "_MoonCycle", GameMoonCycle, moon);
-                BlendFloat(sky, "_LightFuzziness", GameMoonScatter, moon);
+                if (_hasMoonCycle) _sky.SetFloat(sky, MoonCycleId, Mathf.Lerp(_sky.StockFloat(sky, MoonCycleId), GameMoonCycle, moon), trackOrigin: false);
+                if (_hasLightFuzziness) _sky.SetFloat(sky, LightFuzzinessId, Mathf.Lerp(_sky.StockFloat(sky, LightFuzzinessId), GameMoonScatter, moon), trackOrigin: false);
             }
             else
             {
-                BlendFloat(sky, "_MoonCycle", GameSunMoonCycle, daySun);
-                BlendFloat(sky, "_LightFuzziness", GameSunScatter, daySun);
-            }
-            if (moon > 0f && sky.HasProperty("_SunGradientColor"))
-                _sky.SetColor(sky, "_SunGradientColor", Color.Lerp(sky.GetColor("_SunGradientColor"), GameMoonGlow, moon));
-            // Less of the sun's wide glow at night; round the moon, the game's own (its glow colour keeps it faint).
-            if (sky.HasProperty("_SunScatterIntensity"))
-                _sky.SetFloat(sky, "_SunScatterIntensity",
-                    _sky.StockFloat(sky, "_SunScatterIntensity") * Mathf.Lerp(Mathf.Lerp(1f, 0.2f, night), 1f, moon) * clear);
-
-            // The sky's own change in brightness, for the fill light, before Brightness.Day and Night scale it.
-            _skyBrightnessDelta = BrightnessDelta(sky, "_SkyColor");
-            _horizonBrightnessDelta = BrightnessDelta(sky, "_HorizonColor");
-            if (!EnvironmentController.Unscaled(state.LightScale))
-            {
-                Scale(sky, "_SkyColor", state.LightScale);
-                Scale(sky, "_HorizonColor", state.LightScale);
-                Scale(sky, "_SunGradientColor", state.LightScale);
+                if (_hasMoonCycle) _sky.SetFloat(sky, MoonCycleId, Mathf.Lerp(_sky.StockFloat(sky, MoonCycleId), GameSunMoonCycle, daySun), trackOrigin: false);
+                if (_hasLightFuzziness) _sky.SetFloat(sky, LightFuzzinessId, Mathf.Lerp(_sky.StockFloat(sky, LightFuzzinessId), GameSunScatter, daySun), trackOrigin: false);
             }
 
-            if (sky.HasProperty("_SunDirection") && state.HasSun)
+            if (_hasSunScatter)
+                _sky.SetFloat(sky, SunScatterIntensityId,
+                    _sky.StockFloat(sky, SunScatterIntensityId) * Mathf.Lerp(Mathf.Lerp(1f, 0.2f, night), 1f, moon) * clear, trackOrigin: false);
+
+            if (_hasSunDirection && state.HasSun)
             {
-                Vector4 stock = _sky.StockVector(sky, "_SunDirection");
+                Vector4 stock = _sky.StockVector(sky, SunDirectionId);
                 if (sunWeight > 0f && state.SunMoved)
                 {
-                    // By day the sun (slerped once from the skybox's stock _SunDirection to the un-slerped preset
-                    // direction); after sunset the moon (held at its own direction, not the slerped scene light).
                     Vector3 target = _moonUp ? state.MoonDirection : state.PresetSunDirection;
                     Vector3 toSun;
                     if (!_moonUp && sunWeight < 1f)
@@ -301,58 +335,13 @@ namespace LightGreen.Systems
                     {
                         toSun = target;
                     }
-                    _sky.SetVector(sky, "_SunDirection", new Vector4(toSun.x, toSun.y, toSun.z, stock.w));
+                    _sky.SetVector(sky, SunDirectionId, new Vector4(toSun.x, toSun.y, toSun.z, stock.w));
                 }
                 else
                 {
-                    _sky.SetVector(sky, "_SunDirection", stock);
+                    _sky.SetVector(sky, SunDirectionId, stock);
                 }
             }
-
-            HorizonColor = sky.HasProperty("_HorizonColor") ? sky.GetColor("_HorizonColor") : _fogColor;
-        }
-
-        /// <summary>Multiplies one of the sky's colours (as set this frame) by the scene's brightness.</summary>
-        private void Scale(Material sky, string property, float scale)
-        {
-            if (!sky.HasProperty(property)) return;
-            Color c = sky.GetColor(property);
-            _sky.SetColor(sky, property, new Color(c.r * scale, c.g * scale, c.b * scale, c.a));
-        }
-
-        /// <summary>Moves one of the sky's colours (as set this frame) toward grey of the same brightness, a little darker.</summary>
-        private void Grey(Material sky, string property, float amount)
-        {
-            if (!sky.HasProperty(property)) return;
-            Color c = sky.GetColor(property);
-            float g = c.grayscale * 0.9f;
-            Color value = Color.Lerp(c, new Color(g, g, g, c.a), amount);
-            _sky.SetColor(sky, property, value);
-        }
-
-        /// <summary>The sky colour as it stands this frame, moved toward target.</summary>
-        private void Tint(Material sky, string property, Color target, float amount)
-        {
-            if (!sky.HasProperty(property)) return;
-            Color c = sky.GetColor(property);
-            Color value = Color.Lerp(c, target, amount);
-            value.a = c.a;
-            _sky.SetColor(sky, property, value);
-        }
-
-        private void BlendFloat(Material sky, string property, float target, float blend)
-        {
-            if (!sky.HasProperty(property)) return;
-            _sky.SetFloat(sky, property, Mathf.Lerp(_sky.StockFloat(sky, property), target, blend));
-        }
-
-        private void Blend(Material sky, string property, Color target, float blend)
-        {
-            if (!sky.HasProperty(property)) return;
-            Color stock = _sky.StockColor(sky, property);
-            Color value = Color.Lerp(stock, target, blend);
-            value.a = stock.a;
-            _sky.SetColor(sky, property, value);
         }
 
         /// <summary>How much of a sky colour change reaches the ambient (fill) light.</summary>
@@ -368,8 +357,12 @@ namespace LightGreen.Systems
         /// </summary>
         private void ApplyAmbient(EnvironmentController env)
         {
-            // Until LightGreen changes it, follow the engine's own value (it can finish updating after load).
-            if (!_ambientChanged) _stockProbe = RenderSettings.ambientProbe;
+            // Until LightGreen changes it, periodically refresh the engine's own probe (it can finish updating after load).
+            if (!_ambientChanged && Time.unscaledTime >= _nextProbeCapture)
+            {
+                _stockProbe = RenderSettings.ambientProbe;
+                _nextProbeCapture = Time.unscaledTime + 2f;
+            }
 
             // A darker sky lowers the fill light only a little; the preset's intensity and tint do the rest.
             float skyDelta = Mathf.Max(_skyBrightnessDelta, -0.2f);
@@ -411,13 +404,6 @@ namespace LightGreen.Systems
             }
             RenderSettings.ambientProbe = probe;
             _ambientChanged = true;
-        }
-
-        /// <summary>How much brighter one of the sky's colours is than the hole's own (negative: darker).</summary>
-        private float BrightnessDelta(Material sky, string property)
-        {
-            if (!sky.HasProperty(property)) return 0f;
-            return Luminance(sky.GetColor(property)) - Luminance(_sky.StockColor(sky, property));
         }
 
         /// <summary>Perceived brightness (Rec. 709 weights).</summary>

@@ -54,6 +54,12 @@ namespace LightGreen.Systems
         private bool _hookedCamera;
         private float _lastRadius = -1f;
         private float _lastFrontRadius = -1f;
+        private Vector3 _lastCamPos;
+        private bool _hasCamPos;
+        private Color _lastBackTint;
+        private bool _hasBackTint;
+        private Color _lastFrontTint;
+        private bool _hasFrontTint;
 
         private SkyEntry _backEntry;
         private SkyEntry _frontEntry;
@@ -130,7 +136,7 @@ namespace LightGreen.Systems
                     // Keep the previously displayed skyline visible while the new file loads off the main thread.
                     Color keepTint = ComputeTint();
                     keepTint.a = 1f;
-                    SetColor(_backMat, keepTint);
+                    SetBackColor(keepTint);
                     return;
                 }
                 Restore();
@@ -203,14 +209,14 @@ namespace LightGreen.Systems
             // Compute harmonized tint and alpha blend.
             Color backTint = ComputeTint();
             backTint.a = 1f;
-            SetColor(_backMat, backTint);
+            SetBackColor(backTint);
 
             if (_frontEntry != null)
             {
                 float smooth = _fade * _fade * (3f - 2f * _fade);
                 Color frontTint = backTint;
                 frontTint.a = smooth;
-                SetColor(_frontMat, frontTint);
+                SetFrontColor(frontTint);
             }
 
             if (!_root.activeSelf) _root.SetActive(true);
@@ -249,14 +255,19 @@ namespace LightGreen.Systems
             float fogStart = RenderSettings.fog ? RenderSettings.fogStartDistance : 250f;
             float r = SkyDomeMesh.SafeDomeRadius(fogStart, camera.nearClipPlane, Vr.IsRunning);
 
-            _root.transform.position = camPos;
+            if (!_hasCamPos || camPos != _lastCamPos)
+            {
+                _lastCamPos = camPos;
+                _hasCamPos = true;
+                _root.transform.position = camPos;
+            }
             if (!Mathf.Approximately(r, _lastRadius))
             {
                 _lastRadius = r;
                 _backTr.localScale = new Vector3(r, r, r);
             }
 
-            if (_frontGo.activeSelf)
+            if (_frontEntry != null)
             {
                 float rf = r * 0.99f;
                 if (!Mathf.Approximately(rf, _lastFrontRadius))
@@ -605,6 +616,22 @@ namespace LightGreen.Systems
             mat.SetTexture(MainTexId, tex);
         }
 
+        private void SetBackColor(Color color)
+        {
+            if (_hasBackTint && color == _lastBackTint) return;
+            _lastBackTint = color;
+            _hasBackTint = true;
+            SetColor(_backMat, color);
+        }
+
+        private void SetFrontColor(Color color)
+        {
+            if (_hasFrontTint && color == _lastFrontTint) return;
+            _lastFrontTint = color;
+            _hasFrontTint = true;
+            SetColor(_frontMat, color);
+        }
+
         private static void SetColor(Material mat, Color color)
         {
             mat.SetColor(BaseColorId, color);
@@ -625,6 +652,9 @@ namespace LightGreen.Systems
             _frontEntry = null;
             _lastRadius = -1f;
             _lastFrontRadius = -1f;
+            _hasCamPos = false;
+            _hasBackTint = false;
+            _hasFrontTint = false;
             _fade = 1f;
             _snapNext = true;
         }

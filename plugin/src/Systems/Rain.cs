@@ -60,6 +60,7 @@ namespace LightGreen.Systems
         /// <summary>Splashes per second round the camera at strength 1, and how far out.</summary>
         private const float SplashesPerSecond = 1200f;
         private const float SplashRadius = 15f;
+        private const int MaxSplashParticles = 1500;
         private const int MaxSplashRaycasts = 60;
         private const int MinSplashCommandsPerJob = 8;
 
@@ -104,6 +105,7 @@ namespace LightGreen.Systems
                 _splashes.Play();
             }
 
+            int activeParticles = _splashes.particleCount;
             // Drain previous frame's off-thread PhysX raycast batch before scheduling the next frame's batch.
             if (_splashJobScheduled)
             {
@@ -115,7 +117,7 @@ namespace LightGreen.Systems
                     {
                         startColor = new Color(_pendingSplashColor.r, _pendingSplashColor.g, _pendingSplashColor.b, 0.6f),
                     };
-                    int room = (_splashes.main.maxParticles - _splashes.particleCount) / 3;
+                    int room = (MaxSplashParticles - activeParticles) / 3;
                     int emitted = 0;
                     for (int i = 0; i < _pendingSplashCount && emitted < room; i++)
                     {
@@ -133,13 +135,14 @@ namespace LightGreen.Systems
                             _splashes.Emit(emit, 1);
                         }
                     }
+                    activeParticles = Mathf.Min(MaxSplashParticles, activeParticles + emitted * 3);
                 }
                 _pendingSplashCount = 0;
             }
 
             int count = RainArt.ComputeSplashBatchCount(
                 _splashDebt, SplashesPerSecond, strength, Time.deltaTime,
-                _splashes.main.maxParticles, _splashes.particleCount, MaxSplashRaycasts, out _splashDebt);
+                MaxSplashParticles, activeParticles, MaxSplashRaycasts, out _splashDebt);
             if (count <= 0) return;
 
             EnsureSplashBuffers();
@@ -200,7 +203,7 @@ namespace LightGreen.Systems
             main.loop = true;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 1f;
-            main.maxParticles = 1500;
+            main.maxParticles = MaxSplashParticles;
             main.startSpeed = 0f;
             var emission = _splashes.emission;
             emission.enabled = false;

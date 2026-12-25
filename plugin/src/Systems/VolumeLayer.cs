@@ -122,8 +122,7 @@ namespace LightGreen.Systems
         {
             EnsureVolumes();
             ReadCourseIfChanged();
-            _main.enabled = true;
-            _camera.enabled = true;
+            if (!_main.enabled) _main.enabled = true;
 
             TimePreset time = env.Current;
 
@@ -343,8 +342,10 @@ namespace LightGreen.Systems
 
             // Fade so switching camera mode doesn't pop.
             _dofWeight = Mathf.MoveTowards(_dofWeight, target, Time.unscaledDeltaTime / 0.6f);
-            _camera.weight = _dofWeight;
-            _dof.active = _dofWeight > 0f;
+            bool camActive = _dofWeight > 0f;
+            if (_camera.enabled != camActive) _camera.enabled = camActive;
+            if (camActive && !Mathf.Approximately(_camera.weight, _dofWeight)) _camera.weight = _dofWeight;
+            if (_dof.active != camActive) _dof.active = camActive;
         }
 
         // ---- Setup ----------------------------------------------------------------------------------
@@ -470,8 +471,8 @@ namespace LightGreen.Systems
         /// <summary>Hands the picture back to the game's own volumes.</summary>
         internal void Disable()
         {
-            if (_main != null) _main.enabled = false;
-            if (_camera != null) _camera.enabled = false;
+            if (_main != null && _main.enabled) _main.enabled = false;
+            if (_camera != null && _camera.enabled) _camera.enabled = false;
             _dofWeight = 0f;
         }
 
