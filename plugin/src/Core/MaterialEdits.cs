@@ -13,6 +13,21 @@ namespace LightGreen.Core
     /// </summary>
     internal sealed class MaterialEdits
     {
+        /// <summary>Maximum steady-state seconds between material renderer sweeps after a hole settles.</summary>
+        internal const float MaxScanDelay = 45f;
+
+        /// <summary>
+        /// Backoff schedule (in seconds) between material renderer sweeps after a hole/biome load:
+        /// eager at first (3 s × 3 for late-loading cosmetics/players), then 6 s → 15 s → 45 s steady-state.
+        /// </summary>
+        internal static float NextScanDelay(int scanIndex)
+        {
+            if (scanIndex < 3) return 3f;
+            if (scanIndex == 3) return 6f;
+            if (scanIndex == 4) return 15f;
+            return MaxScanDelay;
+        }
+
         private sealed class Stock
         {
             internal readonly Dictionary<string, bool> Keywords = new Dictionary<string, bool>();

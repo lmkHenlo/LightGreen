@@ -155,8 +155,17 @@ namespace LightGreen.Systems
             _scansLeft = ScanDelays.Length;
             _nextScan = Time.unscaledTime + ScanDelays[0];
             _fullNext = true;
-            // Drop cached scene transforms when inactive so map/hole changes while Off never retain old scene objects.
-            if (!Active) ClearCache();
+            // Drop cached scene transforms when inactive or at default 100 % so map/hole changes never retain old scene objects.
+            if (!Active || !HasAnyOverride()) ClearCache();
+        }
+
+        private static bool HasAnyOverride()
+        {
+            if (HideAll) return true;
+            var hud = Settings.Hud;
+            for (int i = 0; i < hud.Length; i++)
+                if (hud[i].Value != 100) return true;
+            return false;
         }
 
         private static readonly int Timing = WorkTiming.Part("HUD sizes");
@@ -167,7 +176,7 @@ namespace LightGreen.Systems
             long start = WorkTiming.Now;
             try
             {
-                if (!Active)
+                if (!Active || !HasAnyOverride())
                 {
                     if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreHeld();
                     _wasActive = false;

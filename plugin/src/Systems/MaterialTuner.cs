@@ -44,7 +44,7 @@ namespace LightGreen.Systems
         /// <summary>True while a renderer sweep is actively running across frames.</summary>
         internal bool Sweeping => _sweep.Running;
         /// <summary>True while a renderer sweep is in progress or one completed recently for the current map.</summary>
-        internal bool HasSharedSweep => _sweep.Running || (_lastSweepEnd >= 0f && Time.unscaledTime - _lastSweepEnd < 16f);
+        internal bool HasSharedSweep => _sweep.Running || (_lastSweepEnd >= 0f && Time.unscaledTime - _lastSweepEnd < MaterialEdits.MaxScanDelay + 6f);
         /// <summary>Materials already discovered by the current map's sweeps.</summary>
         internal IReadOnlyCollection<Material> KnownMaterials => _known;
         /// <summary>Raised for each new material seen during a sweep so CityNight can reuse this sweep without a second one.</summary>
@@ -168,8 +168,8 @@ namespace LightGreen.Systems
         {
             if (!_sweep.Running)
             {
-                // Often while a hole loads in (first ~12 s for players/cosmetics), then every 10 s for later swaps.
-                _nextScan = Time.unscaledTime + (_scansSinceRescan++ < 4 ? 3f : 10f);
+                // Eager while a hole loads in (3 s x 3 for players/cosmetics), then backs off (6 s -> 15 s -> 45 s).
+                _nextScan = Time.unscaledTime + MaterialEdits.NextScanDelay(_scansSinceRescan++);
                 _edits.ForgetDestroyed();
                 _known.RemoveWhere(m => m == null);
                 _toon.RemoveAll(m => m == null);

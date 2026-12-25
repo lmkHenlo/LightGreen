@@ -49,5 +49,15 @@ namespace LightGreen.Core
         /// zero scale is never conflated with LightGreen's hidden scale.
         /// </summary>
         internal static bool SameScale(float a, float b) => Math.Abs(a - b) <= 1e-6f * Math.Max(1f, Math.Max(Math.Abs(a), Math.Abs(b)));
+
+        /// <summary>Whether any HUD override is active (no-HUD mode or any group scaled away from default 100 %).</summary>
+        internal static bool HasActiveHudOverride(bool hideAll, int[] scales)
+        {
+            if (hideAll) return true;
+            if (scales == null) return false;
+            for (int i = 0; i < scales.Length; i++)
+                if (scales[i] != 100) return true;
+            return false;
+        }
     }
 }
