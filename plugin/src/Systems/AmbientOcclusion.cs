@@ -2,6 +2,8 @@ using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using HTraceAO.Rendering.Shared.Data.Profile;
+using HTraceAO.Rendering.Shared.Data.Public;
 using HTraceAO.Rendering.Shared.Globals;
 using HTraceAO.Rendering.URP.Infrastructure;
 using LightGreen.Core;
@@ -267,9 +269,12 @@ namespace LightGreen.Systems
 
             private static void Postfix()
             {
-                if (Guard.Broken || !GpuPolicy.ShouldSuppressScreenSpaceOcclusion(_suppressSso, afterOpaque: true)) return;
+                if (Guard.Broken || !_suppressSso) return;
                 try
                 {
+                    HTraceAOProfile profile = HTraceAOSettings.ActiveProfile;
+                    bool afterOpaque = profile != null && profile.GeneralSettings.InjectionPoint == AOInjection.AfterOpaque;
+                    if (!GpuPolicy.ShouldSuppressScreenSpaceOcclusion(_suppressSso, afterOpaque)) return;
                     Shader.DisableKeyword(HShaderParams._SCREEN_SPACE_OCCLUSION);
                 }
                 catch (Exception e)
@@ -305,7 +310,11 @@ namespace LightGreen.Systems
                 try
                 {
                     UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
-                    if (!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(_skipObjectMotion, useSimpleRejection: true,
+                    HTraceAOProfile profile = HTraceAOSettings.ActiveProfile;
+                    bool useSimpleRejection = profile != null &&
+                                              profile.GeneralSettings.AmbientOcclusionMode == AOMode.GTAO &&
+                                              profile.GTAOSettings.UseSimpleRejection;
+                    if (!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(_skipObjectMotion, useSimpleRejection,
                             isGameCamera: cameraData.cameraType == CameraType.Game))
                         return true;
                     UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();

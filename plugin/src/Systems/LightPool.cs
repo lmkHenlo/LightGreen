@@ -4,6 +4,7 @@ using System.Reflection;
 using HarmonyLib;
 using LightGreen.Core;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
@@ -46,8 +47,6 @@ namespace LightGreen.Systems
         private const int Size = 24;
         private const int MaxShadows = 2;
         private const float ShadowStrength = 0.85f;
-        private const int SpotShadowRes = 512;
-        private const int PointShadowRes = 256;
         private static readonly Quaternion DownRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
         private static readonly AccessTools.FieldRef<UniversalAdditionalLightData, int> ShadowTierRef = FindShadowTierRef();
 
@@ -261,7 +260,7 @@ namespace LightGreen.Systems
                     LightShadows wanted = shadowed
                         ? (type == LightType.Spot ? LightShadows.Soft : LightShadows.Hard)
                         : LightShadows.None;
-                    int wantedShadowRes = shadowed ? (type == LightType.Spot ? SpotShadowRes : PointShadowRes) : 0;
+                    int wantedShadowRes = shadowed ? GpuPolicy.CustomAdditionalLightShadowResolution(type == LightType.Spot) : 0;
 
                     if (!s.Active || s.Position != r.Position)
                     {
@@ -311,7 +310,8 @@ namespace LightGreen.Systems
                     }
                     if (shadowed && (!s.Active || s.ShadowRes != wantedShadowRes))
                     {
-                        light.shadowCustomResolution = wantedShadowRes;
+                        // URP 17 custom additional-light shadow tier reads (int)light.shadowResolution (not Built-in RP's shadowCustomResolution).
+                        light.shadowResolution = (LightShadowResolution)wantedShadowRes;
                         UniversalAdditionalLightData urp = _urpLights[slotIdx];
                         if (urp != null && ShadowTierRef != null)
                             ShadowTierRef(urp) = UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierCustom;
@@ -369,6 +369,7 @@ namespace LightGreen.Systems
                 light.type = LightType.Point;
                 light.shadows = LightShadows.None;
                 light.shadowStrength = ShadowStrength;
+                light.shadowResolution = (LightShadowResolution)GpuPolicy.CustomAdditionalLightShadowResolution(isSpot: false);
                 light.enabled = false;
                 UniversalAdditionalLightData urp = go.GetComponent<UniversalAdditionalLightData>() ??
                                                    go.AddComponent<UniversalAdditionalLightData>();

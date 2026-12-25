@@ -90,7 +90,7 @@ namespace LightGreen.Systems
 
             private static bool Prefix(AraTrail __instance, Camera cam)
             {
-                if (Guard.Broken) return true;
+                if (Guard.Broken || !GpuPolicy.ShouldRunRuntimePatch(Settings.Enabled.Value)) return true;
                 TireTracks tracks = _instance;
                 if (tracks == null || __instance == null) return true;
                 if (!tracks._trackedIds.Contains(__instance.GetInstanceID())) return true;
@@ -120,6 +120,7 @@ namespace LightGreen.Systems
                 if (mesh != null && mesh.vertexCount > 0) mesh.Clear();
                 return false;
             }
+            if (!GpuPolicy.ShouldFrustumCullTrail(cam.stereoEnabled, Vr.IsRunning)) return true;
 
             int frame = Time.frameCount;
             int camId = cam.GetInstanceID();

@@ -59,6 +59,7 @@ namespace LightGreen.Tests
             FootprintBatchPolicy();
             TireAndDecalGpuPolicy();
             WeatherHudAndFlareGpuPolicy();
+            GpuSweepReviewFixes();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1377,6 +1378,41 @@ namespace LightGreen.Tests
                 "ScreenSpaceLensFlare runs when night Bloom is active");
             Check(GpuPolicy.HasActiveBloomForFlare(0f, 0f, 0.2f),
                 "ScreenSpaceLensFlare runs when photo-filter Bloom is active");
+        }
+
+        private static void GpuSweepReviewFixes()
+        {
+            // Critical #1: URP 17 custom shadow resolution encodes explicit positive px into (LightShadowResolution)int.
+            int spotRes = GpuPolicy.CustomAdditionalLightShadowResolution(isSpot: true);
+            int pointRes = GpuPolicy.CustomAdditionalLightShadowResolution(isSpot: false);
+            Check(spotRes == 512 && pointRes == 256,
+                "URP custom additional-light shadow resolution uses explicit positive 512 (Spot) / 256 (Point) px, never -1");
+
+            // Critical #2: Unity ParticleSystem.EmitParams.rotation3D expects negated Euler angles (-euler).
+            Vector3 neg = GpuPolicy.FootprintEmitRotation3D(new Vector3(15f, 45f, -30f));
+            Check(Near(neg.x, -15f) && Near(neg.y, -45f) && Near(neg.z, 30f),
+                "FootprintEmitRotation3D negates Euler angles for Unity ParticleSystem.rotation3D");
+
+            // Important #3: Local child transform composition ignores root runtime negative-X mirroring.
+            var childRot = new Quaternion(0f, 0.7071068f, -0.7071068f, 0f);
+            var childPos = new Vector3(0.05f, 0.01f, -0.02f);
+            GpuPolicy.ComposeChildStep(childPos, childRot, Vector3.zero, Quaternion.identity, Vector3.one,
+                out Vector3 composedPos, out Quaternion composedRot);
+            Check(Near(composedPos.x, childPos.x) && Near(composedPos.y, childPos.y) && Near(composedPos.z, childPos.z) &&
+                  Near(Quaternion.Dot(composedRot, childRot), 1f),
+                "ComposeChildStep preserves direct-child local pos/rot unaffected by root negative-X scale");
+
+            // Important #5: Mono frustum culling bypassed in stereo VR to prevent peripheral eye popping.
+            Check(GpuPolicy.ShouldFrustumCullTrail(cameraStereoEnabled: false, vrRunning: false),
+                "Desktop mono camera runs AraTrail frustum culling");
+            Check(!GpuPolicy.ShouldFrustumCullTrail(cameraStereoEnabled: true, vrRunning: false),
+                "Stereo camera bypasses mono AraTrail frustum culling");
+            Check(!GpuPolicy.ShouldFrustumCullTrail(cameraStereoEnabled: false, vrRunning: true),
+                "VR mode bypasses mono AraTrail frustum culling");
+
+            // Important #6: Runtime Harmony optimization patches respect [1. General] Enabled = false.
+            Check(GpuPolicy.ShouldRunRuntimePatch(modEnabled: true), "Runtime patches active when Enabled = true");
+            Check(!GpuPolicy.ShouldRunRuntimePatch(modEnabled: false), "Runtime patches stand down when Enabled = false");
         }
     }
 }

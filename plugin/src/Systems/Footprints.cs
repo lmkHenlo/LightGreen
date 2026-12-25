@@ -388,8 +388,18 @@ namespace LightGreen.Systems
                 if (_templateSize.y <= 0f) _templateSize.y = 1f;
                 if (_templateSize.z <= 0f) _templateSize.z = 1f;
                 Transform childTr = ps.transform;
-                _childLocalPos = rootTr.InverseTransformPoint(childTr.position);
-                _childLocalRot = Quaternion.Inverse(rootTr.rotation) * childTr.rotation;
+                Vector3 localPos = childTr.localPosition;
+                Quaternion localRot = childTr.localRotation;
+                Transform parent = childTr.parent;
+                while (parent != null && parent != rootTr)
+                {
+                    GpuPolicy.ComposeChildStep(localPos, localRot,
+                        parent.localPosition, parent.localRotation, parent.localScale,
+                        out localPos, out localRot);
+                    parent = parent.parent;
+                }
+                _childLocalPos = localPos;
+                _childLocalRot = localRot;
                 _templateMaxParticleSize = r.maxParticleSize;
                 _templatePivot = r.pivot;
                 _templateReady = true;
@@ -457,7 +467,7 @@ namespace LightGreen.Systems
                 ParticleSystem batch = _batches[batchIdx];
                 if (!batch.isPlaying) batch.Play();
                 Vector3 worldPos = position + rotation * Vector3.Scale(_childLocalPos, effectiveScale);
-                Vector3 euler = (rotation * _childLocalRot).eulerAngles;
+                Vector3 euler = GpuPolicy.FootprintEmitRotation3D((rotation * _childLocalRot).eulerAngles);
                 Vector3 emitSize = GpuPolicy.FootprintEmitSize(effectiveScale, _templateSize);
                 var emit = new ParticleSystem.EmitParams
                 {

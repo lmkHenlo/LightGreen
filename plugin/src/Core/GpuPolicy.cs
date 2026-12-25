@@ -158,5 +158,41 @@ namespace LightGreen.Core
         /// </summary>
         internal static bool HasActiveBloomForFlare(float courseBloom, float nightBloom, float filterBloom) =>
             courseBloom > 0.001f || nightBloom > 0.01f || filterBloom > 0.001f;
+
+        /// <summary>
+        /// Explicit positive pixel resolution cast to <c>LightShadowResolution</c> for URP 17's custom additional-light
+        /// shadow tier (512 px for Spots, 256 px for brief Point flashes; never default <c>-1</c> which wraps to 65535).
+        /// </summary>
+        internal static int CustomAdditionalLightShadowResolution(bool isSpot) => isSpot ? 512 : 256;
+
+        /// <summary>
+        /// Unity's <c>ParticleSystem.EmitParams.rotation3D</c> applies negated Euler angles (<c>-euler</c>) in its
+        /// orientation matrix; negating here preserves exact world heading and slope alignment.
+        /// </summary>
+        internal static Vector3 FootprintEmitRotation3D(Vector3 euler) =>
+            new Vector3(-euler.x, -euler.y, -euler.z);
+
+        /// <summary>
+        /// Composes one local-transform step from a child toward an ancestor without reading runtime world transforms
+        /// (immune to reflected negative-X root scale during right-foot template capture).
+        /// </summary>
+        internal static void ComposeChildStep(
+            Vector3 curPos, Quaternion curRot,
+            Vector3 parentLocalPos, Quaternion parentLocalRot, Vector3 parentLocalScale,
+            out Vector3 nextPos, out Quaternion nextRot)
+        {
+            nextPos = parentLocalPos + parentLocalRot * Vector3.Scale(parentLocalScale, curPos);
+            nextRot = parentLocalRot * curRot;
+        }
+
+        /// <summary>
+        /// Mono <c>GeometryUtility.CalculateFrustumPlanes(cam)</c> is narrower than wide-FOV VR stereo eye frustums;
+        /// run mono frustum culling on desktop only.
+        /// </summary>
+        internal static bool ShouldFrustumCullTrail(bool cameraStereoEnabled, bool vrRunning) =>
+            !cameraStereoEnabled && !vrRunning;
+
+        /// <summary>Runtime Harmony optimization patches stand down cleanly when <c>[1. General] Enabled = false</c>.</summary>
+        internal static bool ShouldRunRuntimePatch(bool modEnabled) => modEnabled;
     }
 }
