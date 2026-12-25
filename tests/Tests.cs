@@ -47,6 +47,7 @@ namespace LightGreen.Tests
             ScanBackoffAndHudFastPath();
             ReviewFixHardening();
             CartLensDirtySkip();
+            LiveQueuePolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -997,6 +998,22 @@ namespace LightGreen.Tests
                 "Turning headlights off triggers RestoreCartLens");
             Check(!TextureArt.ShouldApplyCartLens(active: false, wasOverridden: false, wasBraking: false, braking: false, lensTargetsReady: true),
                 "Already-off cart skips ApplyCartLens");
+        }
+
+        private static void LiveQueuePolicy()
+        {
+            Check(!QueuePolicy.ShouldCompactAndTrim(liveCount: 300, cap: 300, now: 10.5f, lastCompactTime: 0f, minSlack: 16, cooldownSeconds: 0.25f),
+                "At or below cap never compacts");
+            Check(!QueuePolicy.ShouldCompactAndTrim(liveCount: 305, cap: 300, now: 10.10f, lastCompactTime: 10.0f, minSlack: 16, cooldownSeconds: 0.25f),
+                "Slightly over cap within 0.25s cooldown defers O(cap) compaction");
+            Check(QueuePolicy.ShouldCompactAndTrim(liveCount: 305, cap: 300, now: 10.25f, lastCompactTime: 10.0f, minSlack: 16, cooldownSeconds: 0.25f),
+                "Over cap once 0.25s cooldown elapses triggers compaction and converges back to <= cap");
+            Check(QueuePolicy.ShouldCompactAndTrim(liveCount: 337, cap: 300, now: 10.01f, lastCompactTime: 10.0f, minSlack: 16, cooldownSeconds: 0.25f),
+                "Burst hitting cap + max(minSlack, cap/8) triggers immediate compaction");
+            Check(!QueuePolicy.ShouldCompactAndTrim(liveCount: 67, cap: 60, now: 10.01f, lastCompactTime: 10.0f, minSlack: 8, cooldownSeconds: 0.25f),
+                "Scorch queue below cap + minSlack defers within cooldown");
+            Check(QueuePolicy.ShouldCompactAndTrim(liveCount: 68, cap: 60, now: 10.01f, lastCompactTime: 10.0f, minSlack: 8, cooldownSeconds: 0.25f),
+                "Scorch queue hitting cap + minSlack triggers immediately");
         }
     }
 }
