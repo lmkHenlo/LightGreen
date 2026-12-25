@@ -17,6 +17,7 @@ namespace LightGreen.Systems
         public string Name => "Tire tracks";
 
         private const int MaxTracked = 128;
+        private const int MaxPointsPerTrail = 600;
 
         private static readonly AccessTools.FieldRef<GolfCartTireTrailVfx, AraTrail> TrailField = TryBindTrail();
 
@@ -31,6 +32,8 @@ namespace LightGreen.Systems
             internal GolfCartTireTrailVfx Vfx;
             internal AraTrail Trail;
             internal float StockTime;
+            internal float StockMinDistance;
+            internal float StockTimeInterval;
             internal bool Applied;
         }
 
@@ -38,6 +41,13 @@ namespace LightGreen.Systems
         private static TireTracks _instance;
 
         internal TireTracks() => _instance = this;
+
+        internal static void ResetStatics()
+        {
+            TireTracks inst = _instance;
+            _instance = null;
+            inst?.Destroy();
+        }
 
         /// <summary>Tracks every golf cart wheel trail as it starts (including during scene load before BiomeChanged).</summary>
         [HarmonyPatch(typeof(GolfCartTireTrailVfx), "Start")]
@@ -77,6 +87,8 @@ namespace LightGreen.Systems
                 Vfx = vfx,
                 Trail = trail,
                 StockTime = trail.time,
+                StockMinDistance = trail.minDistance,
+                StockTimeInterval = trail.timeInterval,
             });
         }
 
@@ -96,11 +108,25 @@ namespace LightGreen.Systems
                     _tracks.RemoveAt(i);
                     continue;
                 }
-                if (!state.Applied || !Mathf.Approximately(state.Trail.time, seconds))
+                // Scale point spacing gently with extended lifetimes so CPU mesh rebuilds stay bounded and never
+                // approach AraTrail's 16-bit Mesh vertex ceiling (65,535 vertices).
+                float wantedMinDist = Mathf.Max(state.StockMinDistance, Mathf.Min(0.35f, seconds * 0.004f));
+                float wantedInterval = Mathf.Max(state.StockTimeInterval, Mathf.Min(0.2f, seconds / (MaxPointsPerTrail * 0.85f)));
+                if (!state.Applied || !Mathf.Approximately(state.Trail.time, seconds) ||
+                    !Mathf.Approximately(state.Trail.minDistance, wantedMinDist))
                 {
                     state.Trail.time = seconds;
+                    state.Trail.minDistance = wantedMinDist;
+                    state.Trail.timeInterval = wantedInterval;
                     state.Applied = true;
                     _tracks[i] = state;
+                }
+                var pts = state.Trail.points;
+                if (pts != null && pts.Count > MaxPointsPerTrail)
+                {
+                    AraTrail.Point[] data = pts.Data;
+                    int excess = pts.Count - MaxPointsPerTrail;
+                    for (int p = 0; p < excess; p++) data[p].life = 0f;
                 }
             }
         }
@@ -128,6 +154,18 @@ namespace LightGreen.Systems
                 if (state.Applied)
                 {
                     state.Trail.time = state.StockTime;
+                    state.Trail.minDistance = state.StockMinDistance;
+                    state.Trail.timeInterval = state.StockTimeInterval;
+                    // Clamp remaining point lifetimes down to StockTime so existing tracks fade out immediately on
+                    // vanilla timing rather than staying frozen at 100% opacity for up to TireTrackSeconds.
+                    var pts = state.Trail.points;
+                    if (pts != null)
+                    {
+                        AraTrail.Point[] data = pts.Data;
+                        int n = pts.Count;
+                        for (int p = 0; p < n; p++)
+                            if (data[p].life > state.StockTime) data[p].life = state.StockTime;
+                    }
                     state.Applied = false;
                     _tracks[i] = state;
                 }
