@@ -52,6 +52,7 @@ namespace LightGreen.Tests
             EmissiveAndBoundedOrigins();
             SkyColorModifierParity();
             IoAndChoicesCaching();
+            CpuSweepReviewFixes();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1148,6 +1149,61 @@ namespace LightGreen.Tests
             {
                 try { Directory.Delete(tempDir, true); } catch { }
             }
+        }
+
+        private static void CpuSweepReviewFixes()
+        {
+            // Critical #1: Multi-cart Alt-Tab / GPU device-loss recovery with monotonic lens generation.
+            Check(TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: false,
+                    lensTargetsReady: true, cartLensGeneration: 1, currentLensGeneration: 2),
+                "Second active cart with stale lens generation must rebind even after first cart rebuilt RTs");
+            Check(!TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: false,
+                    lensTargetsReady: true, cartLensGeneration: 2, currentLensGeneration: 2),
+                "Active cart matching current lens generation skips steady-state ApplyCartLens");
+            Check(TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: false,
+                    lensTargetsReady: false, cartLensGeneration: 2, currentLensGeneration: 2),
+                "Lost RT targets still force ApplyCartLens even when generations match");
+
+            // Important #1: Pooled TimerBarUi resolves settings dynamically rather than caching HudPart by Transform.
+            object giantSettings = new object();
+            object wallSettings = new object();
+            Check(!HudMath.IsWallTimerSettings(giantSettings, wallSettings), "Pooled bar with GiantTimer settings resolves non-wall");
+            Check(HudMath.IsWallTimerSettings(wallSettings, wallSettings), "Same pooled bar checked out with WallStaff settings resolves wall");
+            Check(!HudMath.IsWallTimerSettings(null, wallSettings), "Null timer settings never resolves wall");
+
+            // Important #2: Menu/lobby F8 or Clean Screenshot (HideAll) triggers rescan when _targets was cleared.
+            Check(HudMath.ShouldRescanForHideAll(hideAll: true, wasHideAll: false, targetCount: 0),
+                "Entering HideAll in menu with empty targets must trigger rescan");
+            Check(!HudMath.ShouldRescanForHideAll(hideAll: true, wasHideAll: true, targetCount: 0),
+                "Repeated frame while already in HideAll does not loop rescans");
+            Check(!HudMath.ShouldRescanForHideAll(hideAll: true, wasHideAll: false, targetCount: 5),
+                "Entering HideAll in-hole with cached targets reuses cache without forced rescan");
+            Check(!HudMath.ShouldRescanForHideAll(hideAll: false, wasHideAll: false, targetCount: 0),
+                "Normal menu frame without HideAll does not trigger HideAll rescan");
+
+            // Important #3: EffectLights overflow drain removes dropped items BEFORE checking membership.
+            var incoming = new List<int> { 101, 102, 103, 104 };
+            var followIds = new HashSet<int> { 101, 102, 103, 104 };
+            QueuePolicy.DropIncomingOverflow(incoming, room: 2, droppedId =>
+            {
+                if (!incoming.Contains(droppedId)) followIds.Remove(droppedId);
+            });
+            Check(incoming.Count == 2 && incoming[0] == 101 && incoming[1] == 102,
+                "DropIncomingOverflow keeps exactly 'room' leading entries");
+            Check(followIds.Contains(101) && followIds.Contains(102),
+                "Kept follow IDs remain tracked in followIds");
+            Check(!followIds.Contains(103) && !followIds.Contains(104),
+                "Dropped overflow follow IDs are removed because they are no longer in incoming");
+
+            // Duplicate ID kept in surviving prefix must NOT be removed when its duplicate overflows.
+            var dupIncoming = new List<int> { 201, 201 };
+            var dupIds = new HashSet<int> { 201 };
+            QueuePolicy.DropIncomingOverflow(dupIncoming, room: 1, droppedId =>
+            {
+                if (!dupIncoming.Contains(droppedId)) dupIds.Remove(droppedId);
+            });
+            Check(dupIncoming.Count == 1 && dupIds.Contains(201),
+                "Duplicate follow ID still present in kept prefix stays in followIds");
         }
     }
 }

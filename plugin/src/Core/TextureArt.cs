@@ -41,13 +41,16 @@ namespace LightGreen.Core
 
         /// <summary>
         /// True when <c>EffectLights.ApplyCartLens</c> needs to touch Unity material/MPB state (activation, deactivation,
-        /// brake state transition, or GPU device reset invalidating cached RenderTextures). Returns <c>false</c> on
-        /// steady-state frames so no redundant native calls run per cart.
+        /// brake state transition, GPU device reset invalidating cached RenderTextures, or a cart still bound to an
+        /// older RT generation rebuilt by an earlier cart). Returns <c>false</c> on steady-state frames so no redundant
+        /// native calls run per cart.
         /// </summary>
-        internal static bool ShouldApplyCartLens(bool active, bool wasOverridden, bool wasBraking, bool braking, bool lensTargetsReady)
+        internal static bool ShouldApplyCartLens(
+            bool active, bool wasOverridden, bool wasBraking, bool braking, bool lensTargetsReady,
+            int cartLensGeneration = 0, int currentLensGeneration = 0)
         {
             if (!active) return wasOverridden;
-            return !wasOverridden || wasBraking != braking || !lensTargetsReady;
+            return !wasOverridden || wasBraking != braking || !lensTargetsReady || cartLensGeneration != currentLensGeneration;
         }
 
         /// <summary>

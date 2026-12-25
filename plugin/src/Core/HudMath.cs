@@ -66,5 +66,16 @@ namespace LightGreen.Core
         /// </summary>
         internal static bool CanSkipHudApply(bool knownHeld, bool outerScaled, float scale) =>
             !knownHeld && !outerScaled && Math.Abs(scale - 1f) < 1e-5f;
+
+        /// <summary>True when a pooled timer bar's live settings reference matches the wall-staff timer settings.</summary>
+        internal static bool IsWallTimerSettings(object currentSettings, object wallTimerSettings) =>
+            currentSettings != null && ReferenceEquals(currentSettings, wallTimerSettings);
+
+        /// <summary>
+        /// True when entering <c>HideAll</c> (F8 / Clean Screenshot) while cached targets are empty (e.g. in a lobby
+        /// or menu after <c>Scan</c>'s non-hole early-out cleared targets) so a fresh scan runs immediately.
+        /// </summary>
+        internal static bool ShouldRescanForHideAll(bool hideAll, bool wasHideAll, int targetCount) =>
+            hideAll && !wasHideAll && targetCount == 0;
     }
 }
