@@ -40,6 +40,17 @@ namespace LightGreen.Core
         internal static bool ShouldRetryAfterCooldown(float now, float nextRetryTime) => now >= nextRetryTime;
 
         /// <summary>
+        /// True when <c>EffectLights.ApplyCartLens</c> needs to touch Unity material/MPB state (activation, deactivation,
+        /// brake state transition, or GPU device reset invalidating cached RenderTextures). Returns <c>false</c> on
+        /// steady-state frames so no redundant native calls run per cart.
+        /// </summary>
+        internal static bool ShouldApplyCartLens(bool active, bool wasOverridden, bool wasBraking, bool braking, bool lensTargetsReady)
+        {
+            if (!active) return wasOverridden;
+            return !wasOverridden || wasBraking != braking || !lensTargetsReady;
+        }
+
+        /// <summary>
         /// Converts one top-down BGR24 scanline (ignoring any stride padding beyond <c>width * 3</c>) into the
         /// corresponding vertically flipped bottom-up RGB24 row inside <paramref name="dstRgb24"/> for Unity's
         /// <see cref="TextureFormat.RGB24"/> layout.

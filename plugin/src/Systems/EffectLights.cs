@@ -82,6 +82,7 @@ namespace LightGreen.Systems
             _pending.Clear();
             _incoming.Clear();
             _active.Clear();
+            _followEffectIds.Clear();
             PruneTracked();
         }
 
@@ -249,7 +250,7 @@ namespace LightGreen.Systems
         };
 
         /// <summary>A light being shown: where, which look, since when.</summary>
-        private sealed class Active
+        private struct Active
         {
             internal EffectLook Look;
             internal Color Color;
@@ -258,9 +259,10 @@ namespace LightGreen.Systems
             internal Vector3 Position;
             internal Transform Follow;
             internal PoolableParticleSystem Effect;
+            internal int EffectId;
             internal float Start;
             internal bool HasPlayed;
-            internal float Stopped = -1f;   // trails: when the effect stopped playing
+            internal float Stopped;   // trails: when the effect stopped playing (< 0 while active)
         }
 
         private struct RailgunTeamState
@@ -334,7 +336,9 @@ namespace LightGreen.Systems
         /// <summary>Effects seen by the play/blink postfixes since the last frame (only while EffectLights is active).</summary>
         private readonly List<Active> _incoming = new List<Active>();
         private readonly List<Active> _active = new List<Active>();
+        private readonly HashSet<int> _followEffectIds = new HashSet<int>();
         private bool _listening;
+        private bool _anyCartOverridden;
 
         // Tracked continuous objects (kept current even while toggled off, so toggling back on mid-hole lights them up).
         private readonly List<Fireball> _fireballs = new List<Fireball>();
@@ -413,7 +417,7 @@ namespace LightGreen.Systems
                         PlayerInfo player = __instance.GetComponentInParent<PlayerInfo>();
                         if (player != null && player.GetEffectiveTeam() == Team.Blue) color = RailgunBlue;
                     }
-                    if (look.Follows) lights.RetireFollowEffect(__instance);
+                    if (look.Follows) lights.RetireFollowEffect(__instance, id);
                     if (lights._incoming.Count >= MaxActiveVfx) return;
                     lights._incoming.Add(new Active
                     {
@@ -424,8 +428,11 @@ namespace LightGreen.Systems
                         Position = __instance.transform.position,
                         Follow = look.Follows ? __instance.transform : null,
                         Effect = look.Follows ? __instance : null,
+                        EffectId = look.Follows ? id : 0,
                         Start = Time.time,
+                        Stopped = -1f,
                     });
+                    if (look.Follows) lights._followEffectIds.Add(id);
                 }
                 catch (Exception e)
                 {
@@ -447,8 +454,11 @@ namespace LightGreen.Systems
                 {
                     EffectLights lights = _instance;
                     if (lights == null || __instance == null) return;
-                    lights._pending.Remove(__instance.GetInstanceID());
-                    lights.RetireFollowEffect(__instance);
+                    if (lights._pending.Count == 0 && lights._followEffectIds.Count == 0) return;
+                    int id = __instance.GetInstanceID();
+                    if (lights._pending.Count > 0) lights._pending.Remove(id);
+                    if (lights._followEffectIds.Count > 0 && lights._followEffectIds.Contains(id))
+                        lights.RetireFollowEffect(__instance, id);
                 }
                 catch (Exception e)
                 {
@@ -722,6 +732,7 @@ namespace LightGreen.Systems
                         Range = Mathf.Lerp(2f, 2.8f, pitch),
                         Position = __instance.transform.position,
                         Start = Time.time,
+                        Stopped = -1f,
                     });
                 }
                 catch (Exception e)
@@ -1020,6 +1031,8 @@ namespace LightGreen.Systems
                 Info = info,
                 Movement = info != null ? info.Movement : cart.GetComponentInParent<GolfCartMovement>(),
                 BodyRenderer = FindCartBodyRenderer(info),
+                ComponentsResolved = true,
+                BodySearched = info != null,
                 ConeRenderers = enabledRenderers != null ? enabledRenderers.ToArray() : null,
                 StockLights = enabledLights != null ? enabledLights.ToArray() : null,
                 LeftLamp = left,
@@ -1039,19 +1052,35 @@ namespace LightGreen.Systems
             return null;
         }
 
-        private void RetireFollowEffect(PoolableParticleSystem effect)
+        private void RetireFollowEffect(PoolableParticleSystem effect, int id)
         {
+            if (!_followEffectIds.Contains(id)) return;
             float now = Time.time;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 Active a = _active[i];
-                if (a.Look.Follows && a.Effect == effect && a.Stopped < 0f) a.Stopped = now;
+                if (a.Look.Follows && a.EffectId == id && a.Effect == effect && a.Stopped < 0f)
+                {
+                    a.Stopped = now;
+                    _active[i] = a;
+                }
             }
             for (int i = _incoming.Count - 1; i >= 0; i--)
             {
                 Active a = _incoming[i];
-                if (a.Look.Follows && a.Effect == effect) _incoming.RemoveAt(i);
+                if (a.Look.Follows && a.EffectId == id && a.Effect == effect) _incoming.RemoveAt(i);
             }
+            ReleaseFollowIdIfUnused(id);
+        }
+
+        private void ReleaseFollowIdIfUnused(int id)
+        {
+            if (id == 0 || !_followEffectIds.Contains(id)) return;
+            for (int i = 0; i < _active.Count; i++)
+                if (_active[i].Look.Follows && _active[i].EffectId == id && _active[i].Stopped < 0f) return;
+            for (int i = 0; i < _incoming.Count; i++)
+                if (_incoming[i].Look.Follows && _incoming[i].EffectId == id && _incoming[i].Stopped < 0f) return;
+            _followEffectIds.Remove(id);
         }
 
         private void ReapplyCartLensAfterBurn(GolfCartVfx cart)
@@ -1227,8 +1256,10 @@ namespace LightGreen.Systems
             }
         }
 
-        private void ApplyCartLens(ref CartState state, bool active, bool braking)
+        private void ApplyCartLens(ref CartState state, bool active, bool braking, bool lensTargetsReady)
         {
+            if (!TextureArt.ShouldApplyCartLens(active, state.LensOverridden, state.LensBraking, braking, lensTargetsReady))
+                return;
             if (!active || state.BodyRenderer == null)
             {
                 RestoreCartLens(ref state);
@@ -1244,10 +1275,10 @@ namespace LightGreen.Systems
             if (matTex != null && matTex != _cartTailEmissive && matTex != _cartBrakeEmissive)
                 state.OrigEmissiveTex = matTex;
             Texture srcTex = state.OrigEmissiveTex != null ? state.OrigEmissiveTex : matTex;
-            if (srcTex != null && srcTex != _cartTailEmissive && srcTex != _cartBrakeEmissive)
+            if (!lensTargetsReady && srcTex != null && srcTex != _cartTailEmissive && srcTex != _cartBrakeEmissive)
                 EnsureCartLensTextures(srcTex);
-            Texture wanted = braking ? _cartBrakeEmissive : _cartTailEmissive;
-            if (wanted == null) return;
+            RenderTexture wanted = braking ? _cartBrakeEmissive : _cartTailEmissive;
+            if (wanted == null || !wanted.IsCreated()) return;
             state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
             if (_cartLensBlock.GetTexture(EmissiveTexId) != wanted)
             {
@@ -1256,6 +1287,7 @@ namespace LightGreen.Systems
             }
             state.LensOverridden = true;
             state.LensBraking = braking;
+            _anyCartOverridden = true;
         }
 
         private void RestoreCartLens(ref CartState state)
@@ -1449,7 +1481,11 @@ namespace LightGreen.Systems
             if (_incoming.Count > 0)
             {
                 int room = MaxActiveVfx - _active.Count;
-                for (int i = 0; i < _incoming.Count && i < room; i++) _active.Add(_incoming[i]);
+                for (int i = 0; i < _incoming.Count; i++)
+                {
+                    if (i < room) _active.Add(_incoming[i]);
+                    else if (_incoming[i].Look.Follows) ReleaseFollowIdIfUnused(_incoming[i].EffectId);
+                }
                 _incoming.Clear();
             }
 
@@ -1466,29 +1502,46 @@ namespace LightGreen.Systems
                     Vector3 position = a.Position;
                     if (a.Look.Follows)
                     {
+                        bool mutated = false;
                         if (a.Stopped < 0f)
                         {
                             bool playing = a.Effect != null && a.Effect.isActiveAndEnabled && a.Effect.IsPlaying;
                             if (playing)
                             {
-                                a.HasPlayed = true;
-                                if (a.Follow != null) a.Position = position = a.Follow.position;
+                                if (!a.HasPlayed) { a.HasPlayed = true; mutated = true; }
+                                if (a.Follow != null) { a.Position = position = a.Follow.position; mutated = true; }
                             }
                             else if (!a.HasPlayed)
                             {
                                 // A delayed trail may start in the coroutine phase later this frame; drop it if it never plays.
-                                if (a.Effect == null || now - a.Start > 0.1f) _active.RemoveAt(i);
+                                if (a.Effect == null || now - a.Start > 0.1f)
+                                {
+                                    int dropId = a.EffectId;
+                                    _active.RemoveAt(i);
+                                    ReleaseFollowIdIfUnused(dropId);
+                                }
                                 continue;
                             }
                             else
                             {
                                 a.Stopped = now;
+                                mutated = true;
+                                _active[i] = a;
+                                ReleaseFollowIdIfUnused(a.EffectId);
+                                mutated = false;
                             }
                         }
+                        if (mutated) _active[i] = a;
                         // Full while the trail plays (after a short rise), then out over Seconds; never past 30 s.
                         level = Mathf.Clamp01((now - a.Start) / 0.05f);
                         if (a.Stopped >= 0f) level *= 1f - (now - a.Stopped) / a.Look.Seconds;
-                        if ((a.Stopped >= 0f && level <= 0f) || now - a.Start > 30f) { _active.RemoveAt(i); continue; }
+                        if ((a.Stopped >= 0f && level <= 0f) || now - a.Start > 30f)
+                        {
+                            int dropId = a.EffectId;
+                            _active.RemoveAt(i);
+                            ReleaseFollowIdIfUnused(dropId);
+                            continue;
+                        }
                         if (level <= 0f) continue;
                     }
                     else
@@ -1650,6 +1703,8 @@ namespace LightGreen.Systems
             Camera camera = GameManager.Camera;
             Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
             bool haveEye = camera != null;
+            bool lensTargetsReady = _cartTailEmissive != null && _cartBrakeEmissive != null &&
+                                    _cartTailEmissive.IsCreated() && _cartBrakeEmissive.IsCreated();
 
             for (int i = _carts.Count - 1; i >= 0; i--)
             {
@@ -1681,6 +1736,7 @@ namespace LightGreen.Systems
 
                 bool headlightsOn = cart.HeadlightsContainer != null && cart.HeadlightsAreOn;
                 SetCartVanillaVisible(ref state, visible: !headlightsOn);
+                if (headlightsOn) _anyCartOverridden = true;
 
                 Transform tr = cart.transform;
                 bool isLocal = cart == localCartVfx;
@@ -1745,7 +1801,10 @@ namespace LightGreen.Systems
                 // and slightly to the sides (pitched up so they don't paint cones onto flat ground).
                 bool hasDriver = state.Info != null && state.Info.TryGetDriver(out _);
                 bool braking = hasDriver && state.Movement != null && CartForwardInput != null && CartForwardInput(state.Movement) < 0;
-                ApplyCartLens(ref state, active: headlightsOn, braking: braking);
+                ApplyCartLens(ref state, active: headlightsOn, braking: braking, lensTargetsReady: lensTargetsReady);
+                if (!lensTargetsReady && _cartTailEmissive != null && _cartBrakeEmissive != null &&
+                    _cartTailEmissive.IsCreated() && _cartBrakeEmissive.IsCreated())
+                    lensTargetsReady = true;
                 _carts[i] = state;
                 if (!hasDriver && !headlightsOn) continue;
 
@@ -1922,6 +1981,8 @@ namespace LightGreen.Systems
 
         private void RestoreCartHeadlights()
         {
+            if (!_anyCartOverridden) return;
+            _anyCartOverridden = false;
             for (int i = _carts.Count - 1; i >= 0; i--)
             {
                 CartState state = _carts[i];
@@ -1997,6 +2058,7 @@ namespace LightGreen.Systems
             _pending.Clear();
             _incoming.Clear();
             _active.Clear();
+            _followEffectIds.Clear();
             RestoreCartHeadlights();
         }
 

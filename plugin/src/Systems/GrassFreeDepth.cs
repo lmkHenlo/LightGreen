@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using HarmonyLib;
 using LightGreen.Core;
@@ -42,9 +43,27 @@ namespace LightGreen.Systems
         internal const int GrassQueue = 2137;
 
         private static readonly Type GrassType = AccessTools.TypeByName("TerrainGrassRenderer");
-        private static readonly FieldInfo GrassMaterialField =
-            GrassType == null ? null : AccessTools.Field(GrassType, "materialInstance");
+        private static readonly Func<object, Material> GrassMaterialGetter = BuildGrassMaterialGetter();
         private static readonly Action<UniversalResourceData, TextureHandle> SetCameraDepth = BuildDepthSetter();
+
+        private static Func<object, Material> BuildGrassMaterialGetter()
+        {
+            if (GrassType == null) return null;
+            FieldInfo field = AccessTools.Field(GrassType, "materialInstance");
+            if (field == null || !typeof(Material).IsAssignableFrom(field.FieldType)) return null;
+            try
+            {
+                ParameterExpression param = Expression.Parameter(typeof(object), "instance");
+                UnaryExpression cast = Expression.Convert(param, GrassType);
+                MemberExpression access = Expression.Field(cast, field);
+                UnaryExpression result = Expression.Convert(access, typeof(Material));
+                return Expression.Lambda<Func<object, Material>>(result, param).Compile();
+            }
+            catch (Exception)
+            {
+                return instance => field.GetValue(instance) as Material;
+            }
+        }
 
         private static Action<UniversalResourceData, TextureHandle> BuildDepthSetter()
         {
@@ -237,11 +256,12 @@ namespace LightGreen.Systems
 
             private static void Postfix(object __instance)
             {
-                if (GrassMaterialField == null || Guard.Broken) return;
+                if (GrassMaterialGetter == null || Guard.Broken) return;
                 try
                 {
                     if (!(__instance is MonoBehaviour owner) || owner == null) return;
-                    if (!(GrassMaterialField.GetValue(__instance) is Material m) || m == null) return;
+                    Material m = GrassMaterialGetter(__instance);
+                    if (m == null) return;
                     if (Grass.Count > 16) PruneGrass();
                     if (Grass.TryGetValue(owner, out Material previous) && !ReferenceEquals(previous, null) && !ReferenceEquals(previous, m))
                     {

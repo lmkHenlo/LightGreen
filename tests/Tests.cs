@@ -46,6 +46,7 @@ namespace LightGreen.Tests
             RainSplashBatch();
             ScanBackoffAndHudFastPath();
             ReviewFixHardening();
+            CartLensDirtySkip();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -978,6 +979,24 @@ namespace LightGreen.Tests
             Check(TextureArt.ShouldRetryAfterCooldown(now: 5f, nextRetryTime: 0f), "Initial RT build is allowed");
             Check(!TextureArt.ShouldRetryAfterCooldown(now: 5.5f, nextRetryTime: 6f), "Retry suppressed during cooldown");
             Check(TextureArt.ShouldRetryAfterCooldown(now: 6f, nextRetryTime: 6f), "Retry allowed once cooldown expires");
+        }
+
+        private static void CartLensDirtySkip()
+        {
+            Check(!TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: false, lensTargetsReady: true),
+                "Steady headlight-on cart skips redundant ApplyCartLens native calls");
+            Check(!TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: true, braking: true, lensTargetsReady: true),
+                "Steady braking cart skips redundant ApplyCartLens native calls");
+            Check(TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: true, lensTargetsReady: true),
+                "Transition to braking triggers ApplyCartLens");
+            Check(TextureArt.ShouldApplyCartLens(active: true, wasOverridden: true, wasBraking: false, braking: false, lensTargetsReady: false),
+                "GPU device reset (!lensTargetsReady) triggers ApplyCartLens rebuild");
+            Check(TextureArt.ShouldApplyCartLens(active: true, wasOverridden: false, wasBraking: false, braking: false, lensTargetsReady: true),
+                "First-time activation triggers ApplyCartLens");
+            Check(TextureArt.ShouldApplyCartLens(active: false, wasOverridden: true, wasBraking: false, braking: false, lensTargetsReady: true),
+                "Turning headlights off triggers RestoreCartLens");
+            Check(!TextureArt.ShouldApplyCartLens(active: false, wasOverridden: false, wasBraking: false, braking: false, lensTargetsReady: true),
+                "Already-off cart skips ApplyCartLens");
         }
     }
 }
