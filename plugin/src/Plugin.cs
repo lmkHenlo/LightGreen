@@ -173,6 +173,8 @@ namespace LightGreen
                 new PatchModule(typeof(GrassFreeDepth.GrassPatch), "Hook: Grass material").TryApply(_harmony, Log);
             GrassFreeDepth.HTraceHooked =
                 new PatchModule(typeof(GrassFreeDepth.HTracePatch), "Hook: Ambient occlusion depth").TryApply(_harmony, Log);
+            new PatchModule(typeof(AmbientOcclusion.RendererFeaturePatch), "Hook: Ambient occlusion keyword").TryApply(_harmony, Log);
+            new PatchModule(typeof(AmbientOcclusion.MotionVectorsPatch), "Hook: Ambient occlusion motion vectors").TryApply(_harmony, Log);
             new PatchModule(typeof(HudPatches.MarkerPatch), "Hook: HUD markers").TryApply(_harmony, Log);
             new PatchModule(typeof(HudPatches.NameTagPatch), "Hook: HUD name tags").TryApply(_harmony, Log);
             new PatchModule(typeof(HudPatches.PopupPatch), "Hook: HUD pop-up words").TryApply(_harmony, Log);
