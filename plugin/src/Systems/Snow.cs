@@ -44,6 +44,9 @@ namespace LightGreen.Systems
         {
             _crisp = Atlas("LightGreen snowflakes", 0.03f, 17);
             _soft = Atlas("LightGreen snowflakes (soft)", 0.35f, 29);
+            // Crisp flakes fill 80% of the tile instead of 62%; scaling quad sizes by 0.62/0.80 keeps identical
+            // apparent flake size on screen while cutting alpha-blended pixel fill-rate by ~40%.
+            const float c = FlakeArt.CrispScaleCompensation;
             return new ParticleLayer("LightGreen snow",
                 new ParticleLayer.Spec
                 {
@@ -53,20 +56,20 @@ namespace LightGreen.Systems
                 },
                 new ParticleLayer.Spec
                 {
-                    Name = "close", Width = 20f, Height = 10f, Lift = 2f, Density = 0.11f, Fall = 1f,
-                    MinSize = 0.08f, MaxSize = 0.13f, MaxScreenSize = 0.025f, Alpha = 1f,
+                    Name = "close", Width = 20f, Clearance = 2.5f, Height = 10f, Lift = 2f, Density = 0.11f, Fall = 1f,
+                    MinSize = 0.08f * c, MaxSize = 0.13f * c, MaxScreenSize = 0.025f * c, Alpha = 1f,
                     Texture = _crisp, Tiles = 2, Sway = 0.3f, Spin = 0.7f,
                 },
                 new ParticleLayer.Spec
                 {
-                    Name = "main", Width = 50f, Height = 24f, Lift = 6f, Density = 0.06f, Fall = 1.1f,
-                    MinSize = 0.07f, MaxSize = 0.12f, MaxScreenSize = 0.02f, Alpha = 1f,
+                    Name = "main", Width = 50f, Clearance = 8f, Height = 24f, Lift = 6f, Density = 0.06f, Fall = 1.1f,
+                    MinSize = 0.07f * c, MaxSize = 0.12f * c, MaxScreenSize = 0.02f * c, Alpha = 1f,
                     Texture = _crisp, Tiles = 2, Sway = 0.3f, Spin = 0.8f,
                 },
                 new ParticleLayer.Spec
                 {
                     Name = "far", Width = 160f, Height = 50f, Lift = 18f, Density = 0.0006f, Fall = 1.4f,
-                    MinSize = 0.35f, MaxSize = 0.55f, MaxScreenSize = 0.004f, Alpha = 0.8f,
+                    MinSize = 0.35f * c, MaxSize = 0.55f * c, MaxScreenSize = 0.004f * c, Alpha = 0.8f,
                     Texture = _crisp, Tiles = 2,
                 });
         }

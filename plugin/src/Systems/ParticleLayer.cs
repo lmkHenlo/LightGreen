@@ -219,8 +219,12 @@ namespace LightGreen.Systems
             for (int i = 0; i < _materials.Count; i++)
                 if (_materials[i] != null) Object.Destroy(_materials[i]);
             _systems.Clear();
+            _transforms.Clear();
             _materials.Clear();
+            _rotations.Clear();
+            _liftOffsets.Clear();
             _counts.Clear();
+            _hasLayerState = false;
 
             _root = new GameObject(_rootName) { hideFlags = HideFlags.DontSave };
             Object.DontDestroyOnLoad(_root);
@@ -402,6 +406,7 @@ namespace LightGreen.Systems
             {
                 if (m == null || m.name != GameMaterialName || m.shader == null || m.shader.name != ShaderName) continue;
                 _source = new Material(m) { name = "LightGreen particles", hideFlags = HideFlags.HideAndDontSave };
+                StripExpensiveParticleKeywords(_source);
                 Log("the game's own particle material");
                 return _source;
             }
@@ -418,8 +423,24 @@ namespace LightGreen.Systems
             _source.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             _fallbackDot = SoftDot();
             _source.SetTexture(BaseMapId, _fallbackDot);
+            StripExpensiveParticleKeywords(_source);
             Log("URP's particle shader with a soft dot (the game's particle material wasn't found)");
             return _source;
+        }
+
+        private static readonly int SoftParticlesEnabledId = Shader.PropertyToID("_SoftParticlesEnabled");
+        private static readonly int CameraFadingEnabledId = Shader.PropertyToID("_CameraFadingEnabled");
+        private static readonly int DistortionEnabledId = Shader.PropertyToID("_DistortionEnabled");
+
+        /// <summary>Ensures weather particle materials never sample <c>_CameraDepthTexture</c> or camera distortion.</summary>
+        private static void StripExpensiveParticleKeywords(Material mat)
+        {
+            mat.DisableKeyword("_SOFTPARTICLES_ON");
+            mat.DisableKeyword("_FADING_ON");
+            mat.DisableKeyword("_DISTORTION_ON");
+            if (mat.HasProperty(SoftParticlesEnabledId)) mat.SetFloat(SoftParticlesEnabledId, 0f);
+            if (mat.HasProperty(CameraFadingEnabledId)) mat.SetFloat(CameraFadingEnabledId, 0f);
+            if (mat.HasProperty(DistortionEnabledId)) mat.SetFloat(DistortionEnabledId, 0f);
         }
 
         private static void Log(string what)

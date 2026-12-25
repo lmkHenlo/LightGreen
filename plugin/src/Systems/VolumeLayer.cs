@@ -194,13 +194,23 @@ namespace LightGreen.Systems
                 _fog.active = false;
             }
 
-            // Lens flare, strongest with a low sun. Inactive when disabled, at night/in dark caves, or in VR so lower
-            // volumes keep their own flare and glowing lava/night lights don't cast solar streaks.
+            // Precompute photo-filter and night bloom contributions so ScreenSpaceLensFlare only activates when Bloom
+            // is actually active (preventing URP from running a wasted 16-blit Bloom pyramid on non-bloom courses).
+            float lens = vrComfort ? 0f : 1f;
+            PhotoFilterPreset filter = _filter.Active;
+            float strength = filter != null ? _filter.Strength : 0f;
+            float nightBloom = GameEvents.CurrentBiome == Biome.City
+                ? Mathf.Clamp01(env.Darkness * Settings.CityNight.Value) : 0f;
+            float filterBloom = filter != null ? Mathf.Clamp01(filter.bloom) * strength : 0f;
+
+            // Lens flare, strongest with a low sun. Inactive when disabled, at night/in dark caves, in VR, or on
+            // non-bloom courses so lower volumes keep their own flare and UberPost never discards a forced Bloom pass.
             float lowSun = 1f - Mathf.InverseLerp(20f, 60f, env.SunElevation);
             float sunUp = Mathf.Clamp01(env.SunElevation / 3f); // no flare once the sun has set
             float daylight = 1f - Mathf.Clamp01(env.Darkness);
             float clearSky = 1f - 0.8f * overcast;
-            float flare = vrComfort ? 0f : Settings.LensFlare.Value * time.lensFlare * Mathf.Lerp(0.3f, 1f, lowSun) * sunUp * daylight * clearSky;
+            bool bloomActive = GpuPolicy.HasActiveBloomForFlare(_courseBloomIntensity, nightBloom, filterBloom);
+            float flare = (vrComfort || !bloomActive) ? 0f : Settings.LensFlare.Value * time.lensFlare * Mathf.Lerp(0.3f, 1f, lowSun) * sunUp * daylight * clearSky;
             if (flare > 0.001f)
             {
                 _flare.intensity.Override(flare);
@@ -213,9 +223,6 @@ namespace LightGreen.Systems
             }
 
             // Optional lens character; off in VR. A photo filter's own vignette and fringes win where they're stronger.
-            float lens = vrComfort ? 0f : 1f;
-            PhotoFilterPreset filter = _filter.Active;
-            float strength = filter != null ? _filter.Strength : 0f;
             float lgVignette = 0.25f * Settings.Vignette.Value * lens;
             float vignette = Mathf.Clamp01(_courseVignette + lgVignette);
             float filterVignette = filter != null ? Mathf.Clamp01(filter.vignette) * strength * lens : 0f;
@@ -277,9 +284,6 @@ namespace LightGreen.Systems
 
             // City at night: lit windows and lamps bloom. Elsewhere, and by day, the course's own bloom. A photo filter's
             // bloom adds to either, with its own threshold where that's lower.
-            float nightBloom = GameEvents.CurrentBiome == Biome.City
-                ? Mathf.Clamp01(env.Darkness * Settings.CityNight.Value) : 0f;
-            float filterBloom = filter != null ? Mathf.Clamp01(filter.bloom) * strength : 0f;
             if (nightBloom > 0.01f || filterBloom > 0.001f)
             {
                 float threshold = Mathf.Lerp(_courseBloomThreshold, Mathf.Min(_courseBloomThreshold, NightBloomThreshold), nightBloom);
