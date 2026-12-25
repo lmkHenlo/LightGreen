@@ -107,7 +107,7 @@ namespace LightGreen.Systems
         private readonly Dictionary<Transform, Held> _held = new Dictionary<Transform, Held>();
         /// <summary>Containers whose children come and go (world interact prompts, lock-on markers, timer bars), and their group.</summary>
         private readonly List<Container> _containers = new List<Container>();
-        private readonly Dictionary<Transform, HudPart> _timerBarParts = new Dictionary<Transform, HudPart>();
+        private readonly Dictionary<Transform, TimerBarUi> _timerBars = new Dictionary<Transform, TimerBarUi>();
         private readonly HashSet<int> _logged = new HashSet<int>();
 
         /// <summary>After a scene or hole loads the HUD may still be building: looked at immediately, then again after these delays.</summary>
@@ -116,6 +116,7 @@ namespace LightGreen.Systems
         private float _nextScan;
         private float _lastScan = -10f;
         private bool _wasActive;
+        private bool _wasHideAll;
         private bool _hooked;
         private bool _broken;
         /// <summary>The next look goes through the HUD whatever happened (a load, or a piece destroyed).</summary>
@@ -152,6 +153,7 @@ namespace LightGreen.Systems
             HasAnyOverrideCached = false;
             _keepChat = false;
             _wasActive = false;
+            _wasHideAll = false;
             RestoreAll();
         }
 
@@ -188,6 +190,7 @@ namespace LightGreen.Systems
                 {
                     if (_held.Count > 0 || HudPatches.HasScaledMarkers) RestoreHeld();
                     _wasActive = false;
+                    _wasHideAll = false;
                     return;
                 }
                 if (!_wasActive)
@@ -201,6 +204,18 @@ namespace LightGreen.Systems
                         _nextScan = 0f;
                     }
                 }
+                else if (HudMath.ShouldRescanForHideAll(HideAll, _wasHideAll, _targets.Count))
+                {
+                    // F8 / Clean Screenshot entered in a lobby/menu after Scan() cleared non-hole targets.
+                    Rescan();
+                    _nextScan = 0f;
+                }
+                else if (!HideAll && _wasHideAll && !GameEvents.InHole)
+                {
+                    // Exiting F8 / Clean Screenshot in a lobby/menu: restore menu UI and return to idle.
+                    RestoreAll();
+                }
+                _wasHideAll = HideAll;
                 if (Time.unscaledTime >= _nextScan) Scan();
 
                 bool gone = false;
@@ -269,6 +284,8 @@ namespace LightGreen.Systems
         {
             if (!GameEvents.InHole && !HideAll)
             {
+                RestoreAll();
+                _lastScan = Time.unscaledTime;
                 _nextScan = float.PositiveInfinity;
                 _scansLeft = 0;
                 return;
@@ -744,7 +761,7 @@ namespace LightGreen.Systems
         {
             _targets.Clear();
             _containers.Clear();
-            _timerBarParts.Clear();
+            _timerBars.Clear();
             _canvases.Clear();
             _canvasCounts.Clear();
         }
@@ -776,21 +793,17 @@ namespace LightGreen.Systems
 
         private HudPart CachedTimerBarPart(Transform child)
         {
-            if (_timerBarParts.TryGetValue(child, out HudPart cached)) return cached;
-            if (_timerBarParts.Count >= 256) _timerBarParts.Clear();
-            HudPart part = TimerBarPart(child);
-            _timerBarParts[child] = part;
-            return part;
-        }
-
-        private static HudPart TimerBarPart(Transform child)
-        {
-            if (TimerBarSettings != null && TimerBarUiManager.HasInstance && child.TryGetComponent(out TimerBarUi bar))
+            if (TimerBarSettings == null || !TimerBarUiManager.HasInstance) return HudPart.GiantTimer;
+            if (!_timerBars.TryGetValue(child, out TimerBarUi bar))
             {
-                TimerBarUiSettings settings = TimerBarSettings(bar);
-                if (settings != null && settings == TimerBarUiManager.WallStaffWallTimerSettings) return HudPart.WallTimer;
+                if (_timerBars.Count >= 256) _timerBars.Clear();
+                child.TryGetComponent(out bar);
+                _timerBars[child] = bar;
             }
-            return HudPart.GiantTimer;
+            if (bar == null) return HudPart.GiantTimer;
+            return HudMath.IsWallTimerSettings(TimerBarSettings(bar), TimerBarUiManager.WallStaffWallTimerSettings)
+                ? HudPart.WallTimer
+                : HudPart.GiantTimer;
         }
 
         private static readonly Dictionary<string, FieldInfo> Fields = new Dictionary<string, FieldInfo>();

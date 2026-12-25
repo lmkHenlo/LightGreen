@@ -289,6 +289,7 @@ namespace LightGreen.Systems
             internal Texture OrigEmissiveTex;
             internal bool LensOverridden;
             internal bool LensBraking;
+            internal int LensGeneration;
             internal MeshRenderer[] ConeRenderers;
             internal Light[] StockLights;
             internal Transform LeftLamp;
@@ -357,8 +358,10 @@ namespace LightGreen.Systems
         private Texture2D _cartTailPatch;
         private Texture2D _cartBrakePatch;
         private Material _cartLensMat;
+        private int _cartLensGeneration;
         private float _nextCartLensRetry;
         private bool _cartLensFailed;
+        private Action<Active> _releaseDroppedFollow;
         private readonly bool[] _subFailed = new bool[9];
 
         // The one EffectLights (made by the plugin), for the static patches.
@@ -1095,6 +1098,8 @@ namespace LightGreen.Systems
                 state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
                 _cartLensBlock.SetTexture(EmissiveTexId, wanted);
                 state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
+                state.LensGeneration = _cartLensGeneration;
+                _carts[i] = state;
                 return;
             }
         }
@@ -1177,6 +1182,7 @@ namespace LightGreen.Systems
 
                 _cartTailEmissive = tailRt;
                 _cartBrakeEmissive = brakeRt;
+                _cartLensGeneration++;
                 _nextCartLensRetry = 0f;
                 tailRt = null;
                 brakeRt = null;
@@ -1258,7 +1264,9 @@ namespace LightGreen.Systems
 
         private void ApplyCartLens(ref CartState state, bool active, bool braking, bool lensTargetsReady)
         {
-            if (!TextureArt.ShouldApplyCartLens(active, state.LensOverridden, state.LensBraking, braking, lensTargetsReady))
+            if (!TextureArt.ShouldApplyCartLens(
+                    active, state.LensOverridden, state.LensBraking, braking, lensTargetsReady,
+                    state.LensGeneration, _cartLensGeneration))
                 return;
             if (!active || state.BodyRenderer == null)
             {
@@ -1287,6 +1295,7 @@ namespace LightGreen.Systems
             }
             state.LensOverridden = true;
             state.LensBraking = braking;
+            state.LensGeneration = _cartLensGeneration;
             _anyCartOverridden = true;
         }
 
@@ -1295,6 +1304,7 @@ namespace LightGreen.Systems
             if (!state.LensOverridden) return;
             state.LensOverridden = false;
             state.LensBraking = false;
+            state.LensGeneration = 0;
             if (state.BodyRenderer == null) return;
             state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
             bool burning = (_cartLensBlock.HasInt(BurningEnableId) && _cartLensBlock.GetInt(BurningEnableId) != 0) ||
@@ -1474,18 +1484,24 @@ namespace LightGreen.Systems
             return new Color(color.r, color.g, color.b, 1f);
         }
 
+        private void ReleaseDroppedFollow(Active dropped)
+        {
+            if (dropped.Look.Follows) ReleaseFollowIdIfUnused(dropped.EffectId);
+        }
+
         private void Update(LightPool pool, float strength)
         {
             _listening = true;
 
             if (_incoming.Count > 0)
             {
-                int room = MaxActiveVfx - _active.Count;
-                for (int i = 0; i < _incoming.Count; i++)
+                int room = Math.Max(0, MaxActiveVfx - _active.Count);
+                if (_incoming.Count > room)
                 {
-                    if (i < room) _active.Add(_incoming[i]);
-                    else if (_incoming[i].Look.Follows) ReleaseFollowIdIfUnused(_incoming[i].EffectId);
+                    if (_releaseDroppedFollow == null) _releaseDroppedFollow = ReleaseDroppedFollow;
+                    QueuePolicy.DropIncomingOverflow(_incoming, room, _releaseDroppedFollow);
                 }
+                for (int i = 0; i < _incoming.Count; i++) _active.Add(_incoming[i]);
                 _incoming.Clear();
             }
 
@@ -1802,9 +1818,6 @@ namespace LightGreen.Systems
                 bool hasDriver = state.Info != null && state.Info.TryGetDriver(out _);
                 bool braking = hasDriver && state.Movement != null && CartForwardInput != null && CartForwardInput(state.Movement) < 0;
                 ApplyCartLens(ref state, active: headlightsOn, braking: braking, lensTargetsReady: lensTargetsReady);
-                if (!lensTargetsReady && _cartTailEmissive != null && _cartBrakeEmissive != null &&
-                    _cartTailEmissive.IsCreated() && _cartBrakeEmissive.IsCreated())
-                    lensTargetsReady = true;
                 _carts[i] = state;
                 if (!hasDriver && !headlightsOn) continue;
 
@@ -2073,6 +2086,7 @@ namespace LightGreen.Systems
             if (_cartTailPatch != null) { UnityEngine.Object.Destroy(_cartTailPatch); _cartTailPatch = null; }
             if (_cartBrakePatch != null) { UnityEngine.Object.Destroy(_cartBrakePatch); _cartBrakePatch = null; }
             if (_cartLensMat != null) { UnityEngine.Object.Destroy(_cartLensMat); _cartLensMat = null; }
+            _cartLensGeneration = 0;
             _nextCartLensRetry = 0f;
             _cartLensFailed = false;
         }
