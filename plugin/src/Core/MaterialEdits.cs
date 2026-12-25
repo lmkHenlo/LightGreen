@@ -39,7 +39,6 @@ namespace LightGreen.Core
         // exact. Failing that, by value (instanced copies only): which stock value each value LightGreen wrote replaced.
         private readonly Dictionary<string, Material> _byName = new Dictionary<string, Material>();
         private readonly Dictionary<int, Origins<Color>> _colorOrigins = new Dictionary<int, Origins<Color>>();
-        private readonly Dictionary<int, Origins<Vector4>> _vectorOrigins = new Dictionary<int, Origins<Vector4>>();
         private readonly Dictionary<int, Origins<float>> _floatOrigins = new Dictionary<int, Origins<float>>();
 
         /// <summary>
@@ -198,8 +197,7 @@ namespace LightGreen.Core
             int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
-            if (!s.Vectors.TryGetValue(id, out Vector4 stock)) s.Vectors[id] = stock = m.GetVector(id);
-            if (value != stock) Remember(_vectorOrigins, id, value, stock);
+            if (!s.Vectors.ContainsKey(id)) s.Vectors[id] = m.GetVector(id);
             m.SetVector(id, value);
         }
 
@@ -243,20 +241,6 @@ namespace LightGreen.Core
             if (!Origin(_colorOrigins, original != null ? _stock[original].Colors : null, id,
                     m.GetColor(id), originalValue, out Color stock)) return false;
             For(m).Colors[id] = stock;
-            return true;
-        }
-
-        internal bool AdoptVector(Material m, string property)
-        {
-            if (!IsInstanceCopy(m)) return false;
-            int id = PropId(property);
-            if (!m.HasProperty(id)) return false;
-            if (_stock.TryGetValue(m, out Stock existing) && existing.Vectors.ContainsKey(id)) return false;
-            Material original = OriginalMaterialOf(m);
-            Vector4 originalValue = original != null && original.HasProperty(id) ? original.GetVector(id) : default;
-            if (!Origin(_vectorOrigins, original != null ? _stock[original].Vectors : null, id,
-                    m.GetVector(id), originalValue, out Vector4 stock)) return false;
-            For(m).Vectors[id] = stock;
             return true;
         }
 
@@ -328,7 +312,6 @@ namespace LightGreen.Core
             _stock.Clear();
             _byName.Clear();
             _colorOrigins.Clear();
-            _vectorOrigins.Clear();
             _floatOrigins.Clear();
         }
     }

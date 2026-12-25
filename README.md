@@ -109,7 +109,7 @@ AmbientOcclusionQuality = Low
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, 0–120 seconds (0 keeps the game's ~2 s). |
 | `[5. World & Lens]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
-| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky), or the name of any 2:1 full-sphere or 4:1 upper-hemisphere equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (hot-reloaded while playing). |
+| `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky), or the name of any 2:1 full-sphere or 4:1 upper-hemisphere equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (up to 32 MB and 16K; hot-reloaded while playing). |
 | `[5. World & Lens]` `SkylineExposure` | `1` | Brightness multiplier for custom 2D skylines, 0.5–1.5 (0.5 darker, 1 balanced, 1.5 brighter). |
 | `[6. Lighting & Night]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `AmbientOcclusion`, `EffectLights`, `BallGlow`, `Lightning`, `CityNight`. |
 | `[6. Lighting & Night]` `BallGlowOwnOnly` | `false` | Only your own ball glows. |
@@ -227,7 +227,7 @@ This writes `build/plugins/LightGreen.dll` and, with `-InstallTo`, copies it int
 
 Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json`, `Plugin.cs`, `AssemblyInfo.cs` and `plugin/LightGreen.csproj` don't all give the same version.
 
-Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset lookup, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand, in `docs/testing.md`.
+Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset and biome lookup, custom skyline mesh/fog/image-header validation, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers, fault isolation (`FeatureHost`/`PatchGuard`/`CoreLog`), and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand, in `docs/testing.md`.
 
 `plugin/LightGreen.csproj` is for editors (it assumes the default Steam game path and `$(GameDir)\BepInEx` unless overridden); `build.ps1` does not use it.
 
@@ -241,7 +241,7 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `tests/Tests.cs` | The offline checks `build.ps1 -Test` runs. |
 | `thunderstore/` | The Thunderstore page (`README.md`), `manifest.json` and `icon.png`. |
 | `plugin/LightGreen.csproj` | Project file for editors; the build script doesn't need it. |
-| `plugin/src/Plugin.cs` | Entry point: settings reload, the F8, F9, F10 and F11 keys, and their messages. |
+| `plugin/src/Plugin.cs` | Entry point: settings reload, hotkeys (`F8`, `F9`, `F10`, `F11`, `I`, `P`, `HudKey`), clean screenshots, and chat/screen notices. |
 | `plugin/src/AssemblyInfo.cs` | The DLL's title, description and version (kept equal to `Plugin.Version`). |
 | `plugin/src/Settings.cs` | The 9-section settings layout, automatic config migration, and removal of retired keys. |
 | `plugin/src/Vr.cs` | Whether a headset is in use. |
