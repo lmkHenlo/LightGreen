@@ -12,11 +12,17 @@ namespace LightGreen.Presets
     /// </summary>
     internal sealed class JsonFile
     {
+        private static readonly DateTime MissingWriteTime = DateTime.FromFileTimeUtc(0);
+
         internal readonly string Path;
         private DateTime _readWriteTime;
         private float _nextCheck;
 
-        internal JsonFile(string path) => Path = path;
+        internal JsonFile(string path, float initialCheckOffset = 0f)
+        {
+            Path = path;
+            _nextCheck = initialCheckOffset;
+        }
 
         internal bool Exists => File.Exists(Path);
 
@@ -48,9 +54,17 @@ namespace LightGreen.Presets
         }
 
         /// <summary>True when the file on disk has a different write time than the last successful <see cref="Read"/>.</summary>
-        internal bool IsDirtyOnDisk() => File.Exists(Path) && File.GetLastWriteTimeUtc(Path) != _readWriteTime;
+        internal bool IsDirtyOnDisk()
+        {
+            DateTime written = File.GetLastWriteTimeUtc(Path);
+            return written != MissingWriteTime && written != _readWriteTime;
+        }
 
         /// <summary>Takes the file as it is now as seen, after a reload that failed, so the same error isn't logged each second.</summary>
-        internal void Seen() => _readWriteTime = File.Exists(Path) ? File.GetLastWriteTimeUtc(Path) : default;
+        internal void Seen()
+        {
+            DateTime written = File.GetLastWriteTimeUtc(Path);
+            _readWriteTime = written != MissingWriteTime ? written : default;
+        }
     }
 }

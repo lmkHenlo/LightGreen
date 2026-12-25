@@ -51,6 +51,7 @@ namespace LightGreen.Tests
             HudApplyFastPath();
             EmissiveAndBoundedOrigins();
             SkyColorModifierParity();
+            IoAndChoicesCaching();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1105,6 +1106,48 @@ namespace LightGreen.Tests
             Color identity = TextureArt.ApplySkyColorModifiers(stock, target, 0f, 0f, snowColor, 0f, mistColor, 0f, cityGlow, 0f);
             Check(Near(identity.r, stock.r) && Near(identity.g, stock.g) && Near(identity.b, stock.b) && Near(identity.a, stock.a),
                 "Zero modifier weights preserve stock sky color verbatim");
+        }
+
+        private static void IoAndChoicesCaching()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "LightGreen-task6-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                // SafeFile.ReadBytes direct-read path: empty, exact limit, over limit.
+                string emptyPath = Path.Combine(tempDir, "empty.bin");
+                File.WriteAllBytes(emptyPath, Array.Empty<byte>());
+                Check(SafeFile.ReadBytes(emptyPath, 16).Length == 0, "SafeFile.ReadBytes reads 0-byte file cleanly");
+
+                byte[] exact = { 1, 2, 3, 4, 5, 6, 7, 8 };
+                string exactPath = Path.Combine(tempDir, "exact.bin");
+                File.WriteAllBytes(exactPath, exact);
+                Check(SafeFile.ReadBytes(exactPath, exact.Length).SequenceEqual(exact), "SafeFile.ReadBytes reads exact-limit file verbatim");
+
+                bool rejected = false;
+                try { SafeFile.ReadBytes(exactPath, exact.Length - 1); }
+                catch (InvalidDataException) { rejected = true; }
+                Check(rejected, "SafeFile.ReadBytes rejects file exceeding maxBytes");
+
+                // JsonFile.IsDirtyOnDisk single-syscall sentinel on missing vs existing file.
+                string missingPath = Path.Combine(tempDir, "does-not-exist.json");
+                var missingJson = new JsonFile(missingPath);
+                Check(!missingJson.IsDirtyOnDisk(), "JsonFile.IsDirtyOnDisk returns false for nonexistent path without throwing");
+                File.WriteAllText(missingPath, "{}");
+                Check(missingJson.IsDirtyOnDisk(), "JsonFile.IsDirtyOnDisk detects newly created file");
+                missingJson.Seen();
+                Check(!missingJson.IsDirtyOnDisk(), "JsonFile.Seen records current write time");
+
+                // FilterChoices.ToDescriptionString caches per Revision.
+                var choices = new FilterChoices();
+                string d1 = choices.ToDescriptionString();
+                string d2 = choices.ToDescriptionString();
+                Check(ReferenceEquals(d1, d2), "FilterChoices.ToDescriptionString returns cached string reference within same Revision");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
         }
     }
 }

@@ -30,10 +30,39 @@ namespace LightGreen.Core
         {
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
-                if (stream.CanSeek && stream.Length > maxBytes)
-                    throw TooBig(stream.Length, maxBytes);
+                if (stream.CanSeek)
+                {
+                    long len = stream.Length;
+                    if (len > maxBytes) throw TooBig(len, maxBytes);
+                    if (len == 0) return Array.Empty<byte>();
+                    var buf = new byte[(int)len];
+                    int offset = 0;
+                    while (offset < buf.Length)
+                    {
+                        int n = stream.Read(buf, offset, buf.Length - offset);
+                        if (n <= 0) break;
+                        offset += n;
+                    }
+                    if (offset < buf.Length)
+                    {
+                        Array.Resize(ref buf, offset);
+                        return buf;
+                    }
+                    // Probe 1 extra byte to catch concurrent file growth past initial length or maxBytes.
+                    int extra = stream.ReadByte();
+                    if (extra < 0) return buf;
+                    if (len + 1 > maxBytes) throw TooBig(len + 1, maxBytes);
+                    using (var ms = new MemoryStream(buf.Length + 4096))
+                    {
+                        ms.Write(buf, 0, buf.Length);
+                        ms.WriteByte((byte)extra);
+                        using (var bounded = new BoundedStream(stream, maxBytes - (len + 1)))
+                            bounded.CopyTo(ms);
+                        return ms.ToArray();
+                    }
+                }
                 using (var bounded = new BoundedStream(stream, maxBytes))
-                using (var ms = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, maxBytes) : 4096))
+                using (var ms = new MemoryStream(4096))
                 {
                     bounded.CopyTo(ms);
                     return ms.ToArray();

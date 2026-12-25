@@ -100,9 +100,8 @@ namespace LightGreen
         private int _filterRevisionSeen;
         private string _skyChoicesWritten;
         private int _skyRevisionSeen;
-        private string _notice;
-        private float _noticeUntil;
-        private GUIStyle _noticeStyle;
+        private NoticeOverlay _noticeOverlay;
+        private static readonly DateTime MissingFileTime = DateTime.FromFileTimeUtc(0);
         // Chat messages waiting out General.NoticeDelay: the latest text of each kind, in the order the kinds came.
         private readonly Dictionary<string, string> _pendingNotices = new Dictionary<string, string>();
         private readonly List<string> _pendingKinds = new List<string>();
@@ -237,11 +236,12 @@ namespace LightGreen
             {
                 if (!_capturingScreenshot && _pendingKinds.Count > 0 && Time.unscaledTime >= _noticesDueAt) FlushNotices();
                 if (_savePending && Time.unscaledTime >= _saveDue) SaveNow();
+                bool pollFast = Settings.Enabled.Value && GameEvents.InHole;
                 ReloadConfigIfEdited();
                 PresetStore.Poll();
-                FilterStore.Poll();
+                FilterStore.Poll(pollFast);
                 if (FilterStore.Revision != _filterRevisionSeen) SyncFilterChoices();
-                SkyStore.Poll();
+                SkyStore.Poll(pollFast);
                 if (SkyStore.Revision != _skyRevisionSeen) SyncSkyChoices();
                 Vr.Poll();
                 ReadKeys();
@@ -746,8 +746,8 @@ namespace LightGreen
             _nextConfigCheck = Time.unscaledTime + 1f;
             try
             {
-                if (!System.IO.File.Exists(Config.ConfigFilePath)) return;
                 DateTime written = System.IO.File.GetLastWriteTimeUtc(Config.ConfigFilePath);
+                if (written == MissingFileTime) return;
                 if (_configWriteTime == default)
                 {
                     _configWriteTime = written;
@@ -821,28 +821,63 @@ namespace LightGreen
 
         private void ShowOnScreen(string text)
         {
-            _notice = text;
-            _noticeUntil = Time.unscaledTime + 2.5f;
+            if (_noticeOverlay == null)
+            {
+                _noticeOverlay = gameObject.AddComponent<NoticeOverlay>();
+                _noticeOverlay.Init(this);
+            }
+            _noticeOverlay.Show("LightGreen: " + text, Time.unscaledTime + 2.5f);
         }
 
-        /// <summary>A short line in the top-left corner (General.Notices = Screen, or when there is no chat box).</summary>
-        private void OnGUI()
+        /// <summary>
+        /// Dedicated IMGUI overlay enabled only while a 2.5 s corner notice is actively visible, so Unity skips
+        /// native→managed OnGUI event dispatches completely during normal gameplay and menus.
+        /// </summary>
+        private sealed class NoticeOverlay : MonoBehaviour
         {
-            if (_capturingScreenshot || _notice == null || Time.unscaledTime > _noticeUntil) return;
-            float scale = Screen.height / 1080f;
-            if (_noticeStyle == null) _noticeStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, richText = false };
-            _noticeStyle.fontSize = Mathf.RoundToInt(22 * scale);
-            var rect = new Rect(24 * scale, 24 * scale, 900 * scale, 40 * scale);
-            string text = "LightGreen: " + _notice;
-            _noticeStyle.normal.textColor = new Color(0f, 0f, 0f, 0.7f);
-            GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), text, _noticeStyle);
-            _noticeStyle.normal.textColor = Color.white;
-            GUI.Label(rect, text, _noticeStyle);
+            private Plugin _owner;
+            private string _text;
+            private float _until;
+            private GUIStyle _style;
+
+            internal void Init(Plugin owner)
+            {
+                useGUILayout = false;
+                _owner = owner;
+                enabled = false;
+            }
+
+            internal void Show(string formattedText, float until)
+            {
+                _text = formattedText;
+                _until = until;
+                enabled = true;
+            }
+
+            private void OnGUI()
+            {
+                if (_owner == null || _text == null || Time.unscaledTime > _until)
+                {
+                    _text = null;
+                    enabled = false;
+                    return;
+                }
+                if (_owner._capturingScreenshot) return;
+                float scale = Screen.height / 1080f;
+                if (_style == null) _style = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, richText = false };
+                _style.fontSize = Mathf.RoundToInt(22 * scale);
+                var rect = new Rect(24 * scale, 24 * scale, 900 * scale, 40 * scale);
+                _style.normal.textColor = new Color(0f, 0f, 0f, 0.7f);
+                GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), _text, _style);
+                _style.normal.textColor = Color.white;
+                GUI.Label(rect, _text, _style);
+            }
         }
 
         private void OnDestroy()
         {
             StopAllCoroutines();
+            if (_noticeOverlay != null) { Destroy(_noticeOverlay); _noticeOverlay = null; }
             _capturingScreenshot = false;
             if (_savePending) SaveNow(allowRetry: false);   // the last key press's change, when the game quits within the delay
             _instance = null;
