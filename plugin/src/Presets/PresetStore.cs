@@ -151,5 +151,15 @@ namespace LightGreen.Presets
             _byBiome = byBiome;
             _byTime = byTime;
         }
+
+        internal static void Shutdown()
+        {
+            Reloaded = null;
+            _disk = null;
+            _byBiome = null;
+            _byTime = null;
+            _ioRetries = 0;
+            _log = null;
+        }
     }
 }

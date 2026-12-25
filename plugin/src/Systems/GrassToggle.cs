@@ -45,6 +45,12 @@ namespace LightGreen.Systems
 
         public void Restore() => _hidden = false;
 
+        internal static void ResetStatics()
+        {
+            _instance = null;
+            Hooked = false;
+        }
+
         /// <summary>The draw of one level of detail's blades (TerrainGrassRenderer.LodBatchJobData.Render).</summary>
         [HarmonyPatch]
         internal static class DrawPatch

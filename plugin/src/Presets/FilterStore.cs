@@ -360,6 +360,9 @@ namespace LightGreen.Presets
             _readingEntry = null;
             _readingTask = null;
             _folderCheck = null;
+            _nextFolderCheck = 0f;
+            _disk = null;
+            _ioRetries = 0;
             _names.Clear();
             _entries.Clear();
             _folderFingerprint = "";

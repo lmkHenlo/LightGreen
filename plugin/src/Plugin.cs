@@ -290,6 +290,8 @@ namespace LightGreen
         {
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || !Settings.Enabled.Value) return;
+            // Ignore Ctrl/Alt-modified combos (third-party overlays/OS shortcuts); Shift is used for reverse stepping.
+            if (keyboard.ctrlKey.isPressed || keyboard.altKey.isPressed) return;
             bool toggle = Pressed(keyboard, Settings.ToggleKey.Value);
             bool hud = Pressed(keyboard, Settings.HudKey.Value);
             bool screenshot = !_capturingScreenshot && Pressed(keyboard, Settings.ScreenshotKey.Value);
@@ -406,6 +408,8 @@ namespace LightGreen
                 : Path.Combine(Paths.GameRootPath, "Screenshots");
         }
 
+        private readonly HashSet<string> _recentScreenshots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private IEnumerator CaptureCleanScreenshot()
         {
             string fullPath = null;
@@ -416,7 +420,13 @@ namespace LightGreen
                 {
                     string folder = ScreenshotFolder();
                     Directory.CreateDirectory(folder);
-                    fullPath = SafeFile.UniquePath(folder, "LightGreen_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), ".png");
+                    if (_recentScreenshots.Count > 64) _recentScreenshots.Clear();
+                    fullPath = SafeFile.UniquePath(
+                        folder,
+                        "LightGreen_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff"),
+                        ".png",
+                        p => _recentScreenshots.Contains(p) || File.Exists(p));
+                    _recentScreenshots.Add(fullPath);
                     fileName = Path.GetFileName(fullPath);
                     SyncHudState();
                     ScreenCapture.CaptureScreenshot(fullPath);
@@ -859,16 +869,29 @@ namespace LightGreen
             ParticleLayer.DestroyShared();
             _hud.Unhook();
             _harmony?.UnpatchSelf();
+            GameEvents.GraphicsSettingsApplied -= _shadows.OnGameApplied;
+            GameEvents.GraphicsSettingsApplied -= _lightPool.OnGraphicsSettingsApplied;
             GameEvents.Unhook();
+            PresetStore.Shutdown();
             FilterStore.Shutdown();
             FilterChoices.Invalidate();
             SkyStore.Shutdown();
             SkyChoices.Invalidate();
+            EffectLights.ResetStatics();
+            LightningLights.ResetStatics();
+            BallGlow.ResetStatics();
+            GrassFreeDepth.ResetStatics();
+            GrassToggle.ResetStatics();
+            TireTracks.ResetStatics();
+            FallingWeather.ResetStatics();
+            Vr.Reset();
+            _recentScreenshots.Clear();
             Logged.Clear();
             MissingKeys.Clear();
             _keysFor = null;
             _chatOpenBroken = false;
-            CoreLog.Source = null;
+            CoreLog.Reset();
+            Log = null;
         }
     }
 }
