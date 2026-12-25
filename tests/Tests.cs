@@ -48,6 +48,7 @@ namespace LightGreen.Tests
             ReviewFixHardening();
             CartLensDirtySkip();
             LiveQueuePolicy();
+            HudApplyFastPath();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1014,6 +1015,20 @@ namespace LightGreen.Tests
                 "Scorch queue below cap + minSlack defers within cooldown");
             Check(QueuePolicy.ShouldCompactAndTrim(liveCount: 68, cap: 60, now: 10.01f, lastCompactTime: 10.0f, minSlack: 8, cooldownSeconds: 0.25f),
                 "Scorch queue hitting cap + minSlack triggers immediately");
+        }
+
+        private static void HudApplyFastPath()
+        {
+            Check(HudMath.CanSkipHudApply(knownHeld: false, outerScaled: false, scale: 1f),
+                "Unheld unscaled element with unscaled outer skips native Transform reads");
+            Check(!HudMath.CanSkipHudApply(knownHeld: true, outerScaled: false, scale: 1f),
+                "Previously held element returning to 100% must run restore path");
+            Check(!HudMath.CanSkipHudApply(knownHeld: false, outerScaled: true, scale: 1f),
+                "Unscaled child inside scaled outer must run compensation path");
+            Check(!HudMath.CanSkipHudApply(knownHeld: false, outerScaled: false, scale: 0.9f),
+                "Scaled element must run Apply path");
+            Check(!HudMath.CanSkipHudApply(knownHeld: false, outerScaled: false, scale: HudMath.Hidden),
+                "Hidden element must run Apply path");
         }
     }
 }
