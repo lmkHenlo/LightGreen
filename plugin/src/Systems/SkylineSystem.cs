@@ -403,7 +403,7 @@ namespace LightGreen.Systems
             _loadingKey = key;
             _loadingName = entry.Name;
             _loadingRevision = SkyStore.Revision;
-            _loadTask = SkyStore.StartRead(entry, SystemInfo.maxTextureSize);
+            _loadTask = SkyStore.StartRead(entry, SystemInfo.maxTextureSize, SystemInfo.systemMemorySize);
             pending = true;
             return null;
         }

@@ -134,11 +134,11 @@ namespace LightGreen.Presets
         /// Reads and validates a custom skyline file off the main thread (bounded 128 MB stream + PNG/JPEG header
         /// dimension cap against decompression bombs). Touches no Unity APIs.
         /// </summary>
-        internal static Task<ReadResult> StartRead(SkyEntry entry, int gpuMaxTextureSize)
+        internal static Task<ReadResult> StartRead(SkyEntry entry, int gpuMaxTextureSize, int systemMemoryMb = 0)
         {
             string name = entry?.Name ?? "";
             string path = entry?.FilePath ?? "";
-            return Task.Run(() => ReadAndValidate(name, path, gpuMaxTextureSize));
+            return Task.Run(() => ReadAndValidate(name, path, gpuMaxTextureSize, systemMemoryMb));
         }
 
         internal static void LogBadFileOnce(string path, string message)
@@ -147,7 +147,7 @@ namespace LightGreen.Presets
             if (_badFilesLogged.Add(path)) _log?.LogWarning(message);
         }
 
-        private static ReadResult ReadAndValidate(string name, string path, int gpuMaxTextureSize)
+        private static ReadResult ReadAndValidate(string name, string path, int gpuMaxTextureSize, int systemMemoryMb)
         {
             if (string.IsNullOrEmpty(path)) return new ReadResult { Error = $"Custom skyline \"{name}\" has no file path." };
             try
@@ -166,7 +166,8 @@ namespace LightGreen.Presets
                         : "exceeds the 16384x8192 pixel budget";
                     return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px {reason}." };
                 }
-                if (TryDecodeRgb24OffThread(bytes, w, h, out byte[] rawRgb24))
+                if (SkyDomeMesh.CanUseOffThreadDecode(w, h, systemMemoryMb) &&
+                    TryDecodeRgb24OffThread(bytes, w, h, out byte[] rawRgb24))
                     return new ReadResult { RawRgb24 = rawRgb24, Width = w, Height = h };
                 return new ReadResult { Bytes = bytes, Width = w, Height = h };
             }
@@ -205,11 +206,14 @@ namespace LightGreen.Presets
                     {
                         long scan0 = data.Scan0.ToInt64();
                         long stride = data.Stride;
+                        if (stride == long.MinValue || Math.Abs(stride) < rowBytes) return false;
                         for (int y = 0; y < expectedHeight; y++)
                         {
+                            if (!TextureArt.TryMapBgr24SourceRow(y, expectedHeight, stride, rowBytes, out int srcRow))
+                                return false;
                             var rowPtr = new IntPtr(scan0 + y * stride);
                             Marshal.Copy(rowPtr, rowBuf, 0, rowBytes);
-                            TextureArt.CopyBgr24RowToRgb24Flipped(rowBuf, expectedWidth, y, expectedHeight, raw);
+                            TextureArt.CopyBgr24RowToRgb24Flipped(rowBuf, expectedWidth, srcRow, expectedHeight, raw);
                         }
                     }
                     finally
