@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using HarmonyLib;
 using LightGreen.Core;
 using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
 namespace LightGreen.Systems
 {
@@ -80,6 +82,7 @@ namespace LightGreen.Systems
         private bool _hooked;        // the callback is added once the effect has run at all
         private bool _active;
         private float _seconds = 45f;
+        private int _max = 300;
         private Color _snowColor = SnowShade;
         private Color _sandColor = SandShade;
         private Color _dirtColor = DirtShade;
@@ -89,6 +92,32 @@ namespace LightGreen.Systems
         // The one Footprints (made by the plugin), for the patches and the game's effect callback, which are static.
         private static Footprints _instance;
         private static readonly Action<PoolableParticleSystem> Callback = effect => _instance?.Configure(effect);
+
+        // Dual world-space batches (0 = unflipped scale.x >= 0, 1 = horizontally flipped scale.x < 0) collapsing
+        // 300..2,000 pooled PoolableParticleSystem GameObjects into at most 2 draw calls.
+        private bool _templateReady;
+        private Material _templateMat;
+        private Vector3 _templateSize = Vector3.one;
+        private Vector3 _childLocalPos;
+        private Quaternion _childLocalRot = Quaternion.identity;
+        private float _templateMaxParticleSize = 3f;
+        private Vector3 _templatePivot;
+        private GameObject _batchRoot;
+        private readonly ParticleSystem[] _batches = new ParticleSystem[2];
+        private ParticleSystem.Particle[] _trimBuf0 = new ParticleSystem.Particle[64];
+        private ParticleSystem.Particle[] _trimBuf1 = new ParticleSystem.Particle[64];
+        private readonly List<BatchParticleRef> _trimOrder = new List<BatchParticleRef>(256);
+        private float _lastBatchTrim = -10f;
+
+        private struct BatchParticleRef
+        {
+            internal int Batch;
+            internal int Index;
+            internal float Remaining;
+        }
+
+        private static readonly Comparison<BatchParticleRef> ByRemainingAsc =
+            (a, b) => a.Remaining.CompareTo(b.Remaining);
 
         internal Footprints() => _instance = this;
 
@@ -150,15 +179,40 @@ namespace LightGreen.Systems
             }
         }
 
-        /// <summary>Adds the footprint callback to the game's one effect-playing method.</summary>
+        /// <summary>
+        /// Intercepts footprint VFX spawns: once the prefab template is captured, emits styled world-space steps
+        /// directly into LightGreen's dual ParticleSystem batches (skipping pooled GameObject checkouts); passes
+        /// through unstyled steps, non-world-space calls, and the initial template-capture step to vanilla.
+        /// </summary>
         [HarmonyPatch(typeof(VfxManager), "PlayPooledVfxLocalOnlyInternal",
             new[] { typeof(VfxType), typeof(Vector3), typeof(Quaternion), typeof(Vector3), typeof(Transform), typeof(bool), typeof(float), typeof(Action<PoolableParticleSystem>) })]
         internal static class EffectPatch
         {
-            private static void Prefix(VfxType vfxType, ref Action<PoolableParticleSystem> additionalVfxCallback)
+            private static bool Prefix(
+                VfxType vfxType,
+                Vector3 position,
+                Quaternion rotation,
+                Vector3 localScale,
+                Transform parent,
+                bool localSpace,
+                float delay,
+                ref Action<PoolableParticleSystem> additionalVfxCallback,
+                ref PoolableParticleSystem __result)
             {
-                if (_instance == null || !_instance._hooked || vfxType != VfxType.CharacterFootprint) return;
+                Footprints prints = _instance;
+                if (prints == null || !prints._hooked || vfxType != VfxType.CharacterFootprint) return true;
+                if (prints._active && prints._step != Surface.None && prints._templateReady &&
+                    parent == null && !localSpace && delay <= 0f && additionalVfxCallback == null &&
+                    !EffectGuard.Broken)
+                {
+                    if (prints.TryEmitBatched(position, rotation, localScale, prints._step))
+                    {
+                        __result = null;
+                        return false;
+                    }
+                }
                 additionalVfxCallback = additionalVfxCallback == null ? Callback : additionalVfxCallback + Callback;
+                return true;
             }
         }
 
@@ -231,6 +285,7 @@ namespace LightGreen.Systems
                 _generations[id] = ++generation;
                 ParticleSystem[] prints = GetPrints(effect);
                 if (_originals == null) Capture(prints);
+                if (!_templateReady) CaptureTemplate(effect, prints);
                 Color tint = styled ? ColorFor(surface) : default;
                 for (int i = 0; i < prints.Length && i < _originals.Count; i++)
                 {
@@ -313,6 +368,207 @@ namespace LightGreen.Systems
             }
         }
 
+        private void CaptureTemplate(PoolableParticleSystem effect, ParticleSystem[] prints)
+        {
+            if (effect == null || prints == null) return;
+            Transform rootTr = effect.transform;
+            for (int i = 0; i < prints.Length; i++)
+            {
+                ParticleSystem ps = prints[i];
+                if (ps == null) continue;
+                ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+                if (r == null || r.sharedMaterial == null) continue;
+                _templateMat = r.sharedMaterial;
+                ParticleSystem.MainModule main = ps.main;
+                if (main.startSize3D)
+                    _templateSize = new Vector3(main.startSizeX.constant, main.startSizeY.constant, main.startSizeZ.constant);
+                else
+                    _templateSize = Vector3.one * main.startSize.constant;
+                if (_templateSize.x <= 0f) _templateSize.x = 1f;
+                if (_templateSize.y <= 0f) _templateSize.y = 1f;
+                if (_templateSize.z <= 0f) _templateSize.z = 1f;
+                Transform childTr = ps.transform;
+                _childLocalPos = rootTr.InverseTransformPoint(childTr.position);
+                _childLocalRot = Quaternion.Inverse(rootTr.rotation) * childTr.rotation;
+                _templateMaxParticleSize = r.maxParticleSize;
+                _templatePivot = r.pivot;
+                _templateReady = true;
+                return;
+            }
+        }
+
+        private bool EnsureBatches()
+        {
+            if (!_templateReady || _templateMat == null) return false;
+            if (_batchRoot != null && _batches[0] != null && _batches[1] != null) return true;
+            if (_batchRoot != null) { Object.Destroy(_batchRoot); _batchRoot = null; }
+            _batches[0] = null;
+            _batches[1] = null;
+
+            _batchRoot = new GameObject("LightGreen footprints") { hideFlags = HideFlags.HideAndDontSave };
+            Object.DontDestroyOnLoad(_batchRoot);
+            int maxParticles = Mathf.Max(256, _max + 128);
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject(i == 0 ? "FootprintsPos" : "FootprintsNeg") { hideFlags = HideFlags.HideAndDontSave };
+                go.transform.SetParent(_batchRoot.transform, false);
+                ParticleSystem ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ParticleSystem.MainModule main = ps.main;
+                main.playOnAwake = false;
+                main.loop = true;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.startSpeed = 0f;
+                main.startRotation3D = true;
+                main.startSize3D = true;
+                main.maxParticles = maxParticles;
+                ParticleSystem.EmissionModule emission = ps.emission;
+                emission.enabled = false;
+                ParticleSystem.ShapeModule shape = ps.shape;
+                shape.enabled = false;
+                ParticleSystem.ColorOverLifetimeModule fade = ps.colorOverLifetime;
+                fade.enabled = true;
+                fade.color = HoldGradient;
+
+                ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+                r.sharedMaterial = _templateMat;
+                r.renderMode = ParticleSystemRenderMode.Billboard;
+                r.alignment = ParticleSystemRenderSpace.Local;
+                r.flip = i == 1 ? new Vector3(1f, 0f, 0f) : Vector3.zero;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                r.lightProbeUsage = LightProbeUsage.Off;
+                r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                r.maxParticleSize = _templateMaxParticleSize;
+                r.pivot = _templatePivot;
+                ps.Play();
+                _batches[i] = ps;
+            }
+            return true;
+        }
+
+        private bool TryEmitBatched(Vector3 position, Quaternion rotation, Vector3 localScale, Surface surface)
+        {
+            try
+            {
+                if (!EnsureBatches()) return false;
+                Vector3 effectiveScale = localScale.x == 0f ? Vector3.one : localScale;
+                int batchIdx = GpuPolicy.FootprintBatchIndex(effectiveScale.x);
+                ParticleSystem batch = _batches[batchIdx];
+                if (!batch.isPlaying) batch.Play();
+                Vector3 worldPos = position + rotation * Vector3.Scale(_childLocalPos, effectiveScale);
+                Vector3 euler = (rotation * _childLocalRot).eulerAngles;
+                Vector3 emitSize = GpuPolicy.FootprintEmitSize(effectiveScale, _templateSize);
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = worldPos,
+                    velocity = Vector3.zero,
+                    rotation3D = euler,
+                    startSize3D = emitSize,
+                    startColor = ColorFor(surface),
+                    startLifetime = _seconds,
+                    applyShapeToPosition = false,
+                };
+                batch.Emit(emit, 1);
+                if (!_loggedFirst)
+                {
+                    _loggedFirst = true;
+                    Plugin.LogChange("hole:footprints", $"Footprints: prints on this hole last {_seconds:0} s (up to {_max}, batched).");
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                EffectGuard.Fail(e);
+                return false;
+            }
+        }
+
+        private void TrimBatchesIfNeeded(int cap, float unscaledNow)
+        {
+            ParticleSystem b0 = _batches[0];
+            ParticleSystem b1 = _batches[1];
+            if (b0 == null && b1 == null) return;
+            int c0 = b0 != null ? b0.particleCount : 0;
+            int c1 = b1 != null ? b1.particleCount : 0;
+            int total = c0 + c1;
+            if (!QueuePolicy.ShouldCompactAndTrim(total, cap, unscaledNow, _lastBatchTrim, minSlack: 16, cooldownSeconds: 0.25f))
+                return;
+            _lastBatchTrim = unscaledNow;
+
+            if (c0 > _trimBuf0.Length) _trimBuf0 = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(c0)];
+            if (c1 > _trimBuf1.Length) _trimBuf1 = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(c1)];
+            int n0 = c0 > 0 ? b0.GetParticles(_trimBuf0, c0) : 0;
+            int n1 = c1 > 0 ? b1.GetParticles(_trimBuf1, c1) : 0;
+
+            _trimOrder.Clear();
+            CollectFadable(_trimBuf0, n0, 0);
+            CollectFadable(_trimBuf1, n1, 1);
+
+            int excess = GpuPolicy.FootprintTrimCount(_trimOrder.Count, cap);
+            if (excess <= 0) return;
+            _trimOrder.Sort(ByRemainingAsc);
+
+            float life = TrimFadeSeconds / (1f - Hold);
+            bool dirty0 = false, dirty1 = false;
+            for (int i = 0; i < excess; i++)
+            {
+                BatchParticleRef item = _trimOrder[i];
+                ParticleSystem.Particle[] buf = item.Batch == 0 ? _trimBuf0 : _trimBuf1;
+                ParticleSystem.Particle p = buf[item.Index];
+                if (p.startLifetime <= 0f) continue;
+                float visible = Mathf.Min(1f, p.remainingLifetime / p.startLifetime / (1f - Hold));
+                if (p.remainingLifetime <= TrimFadeSeconds * visible) continue;
+                p.startLifetime = life;
+                p.remainingLifetime = TrimFadeSeconds * visible;
+                buf[item.Index] = p;
+                if (item.Batch == 0) dirty0 = true;
+                else dirty1 = true;
+            }
+            if (dirty0 && b0 != null) b0.SetParticles(_trimBuf0, n0);
+            if (dirty1 && b1 != null) b1.SetParticles(_trimBuf1, n1);
+            if (!_loggedCap)
+            {
+                _loggedCap = true;
+                Plugin.Log.LogInfo($"Footprints: {cap} prints reached; the oldest fade out.");
+            }
+        }
+
+        private void CollectFadable(ParticleSystem.Particle[] buf, int count, int batchIdx)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                ParticleSystem.Particle p = buf[i];
+                if (p.startLifetime <= 0f) continue;
+                float visible = Mathf.Min(1f, p.remainingLifetime / p.startLifetime / (1f - Hold));
+                if (p.remainingLifetime <= TrimFadeSeconds * visible) continue;
+                _trimOrder.Add(new BatchParticleRef { Batch = batchIdx, Index = i, Remaining = p.remainingLifetime });
+            }
+        }
+
+        private void FadeBatch(ParticleSystem ps, float seconds)
+        {
+            if (ps == null) return;
+            int pc = ps.particleCount;
+            if (pc == 0) return;
+            if (_buffer.Length < pc) _buffer = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(pc)];
+            int n = ps.GetParticles(_buffer, pc);
+            float life = seconds / (1f - Hold);
+            bool dirty = false;
+            for (int i = 0; i < n; i++)
+            {
+                ParticleSystem.Particle p = _buffer[i];
+                if (p.startLifetime <= 0f) continue;
+                float visible = Mathf.Min(1f, p.remainingLifetime / p.startLifetime / (1f - Hold));
+                if (p.remainingLifetime <= seconds * visible) continue;
+                p.startLifetime = life;
+                p.remainingLifetime = seconds * visible;
+                _buffer[i] = p;
+                dirty = true;
+            }
+            if (dirty) ps.SetParticles(_buffer, n);
+        }
+
         private float _lastCompact = -10f;
 
         private void Track(PoolableParticleSystem effect, int id, int generation)
@@ -338,6 +594,17 @@ namespace LightGreen.Systems
             _hooked = true;
             _active = true;
             _seconds = Mathf.Max(1f, seconds);
+            int cap = Mathf.Max(1, max);
+            _max = cap;
+            int wantedMaxParticles = Mathf.Max(256, cap + 128);
+            for (int i = 0; i < 2; i++)
+            {
+                if (_batches[i] != null && _batches[i].main.maxParticles < wantedMaxParticles)
+                {
+                    ParticleSystem.MainModule main = _batches[i].main;
+                    main.maxParticles = wantedMaxParticles;
+                }
+            }
             float t = Mathf.Clamp01(contrast);
             float alpha = Mathf.Clamp(0.3f + 0.27f * contrast, 0f, 0.85f);
             _snowColor = MakeColor(SnowShade, t, alpha);
@@ -347,7 +614,7 @@ namespace LightGreen.Systems
 
             float now = Time.time;
             float unscaledNow = Time.unscaledTime;
-            int cap = Mathf.Max(1, max);
+            TrimBatchesIfNeeded(cap, unscaledNow);
             while (_live.Count > 0 && Finished(_live.Peek(), now, forceNativeCheck: false)) _live.Dequeue();
             if (QueuePolicy.ShouldCompactAndTrim(_live.Count, cap, unscaledNow, _lastCompact, minSlack: 16, cooldownSeconds: 0.25f))
             {
@@ -454,6 +721,9 @@ namespace LightGreen.Systems
         /// <summary>Hole changed: the previous hole's prints go at once.</summary>
         internal void Clear()
         {
+            if (_batches[0] != null) _batches[0].Clear();
+            if (_batches[1] != null) _batches[1].Clear();
+            _lastBatchTrim = -10f;
             float now = Time.time;
             foreach (Entry e in _live)
                 if (!Finished(e, now, forceNativeCheck: true)) e.Effect.Stop(ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -469,8 +739,13 @@ namespace LightGreen.Systems
         /// <summary>Off: styled prints fade out over a second, and new prints are the game's.</summary>
         public void Restore()
         {
-            if (!_active && _live.Count == 0 && _printsByEffect.Count == 0) return;
+            bool hasBatched = (_batches[0] != null && _batches[0].particleCount > 0) ||
+                              (_batches[1] != null && _batches[1].particleCount > 0);
+            if (!_active && !hasBatched && _live.Count == 0 && _printsByEffect.Count == 0) return;
             _active = false;
+            FadeBatch(_batches[0], TrimFadeSeconds);
+            FadeBatch(_batches[1], TrimFadeSeconds);
+            _lastBatchTrim = -10f;
             float now = Time.time;
             foreach (Entry e in _live)
                 if (!Finished(e, now, forceNativeCheck: true)) FadeOut(e.Effect, TrimFadeSeconds);
@@ -485,6 +760,15 @@ namespace LightGreen.Systems
         internal void Destroy()
         {
             Restore();
+            if (_batchRoot != null)
+            {
+                Object.Destroy(_batchRoot);
+                _batchRoot = null;
+            }
+            _batches[0] = null;
+            _batches[1] = null;
+            _templateReady = false;
+            _templateMat = null;
             if (_originals != null)
             {
                 foreach (ChangedPrint entry in _changed.Values)

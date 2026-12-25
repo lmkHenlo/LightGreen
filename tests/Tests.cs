@@ -56,6 +56,7 @@ namespace LightGreen.Tests
             GpuAoAndDepthPolicy();
             SkylineEarlyZAndCachePolicy();
             LightingShadowAndVrPolicy();
+            FootprintBatchPolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1304,6 +1305,26 @@ namespace LightGreen.Tests
 
             Check(GpuPolicy.EffectiveLightPoolSize(24, vr: false) == 24 && GpuPolicy.EffectiveLightPoolSize(24, vr: true) == 12,
                 "VR caps LightPool size to 12 while desktop stays 24");
+        }
+
+        private static void FootprintBatchPolicy()
+        {
+            Check(GpuPolicy.FootprintBatchIndex(1f) == 0 && GpuPolicy.FootprintBatchIndex(0f) == 0,
+                "Non-negative X scale routes to unflipped footprint batch (0)");
+            Check(GpuPolicy.FootprintBatchIndex(-1f) == 1,
+                "Negative X scale routes to horizontally flipped footprint batch (1)");
+
+            Vector3 giant = GpuPolicy.FootprintEmitSize(new Vector3(-2.5f, 2.5f, 2.5f), new Vector3(0.4f, 0.4f, 0.4f));
+            Check(Near(giant.x, 1f) && Near(giant.y, 1f) && Near(giant.z, 1f),
+                "FootprintEmitSize preserves positive magnitudes for mirrored Jumbo Burger footprints");
+
+            Vector3 zeroX = GpuPolicy.FootprintEmitSize(Vector3.zero, new Vector3(0.4f, 0.5f, 0.6f));
+            Check(Near(zeroX.x, 0.4f) && Near(zeroX.y, 0.5f) && Near(zeroX.z, 0.6f),
+                "FootprintEmitSize matches VfxManager default scale (1,1,1) when localScale.x == 0");
+
+            Check(GpuPolicy.FootprintTrimCount(300, 300) == 0, "At cap trims 0 footprints");
+            Check(GpuPolicy.FootprintTrimCount(312, 300) == 12, "Over cap returns exact excess to trim");
+            Check(GpuPolicy.FootprintTrimCount(5, 0) == 5, "Zero cap trims all live footprints");
         }
     }
 }

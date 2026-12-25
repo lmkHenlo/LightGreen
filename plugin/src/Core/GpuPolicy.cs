@@ -110,5 +110,32 @@ namespace LightGreen.Core
         /// <summary>Active pooled light count cap: 12 in VR, full desktop size otherwise.</summary>
         internal static int EffectiveLightPoolSize(int desktopSize, bool vr) =>
             vr ? Math.Min(desktopSize, VrLightPoolCap) : desktopSize;
+
+        /// <summary>
+        /// Splits mirrored (negative-X) footsteps into batch 1 (<c>renderer.flip.x = 1</c>) and unmirrored footsteps
+        /// into batch 0 so all lingering footprints render in at most 2 draw calls without negative-scale culling bugs.
+        /// </summary>
+        internal static int FootprintBatchIndex(float scaleX) => scaleX < 0f ? 1 : 0;
+
+        /// <summary>
+        /// Computes strictly positive world-space particle size from <c>VfxManager</c>'s <paramref name="worldScale"/>
+        /// (treating <c>x == 0</c> as <see cref="Vector3.one"/> to match <c>VfxManager.PlayPooledVfxLocalOnlyInternal</c>)
+        /// multiplied by the footprint prefab's template size.
+        /// </summary>
+        internal static Vector3 FootprintEmitSize(Vector3 worldScale, Vector3 templateSize)
+        {
+            Vector3 s = worldScale.x == 0f ? Vector3.one : worldScale;
+            return new Vector3(
+                Mathf.Abs(s.x * templateSize.x),
+                Mathf.Abs(s.y * templateSize.y),
+                Mathf.Abs(s.z * templateSize.z));
+        }
+
+        /// <summary>Number of oldest batched footprints to fade when total live particles exceed <paramref name="cap"/>.</summary>
+        internal static int FootprintTrimCount(int totalLive, int cap)
+        {
+            int safeCap = Math.Max(0, cap);
+            return totalLive > safeCap ? totalLive - safeCap : 0;
+        }
     }
 }
