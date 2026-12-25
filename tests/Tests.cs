@@ -672,6 +672,43 @@ namespace LightGreen.Tests
                   Near(zeroHazeFog.r, desertStock.r * 1.2f) && Near(zeroHazeFog.b, desertStock.b * 1.2f) &&
                   Near(cityNoonFog.r, expectedCityNoon.r) && Near(cityNoonFog.b, expectedCityNoon.b),
                   "SkyDomeMesh.HarmonizeFogColor dims bright midday stock fog at twilight/night without altering HoleDefault or dark-to-day maps");
+
+            // AUD-05: PNG IHDR and JPEG SOF header dimension parsing + decompression-bomb rejection.
+            byte[] png4k = {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+                0x00, 0x00, 0x10, 0x00, // width = 4096
+                0x00, 0x00, 0x08, 0x00, // height = 2048
+            };
+            Check(SkyDomeMesh.TryReadImageSize(png4k, out int pw, out int ph) && pw == 4096 && ph == 2048 &&
+                  SkyDomeMesh.IsSafeImageSize(pw, ph, 16384),
+                  "SkyDomeMesh.TryReadImageSize reads valid PNG IHDR dimensions");
+
+            byte[] pngBomb = {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+                0x00, 0x00, 0xFF, 0xFF, // width = 65535
+                0x00, 0x00, 0xFF, 0xFF, // height = 65535
+            };
+            Check(SkyDomeMesh.TryReadImageSize(pngBomb, out int bw, out int bh) && bw == 65535 && bh == 65535 &&
+                  !SkyDomeMesh.IsSafeImageSize(bw, bh, 16384),
+                  "SkyDomeMesh.IsSafeImageSize rejects decompression-bomb PNG dimensions");
+
+            byte[] jpeg8k = {
+                0xFF, 0xD8,
+                0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, // dummy APP0 (length 4)
+                0xFF, 0xC2, 0x00, 0x0B, 0x08,       // SOF2 progressive (length 11, precision 8)
+                0x10, 0x00,                         // height = 4096
+                0x20, 0x00,                         // width = 8192
+                0x03, 0x01, 0x11, 0x00
+            };
+            Check(SkyDomeMesh.TryReadImageSize(jpeg8k, out int jw, out int jh) && jw == 8192 && jh == 4096 &&
+                  SkyDomeMesh.IsSafeImageSize(jw, jh, 16384) && !SkyDomeMesh.IsSafeImageSize(jw, jh, 4096),
+                  "SkyDomeMesh.TryReadImageSize reads JPEG SOF2 dimensions and respects GPU max texture size");
+
+            Check(!SkyDomeMesh.TryReadImageSize(new byte[] { 1, 2, 3 }, out _, out _) &&
+                  !SkyDomeMesh.TryReadImageSize(null, out _, out _),
+                  "SkyDomeMesh.TryReadImageSize rejects null or truncated image headers");
         }
 
         private sealed class NonSeekableStream : Stream

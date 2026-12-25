@@ -18,7 +18,7 @@ namespace LightGreen.Presets
 
         public override string[] AcceptableValues => Current();
 
-        public override bool IsValid(object value) => value is string;
+        public override bool IsValid(object value) => value is string name && name.Trim().Length > 0;
 
         public override object Clamp(object value) =>
             value is string name && name.Trim().Length > 0 ? name : SkyStore.OffMode;

@@ -19,6 +19,71 @@ namespace LightGreen.Core
     internal static class SkyDomeMesh
     {
         internal const string OffMode = "Off";
+        internal const int MaxImageDimension = 16384;
+        internal const long MaxImagePixels = 16384L * 8192L;
+
+        /// <summary>Reads image dimensions from PNG IHDR or JPEG SOF0-SOF3 headers without decoding pixel data.</summary>
+        internal static bool TryReadImageSize(byte[] bytes, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (bytes == null || bytes.Length < 10) return false;
+
+            // PNG signature (8 bytes) + IHDR chunk length (4) + "IHDR" (4) + width (4) + height (4) = 24 bytes.
+            if (bytes.Length >= 24 &&
+                bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+                bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A &&
+                bytes[12] == (byte)'I' && bytes[13] == (byte)'H' && bytes[14] == (byte)'D' && bytes[15] == (byte)'R')
+            {
+                uint w = ((uint)bytes[16] << 24) | ((uint)bytes[17] << 16) | ((uint)bytes[18] << 8) | bytes[19];
+                uint h = ((uint)bytes[20] << 24) | ((uint)bytes[21] << 16) | ((uint)bytes[22] << 8) | bytes[23];
+                if (w == 0 || h == 0 || w > int.MaxValue || h > int.MaxValue) return false;
+                width = (int)w;
+                height = (int)h;
+                return true;
+            }
+
+            // JPEG SOI (FF D8) followed by marker segments until SOF0..SOF3 (C0..C3).
+            if (bytes[0] == 0xFF && bytes[1] == 0xD8)
+            {
+                int i = 2;
+                while (i + 1 < bytes.Length)
+                {
+                    if (bytes[i] != 0xFF)
+                    {
+                        i++;
+                        continue;
+                    }
+                    while (i < bytes.Length && bytes[i] == 0xFF) i++;
+                    if (i >= bytes.Length) return false;
+                    byte marker = bytes[i++];
+                    if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) continue;
+                    if (marker == 0xD9 || marker == 0xDA) return false;   // EOI or SOS before SOF
+                    if (i + 1 >= bytes.Length) return false;
+                    int segLen = (bytes[i] << 8) | bytes[i + 1];
+                    if (segLen < 2 || i + segLen > bytes.Length) return false;
+                    if (marker >= 0xC0 && marker <= 0xC3)
+                    {
+                        if (segLen < 7) return false;
+                        height = (bytes[i + 3] << 8) | bytes[i + 4];
+                        width = (bytes[i + 5] << 8) | bytes[i + 6];
+                        return width > 0 && height > 0;
+                    }
+                    i += segLen;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>True when parsed dimensions fit safely within both LightGreen's cap and the GPU's max texture size.</summary>
+        internal static bool IsSafeImageSize(int width, int height, int gpuMaxTextureSize = MaxImageDimension)
+        {
+            if (width <= 0 || height <= 0) return false;
+            int maxDim = gpuMaxTextureSize > 0 ? Math.Min(MaxImageDimension, gpuMaxTextureSize) : MaxImageDimension;
+            if (width > maxDim || height > maxDim) return false;
+            return (long)width * height <= MaxImagePixels;
+        }
 
         /// <summary>Unit direction on the unrotated sky sphere corresponding to equirectangular (u, v).</summary>
         internal static Vector3 DirectionAtUv(float u, float v)

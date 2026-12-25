@@ -75,16 +75,35 @@ namespace LightGreen.Presets
             _log?.LogInfo($"Skylines: {_names.Count} custom file(s) in LightGreen.skies.");
         }
 
+        internal struct ReadResult
+        {
+            internal byte[] Bytes;
+            internal int Width;
+            internal int Height;
+            internal string Error;
+        }
+
         internal static void Poll()
         {
             if (_folderCheck != null)
             {
                 if (!_folderCheck.IsCompleted) return;
-                FolderScan scan = _folderCheck.Result;
+                Task<FolderScan> done = _folderCheck;
                 int checkRev = _folderCheckRevision;
                 _folderCheck = null;
+                if (done.Status != TaskStatus.RanToCompletion)
+                {
+                    CoreLog.FailedOnce("skies:poll", "Couldn't poll custom skylines folder", done.Exception?.GetBaseException());
+                    return;
+                }
+                FolderScan scan = done.Result;
                 if (checkRev != Revision) return;
-                if (scan.Error == null && !string.Equals(scan.Fingerprint, _folderFingerprint, StringComparison.Ordinal))
+                if (scan.Error != null)
+                {
+                    CoreLog.FailedOnce("skies:folder", $"Couldn't list custom skylines in {FolderPath}", scan.Error);
+                    return;
+                }
+                if (!string.Equals(scan.Fingerprint, _folderFingerprint, StringComparison.Ordinal))
                 {
                     _folderFingerprint = scan.Fingerprint ?? "";
                     _lastCustomFiles = scan.Files ?? Array.Empty<string>();
@@ -109,29 +128,44 @@ namespace LightGreen.Presets
             return _byName.TryGetValue(name.Trim(), out SkyEntry entry) ? entry : null;
         }
 
-        /// <summary>Reads the raw JPG/PNG bytes for a custom skyline file, enforcing the 32 MB safety cap.</summary>
-        internal static bool TryReadBytes(SkyEntry entry, out byte[] bytes)
+        /// <summary>
+        /// Reads and validates a custom skyline file off the main thread (bounded 32 MB stream + PNG/JPEG header
+        /// dimension cap against decompression bombs). Touches no Unity APIs.
+        /// </summary>
+        internal static Task<ReadResult> StartRead(SkyEntry entry, int gpuMaxTextureSize)
         {
-            bytes = null;
-            if (entry == null || string.IsNullOrEmpty(entry.FilePath)) return false;
+            string name = entry?.Name ?? "";
+            string path = entry?.FilePath ?? "";
+            return Task.Run(() => ReadAndValidate(name, path, gpuMaxTextureSize));
+        }
+
+        internal static void LogBadFileOnce(string path, string message)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(message)) return;
+            if (_badFilesLogged.Add(path)) _log?.LogWarning(message);
+        }
+
+        private static ReadResult ReadAndValidate(string name, string path, int gpuMaxTextureSize)
+        {
+            if (string.IsNullOrEmpty(path)) return new ReadResult { Error = $"Custom skyline \"{name}\" has no file path." };
             try
             {
-                var info = new FileInfo(entry.FilePath);
-                if (!info.Exists) return false;
-                if (info.Length <= 0 || info.Length > MaxCustomBytes)
+                if (!File.Exists(path)) return new ReadResult { Error = $"Custom skyline \"{name}\" no longer exists." };
+                byte[] bytes = SafeFile.ReadBytes(path, MaxCustomBytes);
+                if (bytes.Length == 0)
+                    return new ReadResult { Error = $"Skipping custom skyline \"{name}\": the file is empty (0 B)." };
+                if (!SkyDomeMesh.TryReadImageSize(bytes, out int w, out int h))
+                    return new ReadResult { Error = $"Skipping custom skyline \"{name}\": couldn't read PNG or JPEG image dimensions." };
+                if (!SkyDomeMesh.IsSafeImageSize(w, h, gpuMaxTextureSize))
                 {
-                    if (_badFilesLogged.Add(entry.FilePath))
-                        _log?.LogWarning($"Skipping custom skyline \"{entry.Name}\": size {info.Length / (1024f * 1024f):0.0} MB exceeds the 32 MB limit.");
-                    return false;
+                    int limit = gpuMaxTextureSize > 0 ? Math.Min(SkyDomeMesh.MaxImageDimension, gpuMaxTextureSize) : SkyDomeMesh.MaxImageDimension;
+                    return new ReadResult { Error = $"Skipping custom skyline \"{name}\": {w}x{h} px exceeds the safe texture limit ({limit} px max)." };
                 }
-                bytes = File.ReadAllBytes(entry.FilePath);
-                return bytes.Length > 0;
+                return new ReadResult { Bytes = bytes, Width = w, Height = h };
             }
             catch (Exception e)
             {
-                if (_badFilesLogged.Add(entry.FilePath))
-                    _log?.LogWarning($"Couldn't read custom skyline \"{entry.Name}\": {e.Message}");
-                return false;
+                return new ReadResult { Error = $"Couldn't read custom skyline \"{name}\": {e.Message}" };
             }
         }
 
@@ -162,8 +196,16 @@ namespace LightGreen.Presets
             {
                 string stem = SanitizeName(Path.GetFileNameWithoutExtension(path)).Trim();
                 if (stem.Length == 0) continue;
-                if (string.Equals(stem, OffMode, StringComparison.OrdinalIgnoreCase)) continue;
-                if (_byName.ContainsKey(stem)) continue;
+                if (string.Equals(stem, OffMode, StringComparison.OrdinalIgnoreCase))
+                {
+                    LogBadFileOnce(path, $"Skipping \"{Path.GetFileName(path)}\" in LightGreen.skies: \"Off\" is reserved.");
+                    continue;
+                }
+                if (_byName.ContainsKey(stem))
+                {
+                    LogBadFileOnce(path, $"Skipping \"{Path.GetFileName(path)}\" in LightGreen.skies: another skyline already uses the name \"{stem}\".");
+                    continue;
+                }
 
                 var entry = new SkyEntry { Name = stem, FilePath = path };
                 _names.Add(entry.Name);
@@ -185,20 +227,23 @@ namespace LightGreen.Presets
                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                     .ToArray();
 
+                var validFiles = new List<string>(files.Length);
                 var fp = new StringBuilder(files.Length * 48);
                 foreach (string f in files)
                 {
                     try
                     {
                         var info = new FileInfo(f);
+                        if (!info.Exists) continue;
                         fp.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+                        validFiles.Add(f);
                     }
                     catch
                     {
-                        // File disappeared mid-scan; next poll picks up cleanly.
+                        // File disappeared mid-scan; omit from both fingerprint and file list so next poll picks up cleanly.
                     }
                 }
-                return new FolderScan { Fingerprint = fp.ToString(), Files = files };
+                return new FolderScan { Fingerprint = fp.ToString(), Files = validFiles.ToArray() };
             }
             catch (Exception e)
             {

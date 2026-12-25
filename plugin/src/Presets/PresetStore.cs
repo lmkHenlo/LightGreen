@@ -58,6 +58,8 @@ namespace LightGreen.Presets
             }
         }
 
+        private static int _ioRetries;
+
         /// <summary>Reloads the file if it changed. Call once a frame.</summary>
         internal static void Poll()
         {
@@ -65,13 +67,22 @@ namespace LightGreen.Presets
             {
                 if (!Disk.Edited()) return;
                 Read();
-                _log.LogInfo("Presets reloaded.");
+                _ioRetries = 0;
+                _log?.LogInfo("Presets reloaded.");
                 Reloaded?.Invoke();
+            }
+            catch (System.IO.IOException e) when (_ioRetries < 5)
+            {
+                // Transient sharing lock while an editor saves the file: retry on next poll without losing the edit.
+                _ioRetries++;
+                if (_ioRetries == 1)
+                    _log?.LogInfo($"Presets file is busy ({e.Message}); retrying shortly.");
             }
             catch (Exception e)
             {
+                _ioRetries = 0;
                 Disk.Seen();
-                _log.LogError($"Couldn't reload the presets ({e.Message}); keeping the previous ones.");
+                _log?.LogError($"Couldn't reload the presets ({e.Message}); keeping the previous ones.");
             }
         }
 
