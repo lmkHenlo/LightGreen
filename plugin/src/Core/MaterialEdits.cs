@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -30,23 +29,34 @@ namespace LightGreen.Core
 
         private sealed class Stock
         {
-            internal readonly Dictionary<string, bool> Keywords = new Dictionary<string, bool>();
-            internal readonly Dictionary<int, float> Floats = new Dictionary<int, float>();
-            internal readonly Dictionary<int, Color> Colors = new Dictionary<int, Color>();
-            internal readonly Dictionary<int, Vector4> Vectors = new Dictionary<int, Vector4>();
+            internal Dictionary<string, bool> Keywords;
+            internal Dictionary<int, float> Floats;
+            internal Dictionary<int, Color> Colors;
+            internal Dictionary<int, Vector4> Vectors;
+            internal Dictionary<int, float> LastFloats;
+            internal Dictionary<int, Color> LastColors;
         }
 
         private static readonly Dictionary<string, int> PropertyIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static readonly Dictionary<int, string> PropertyNames = new Dictionary<int, string>();
         private static readonly Dictionary<(int ShaderId, int PropertyId), bool> IntegerProperties = new Dictionary<(int, int), bool>();
 
-        private static int PropId(string property)
+        internal static int RegisterProperty(string property)
         {
             if (!PropertyIds.TryGetValue(property, out int id))
-                PropertyIds[property] = id = Shader.PropertyToID(property);
+            {
+                id = Shader.PropertyToID(property);
+                PropertyIds[property] = id;
+                PropertyNames[id] = property;
+            }
             return id;
         }
 
+        private static int PropId(string property) => RegisterProperty(property);
+
         private readonly Dictionary<Material, Stock> _stock = new Dictionary<Material, Stock>();
+        private readonly List<Material> _deadMaterials = new List<Material>();
+        private readonly List<string> _deadNames = new List<string>();
 
         // The game copies materials at runtime (cosmetics are instanced from their asset), and a copy of an edited
         // material starts out with LightGreen's values; these let the copy be recognised and given its real stock
@@ -57,33 +67,100 @@ namespace LightGreen.Core
         private readonly Dictionary<int, Origins<float>> _floatOrigins = new Dictionary<int, Origins<float>>();
 
         /// <summary>
-        /// The stock value behind each value LightGreen wrote to one property. A value written over two different
-        /// stock values says nothing about which one a copy had, so it's marked and never used.
+        /// Ref-counted latest-written-value lookup mapping each active value LightGreen wrote back to its stock value.
+        /// Replacing a material's previous value evicts stale blend frames immediately so continuous day-night cycles
+        /// never churn or wipe static entries, while conflicting stocks on the same value remain marked ambiguous.
         /// </summary>
         internal sealed class Origins<T>
         {
-            private readonly Dictionary<T, T> _stock = new Dictionary<T, T>();
-            private readonly HashSet<T> _ambiguous = new HashSet<T>();
-
-            // Values change every frame during a time-of-day blend; keep the lookup from growing without end.
-            internal void Remember(T value, T stock)
+            private struct Bucket
             {
-                if (_stock.Count + _ambiguous.Count > 4096)
-                {
-                    _stock.Clear();
-                    _ambiguous.Clear();
-                }
-                if (_ambiguous.Contains(value)) return;
-                if (_stock.TryGetValue(value, out T known) && !EqualityComparer<T>.Default.Equals(known, stock))
-                {
-                    _stock.Remove(value);
-                    _ambiguous.Add(value);
-                    return;
-                }
-                _stock[value] = stock;
+                internal T Stock;
+                internal int Count;
+                internal Dictionary<T, int> Multi;
             }
 
-            internal bool TryGet(T value, out T stock) => _stock.TryGetValue(value, out stock);
+            private readonly Dictionary<T, Bucket> _buckets = new Dictionary<T, Bucket>();
+
+            internal int Count => _buckets.Count;
+
+            internal void Remember(T value, T stock)
+            {
+                if (_buckets.Count > 4096) _buckets.Clear();
+                if (!_buckets.TryGetValue(value, out Bucket b))
+                {
+                    _buckets[value] = new Bucket { Stock = stock, Count = 1 };
+                    return;
+                }
+                if (b.Multi == null)
+                {
+                    if (EqualityComparer<T>.Default.Equals(b.Stock, stock))
+                    {
+                        b.Count++;
+                        _buckets[value] = b;
+                        return;
+                    }
+                    b.Multi = new Dictionary<T, int>
+                    {
+                        [b.Stock] = b.Count,
+                        [stock] = 1,
+                    };
+                    b.Count = 0;
+                    _buckets[value] = b;
+                    return;
+                }
+                b.Multi.TryGetValue(stock, out int c);
+                b.Multi[stock] = c + 1;
+            }
+
+            internal void Forget(T value, T stock)
+            {
+                if (!_buckets.TryGetValue(value, out Bucket b)) return;
+                if (b.Multi == null)
+                {
+                    if (!EqualityComparer<T>.Default.Equals(b.Stock, stock)) return;
+                    b.Count--;
+                    if (b.Count <= 0) _buckets.Remove(value);
+                    else _buckets[value] = b;
+                    return;
+                }
+                if (!b.Multi.TryGetValue(stock, out int c)) return;
+                if (c <= 1) b.Multi.Remove(stock);
+                else b.Multi[stock] = c - 1;
+                if (b.Multi.Count == 0)
+                {
+                    _buckets.Remove(value);
+                }
+                else if (b.Multi.Count == 1)
+                {
+                    foreach (KeyValuePair<T, int> only in b.Multi)
+                    {
+                        b.Stock = only.Key;
+                        b.Count = only.Value;
+                        b.Multi = null;
+                        _buckets[value] = b;
+                        break;
+                    }
+                }
+            }
+
+            internal void Replace(T previousValue, T newValue, T stock)
+            {
+                if (EqualityComparer<T>.Default.Equals(previousValue, newValue)) return;
+                Forget(previousValue, stock);
+                Remember(newValue, stock);
+            }
+
+            internal bool TryGet(T value, out T stock)
+            {
+                if (_buckets.TryGetValue(value, out Bucket b) && b.Multi == null && b.Count > 0)
+                {
+                    stock = b.Stock;
+                    return true;
+                }
+                stock = default;
+                return false;
+            }
         }
 
         internal int Count => _stock.Count;
@@ -115,6 +192,7 @@ namespace LightGreen.Core
         internal bool StockKeyword(Material m, string keyword)
         {
             Stock s = For(m);
+            if (s.Keywords == null) s.Keywords = new Dictionary<string, bool>();
             if (!s.Keywords.TryGetValue(keyword, out bool on)) s.Keywords[keyword] = on = m.IsKeywordEnabled(keyword);
             return on;
         }
@@ -131,19 +209,13 @@ namespace LightGreen.Core
             var key = (shader.GetInstanceID(), id);
             if (!IntegerProperties.TryGetValue(key, out bool isInt))
             {
-                int index = shader.FindPropertyIndex(NameOf(id));
+                string propName = PropertyNames.TryGetValue(id, out string name) ? name : "";
+                int index = propName.Length > 0 ? shader.FindPropertyIndex(propName) : -1;
                 isInt = index >= 0 && shader.GetPropertyType(index) == ShaderPropertyType.Int;
                 if (IntegerProperties.Count > 512) IntegerProperties.Clear();
                 IntegerProperties[key] = isInt;
             }
             return isInt;
-        }
-
-        private static string NameOf(int id)
-        {
-            foreach (KeyValuePair<string, int> pair in PropertyIds)
-                if (pair.Value == id) return pair.Key;
-            return "";
         }
 
         private static float ReadFloat(Material m, int id) =>
@@ -155,26 +227,32 @@ namespace LightGreen.Core
             else m.SetFloat(id, value);
         }
 
-        internal float StockFloat(Material m, string property)
+        internal float StockFloat(Material m, string property) => StockFloat(m, PropId(property));
+
+        internal float StockFloat(Material m, int id)
         {
-            int id = PropId(property);
             Stock s = For(m);
+            if (s.Floats == null) s.Floats = new Dictionary<int, float>();
             if (!s.Floats.TryGetValue(id, out float v)) s.Floats[id] = v = ReadFloat(m, id);
             return v;
         }
 
-        internal Color StockColor(Material m, string property)
+        internal Color StockColor(Material m, string property) => StockColor(m, PropId(property));
+
+        internal Color StockColor(Material m, int id)
         {
-            int id = PropId(property);
             Stock s = For(m);
+            if (s.Colors == null) s.Colors = new Dictionary<int, Color>();
             if (!s.Colors.TryGetValue(id, out Color v)) s.Colors[id] = v = m.GetColor(id);
             return v;
         }
 
-        internal Vector4 StockVector(Material m, string property)
+        internal Vector4 StockVector(Material m, string property) => StockVector(m, PropId(property));
+
+        internal Vector4 StockVector(Material m, int id)
         {
-            int id = PropId(property);
             Stock s = For(m);
+            if (s.Vectors == null) s.Vectors = new Dictionary<int, Vector4>();
             if (!s.Vectors.TryGetValue(id, out Vector4 v)) s.Vectors[id] = v = m.GetVector(id);
             return v;
         }
@@ -187,39 +265,66 @@ namespace LightGreen.Core
             else m.DisableKeyword(keyword);
         }
 
-        internal void SetFloat(Material m, string property, float value)
+        internal void SetFloat(Material m, string property, float value, bool trackOrigin = true) =>
+            SetFloat(m, PropId(property), value, trackOrigin);
+
+        internal void SetFloat(Material m, int id, float value, bool trackOrigin = true)
         {
-            int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
+            if (s.Floats == null) s.Floats = new Dictionary<int, float>();
             if (!s.Floats.TryGetValue(id, out float stock)) s.Floats[id] = stock = ReadFloat(m, id);
-            if (value != stock) Remember(_floatOrigins, id, value, stock);
+            if (trackOrigin) UpdateOrigin(_floatOrigins, ref s.LastFloats, id, value, stock);
             WriteFloat(m, id, value);
         }
 
-        internal void SetColor(Material m, string property, Color value)
+        internal void SetColor(Material m, string property, Color value, bool trackOrigin = true) =>
+            SetColor(m, PropId(property), value, trackOrigin);
+
+        internal void SetColor(Material m, int id, Color value, bool trackOrigin = true)
         {
-            int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
+            if (s.Colors == null) s.Colors = new Dictionary<int, Color>();
             if (!s.Colors.TryGetValue(id, out Color stock)) s.Colors[id] = stock = m.GetColor(id);
-            if (value != stock) Remember(_colorOrigins, id, value, stock);
+            if (trackOrigin) UpdateOrigin(_colorOrigins, ref s.LastColors, id, value, stock);
             m.SetColor(id, value);
         }
 
-        internal void SetVector(Material m, string property, Vector4 value)
+        internal void SetVector(Material m, string property, Vector4 value) => SetVector(m, PropId(property), value);
+
+        internal void SetVector(Material m, int id, Vector4 value)
         {
-            int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
+            if (s.Vectors == null) s.Vectors = new Dictionary<int, Vector4>();
             if (!s.Vectors.ContainsKey(id)) s.Vectors[id] = m.GetVector(id);
             m.SetVector(id, value);
         }
 
-        private static void Remember<T>(Dictionary<int, Origins<T>> origins, int id, T value, T stock)
+        private static void UpdateOrigin<T>(Dictionary<int, Origins<T>> origins, ref Dictionary<int, T> lastWritten, int id, T value, T stock)
         {
-            if (!origins.TryGetValue(id, out Origins<T> byValue)) origins[id] = byValue = new Origins<T>();
-            byValue.Remember(value, stock);
+            bool equalStock = EqualityComparer<T>.Default.Equals(value, stock);
+            if (equalStock)
+            {
+                if (lastWritten != null && lastWritten.TryGetValue(id, out T prev))
+                {
+                    if (origins.TryGetValue(id, out Origins<T> byValue)) byValue.Forget(prev, stock);
+                    lastWritten.Remove(id);
+                }
+                return;
+            }
+            if (!origins.TryGetValue(id, out Origins<T> table)) origins[id] = table = new Origins<T>();
+            if (lastWritten == null) lastWritten = new Dictionary<int, T>();
+            if (lastWritten.TryGetValue(id, out T prevVal))
+            {
+                table.Replace(prevVal, value, stock);
+            }
+            else
+            {
+                table.Remember(value, stock);
+            }
+            lastWritten[id] = value;
         }
 
         /// <summary>
@@ -245,31 +350,37 @@ namespace LightGreen.Core
         /// another material, record the value it replaced as stock. Only runs on "(Instance)" copies so fresh,
         /// untouched map materials can never be falsely adopted.
         /// </summary>
-        internal bool AdoptColor(Material m, string property)
+        internal bool AdoptColor(Material m, string property) => AdoptColor(m, PropId(property));
+
+        internal bool AdoptColor(Material m, int id)
         {
             if (!IsInstanceCopy(m)) return false;
-            int id = PropId(property);
             if (!m.HasProperty(id)) return false;
-            if (_stock.TryGetValue(m, out Stock existing) && existing.Colors.ContainsKey(id)) return false;
+            if (_stock.TryGetValue(m, out Stock existing) && existing.Colors != null && existing.Colors.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
             Color originalValue = original != null && original.HasProperty(id) ? original.GetColor(id) : default;
-            if (!Origin(_colorOrigins, original != null ? _stock[original].Colors : null, id,
-                    m.GetColor(id), originalValue, out Color stock)) return false;
-            For(m).Colors[id] = stock;
+            Dictionary<int, Color> origColors = original != null ? _stock[original].Colors : null;
+            if (!Origin(_colorOrigins, origColors, id, m.GetColor(id), originalValue, out Color stock)) return false;
+            Stock target = For(m);
+            if (target.Colors == null) target.Colors = new Dictionary<int, Color>();
+            target.Colors[id] = stock;
             return true;
         }
 
-        internal bool AdoptFloat(Material m, string property)
+        internal bool AdoptFloat(Material m, string property) => AdoptFloat(m, PropId(property));
+
+        internal bool AdoptFloat(Material m, int id)
         {
             if (!IsInstanceCopy(m)) return false;
-            int id = PropId(property);
             if (!m.HasProperty(id)) return false;
-            if (_stock.TryGetValue(m, out Stock existing) && existing.Floats.ContainsKey(id)) return false;
+            if (_stock.TryGetValue(m, out Stock existing) && existing.Floats != null && existing.Floats.ContainsKey(id)) return false;
             Material original = OriginalMaterialOf(m);
             float originalValue = original != null && original.HasProperty(id) ? ReadFloat(original, id) : 0f;
-            if (!Origin(_floatOrigins, original != null ? _stock[original].Floats : null, id,
-                    ReadFloat(m, id), originalValue, out float stock)) return false;
-            For(m).Floats[id] = stock;
+            Dictionary<int, float> origFloats = original != null ? _stock[original].Floats : null;
+            if (!Origin(_floatOrigins, origFloats, id, ReadFloat(m, id), originalValue, out float stock)) return false;
+            Stock target = For(m);
+            if (target.Floats == null) target.Floats = new Dictionary<int, float>();
+            target.Floats[id] = stock;
             return true;
         }
 
@@ -277,34 +388,69 @@ namespace LightGreen.Core
         internal void AdoptKeyword(Material m, string keyword, bool stock)
         {
             Stock s = For(m);
+            if (s.Keywords == null) s.Keywords = new Dictionary<string, bool>();
             if (!s.Keywords.ContainsKey(keyword)) s.Keywords[keyword] = stock;
         }
 
         /// <summary>Records a float property's stock value when known directly from its shared source material.</summary>
-        internal void AdoptFloat(Material m, string property, float stock)
+        internal void AdoptFloat(Material m, string property, float stock) => AdoptFloat(m, PropId(property), stock);
+
+        internal void AdoptFloat(Material m, int id, float stock)
         {
-            int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
+            if (s.Floats == null) s.Floats = new Dictionary<int, float>();
             if (!s.Floats.ContainsKey(id)) s.Floats[id] = stock;
         }
 
         /// <summary>Records a colour property's stock value when known directly from its shared source material.</summary>
-        internal void AdoptColor(Material m, string property, Color stock)
+        internal void AdoptColor(Material m, string property, Color stock) => AdoptColor(m, PropId(property), stock);
+
+        internal void AdoptColor(Material m, int id, Color stock)
         {
-            int id = PropId(property);
             if (!m.HasProperty(id)) return;
             Stock s = For(m);
+            if (s.Colors == null) s.Colors = new Dictionary<int, Color>();
             if (!s.Colors.ContainsKey(id)) s.Colors[id] = stock;
         }
 
-        /// <summary>Forgets materials that were destroyed with their scene.</summary>
+        /// <summary>Forgets materials that were destroyed with their scene (zero LINQ allocations).</summary>
         internal void ForgetDestroyed()
         {
-            foreach (Material dead in _stock.Keys.Where(m => m == null).ToList())
+            _deadMaterials.Clear();
+            foreach (KeyValuePair<Material, Stock> pair in _stock)
+                if (pair.Key == null) _deadMaterials.Add(pair.Key);
+            for (int i = 0; i < _deadMaterials.Count; i++)
+            {
+                Material dead = _deadMaterials[i];
+                Stock s = _stock[dead];
+                ReleaseOrigins(s);
                 _stock.Remove(dead);
-            foreach (string name in _byName.Where(pair => pair.Value == null).Select(pair => pair.Key).ToList())
-                _byName.Remove(name);
+            }
+            _deadMaterials.Clear();
+
+            _deadNames.Clear();
+            foreach (KeyValuePair<string, Material> pair in _byName)
+                if (pair.Value == null) _deadNames.Add(pair.Key);
+            for (int i = 0; i < _deadNames.Count; i++)
+                _byName.Remove(_deadNames[i]);
+            _deadNames.Clear();
+        }
+
+        private void ReleaseOrigins(Stock s)
+        {
+            if (s.LastColors != null && s.Colors != null)
+            {
+                foreach (KeyValuePair<int, Color> pair in s.LastColors)
+                    if (s.Colors.TryGetValue(pair.Key, out Color stock) && _colorOrigins.TryGetValue(pair.Key, out Origins<Color> table))
+                        table.Forget(pair.Value, stock);
+            }
+            if (s.LastFloats != null && s.Floats != null)
+            {
+                foreach (KeyValuePair<int, float> pair in s.LastFloats)
+                    if (s.Floats.TryGetValue(pair.Key, out float stock) && _floatOrigins.TryGetValue(pair.Key, out Origins<float> table))
+                        table.Forget(pair.Value, stock);
+            }
         }
 
         internal void Restore()
@@ -314,14 +460,20 @@ namespace LightGreen.Core
                 Material m = pair.Key;
                 if (m == null) continue;
                 Stock s = pair.Value;
-                foreach (KeyValuePair<int, float> f in s.Floats) WriteFloat(m, f.Key, f.Value);
-                foreach (KeyValuePair<int, Color> c in s.Colors) m.SetColor(c.Key, c.Value);
-                foreach (KeyValuePair<int, Vector4> v in s.Vectors) m.SetVector(v.Key, v.Value);
-                foreach (KeyValuePair<string, bool> k in s.Keywords)
+                if (s.Floats != null)
+                    foreach (KeyValuePair<int, float> f in s.Floats) WriteFloat(m, f.Key, f.Value);
+                if (s.Colors != null)
+                    foreach (KeyValuePair<int, Color> c in s.Colors) m.SetColor(c.Key, c.Value);
+                if (s.Vectors != null)
+                    foreach (KeyValuePair<int, Vector4> v in s.Vectors) m.SetVector(v.Key, v.Value);
+                if (s.Keywords != null)
                 {
-                    if (m.IsKeywordEnabled(k.Key) == k.Value) continue;
-                    if (k.Value) m.EnableKeyword(k.Key);
-                    else m.DisableKeyword(k.Key);
+                    foreach (KeyValuePair<string, bool> k in s.Keywords)
+                    {
+                        if (m.IsKeywordEnabled(k.Key) == k.Value) continue;
+                        if (k.Value) m.EnableKeyword(k.Key);
+                        else m.DisableKeyword(k.Key);
+                    }
                 }
             }
             _stock.Clear();

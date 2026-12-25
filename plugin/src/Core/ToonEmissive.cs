@@ -1,5 +1,5 @@
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace LightGreen.Core
@@ -31,12 +31,31 @@ namespace LightGreen.Core
             new[] { "_ALPHACUTOFFENABLE_ON", "_BLOATENABLE_ON", "_USE_1STAS2ND_ON" },
         };
 
-        /// <summary>The toon shader's material feature keywords (shader_feature_local).</summary>
+        /// <summary>The toon shader's material feature keywords (shader_feature_local), indexed as bits 0..8.</summary>
         private static readonly string[] FeatureKeywords =
         {
             "_UVMODE_WORLDSPACE", "_UVMODE_TRIPLANAR", "_USE_1STAS2ND_ON", "_USENORMALMAP_ON", "_ALPHACUTOFFENABLE_ON",
             "_TINTMASKENABLE_ON", "_BLOATENABLE_ON", "_SNOWENABLE_ON", "_FRESNELENABLE_ON",
         };
+
+        private static readonly int[] EmissiveBaseMasks = BuildEmissiveBaseMasks();
+
+        private static int[] BuildEmissiveBaseMasks()
+        {
+            var masks = new int[EmissiveBases.Length];
+            for (int b = 0; b < EmissiveBases.Length; b++)
+            {
+                int mask = 0;
+                string[] set = EmissiveBases[b];
+                for (int k = 0; k < set.Length; k++)
+                {
+                    int bit = Array.IndexOf(FeatureKeywords, set[k]);
+                    if (bit >= 0) mask |= 1 << bit;
+                }
+                masks[b] = mask;
+            }
+            return masks;
+        }
 
         private static readonly Dictionary<int, bool> ShaderCache = new Dictionary<int, bool>();
 
@@ -53,12 +72,22 @@ namespace LightGreen.Core
             return isToon;
         }
 
+        /// <summary>Pure 9-bit mask match against <see cref="EmissiveBaseMasks"/> (zero allocations, unit-testable).</summary>
+        internal static bool HasVariantMask(int featureMask)
+        {
+            for (int i = 0; i < EmissiveBaseMasks.Length; i++)
+                if (EmissiveBaseMasks[i] == featureMask) return true;
+            return false;
+        }
+
         /// <summary>True when the build has an emissive variant for this material's features (see <see cref="EmissiveBases"/>).</summary>
         internal static bool HasVariant(Material m)
         {
             if (m == null) return false;
-            var features = new HashSet<string>(m.shaderKeywords.Where(k => FeatureKeywords.Contains(k)));
-            return EmissiveBases.Any(b => features.SetEquals(b));
+            int mask = 0;
+            for (int i = 0; i < FeatureKeywords.Length; i++)
+                if (m.IsKeywordEnabled(FeatureKeywords[i])) mask |= 1 << i;
+            return HasVariantMask(mask);
         }
     }
 }
