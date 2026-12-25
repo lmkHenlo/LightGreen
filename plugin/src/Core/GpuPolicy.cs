@@ -33,5 +33,20 @@ namespace LightGreen.Core
         /// </summary>
         internal static bool ShouldSuppressScreenSpaceOcclusion(bool aoActive, bool afterOpaque) =>
             aoActive && afterOpaque;
+
+        /// <summary>
+        /// Maximum 2D skyline textures kept in VRAM: 2 while a crossfade or async load is in flight, and 1 once
+        /// settled so superseded 8K/16K panoramas are evicted immediately after crossfade completes.
+        /// </summary>
+        internal static int SkylineCacheLimit(bool crossfading, bool loadPending) =>
+            (crossfading || loadPending) ? 2 : 1;
+
+        /// <summary>
+        /// True when <c>SkylineSystem.Restore()</c> should free cached skyline textures from VRAM (leaving a hole,
+        /// disabling LightGreen in config, or setting Skyline to Off). Returns <c>false</c> during mid-hole <c>F8</c>
+        /// view-mode cycling so toggling back is instantaneous without disk re-decoding.
+        /// </summary>
+        internal static bool ShouldReleaseSkylineCache(bool inHole, bool modEnabled, bool skylineOff) =>
+            !inHole || !modEnabled || skylineOff;
     }
 }

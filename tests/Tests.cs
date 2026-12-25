@@ -54,6 +54,7 @@ namespace LightGreen.Tests
             IoAndChoicesCaching();
             CpuSweepReviewFixes();
             GpuAoAndDepthPolicy();
+            SkylineEarlyZAndCachePolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1232,6 +1233,34 @@ namespace LightGreen.Tests
                 "Do not suppress _SCREEN_SPACE_OCCLUSION when LightGreen AO is inactive");
             Check(!GpuPolicy.ShouldSuppressScreenSpaceOcclusion(aoActive: true, afterOpaque: false),
                 "Do not suppress _SCREEN_SPACE_OCCLUSION if AO is not AfterOpaque");
+        }
+
+        private static void SkylineEarlyZAndCachePolicy()
+        {
+            Check(Near(SkyDomeMesh.FarDomeRadius(1000f, 0.3f), 980f),
+                "FarDomeRadius places dome at 98% of far clip plane for Early-Z behind terrain");
+            Check(SkyDomeMesh.FarDomeRadius(10000f, 0.3f) <= 4000f,
+                "FarDomeRadius clamps extreme farClipPlane to 4000 m");
+            Check(SkyDomeMesh.FarDomeRadius(0f, 0.3f) > 10f && SkyDomeMesh.FarDomeRadius(float.NaN, 0.3f) > 10f,
+                "FarDomeRadius handles invalid/zero farClipPlane safely");
+            Check(SkyDomeMesh.FarDomeRadius(5f, 3f) >= 6f,
+                "FarDomeRadius stays safely beyond nearClipPlane");
+
+            Check(GpuPolicy.SkylineCacheLimit(crossfading: false, loadPending: false) == 1,
+                "Idle skyline pins at most 1 texture in VRAM");
+            Check(GpuPolicy.SkylineCacheLimit(crossfading: true, loadPending: false) == 2,
+                "Crossfading skyline permits 2 textures in VRAM");
+            Check(GpuPolicy.SkylineCacheLimit(crossfading: false, loadPending: true) == 2,
+                "Pending async load permits 2 textures in VRAM");
+
+            Check(!GpuPolicy.ShouldReleaseSkylineCache(inHole: true, modEnabled: true, skylineOff: false),
+                "Mid-hole F8 toggle keeps skyline texture cached in VRAM");
+            Check(GpuPolicy.ShouldReleaseSkylineCache(inHole: false, modEnabled: true, skylineOff: false),
+                "Leaving a hole frees skyline VRAM cache");
+            Check(GpuPolicy.ShouldReleaseSkylineCache(inHole: true, modEnabled: false, skylineOff: false),
+                "Disabling LightGreen in config frees skyline VRAM cache");
+            Check(GpuPolicy.ShouldReleaseSkylineCache(inHole: true, modEnabled: true, skylineOff: true),
+                "Setting Skyline = Off frees skyline VRAM cache");
         }
     }
 }
