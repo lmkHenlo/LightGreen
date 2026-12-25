@@ -69,8 +69,14 @@ namespace LightGreen.Systems
 
         private GameObject _root;
         private readonly List<ParticleSystem> _systems = new List<ParticleSystem>();
+        private readonly List<Transform> _transforms = new List<Transform>();
         private readonly List<Material> _materials = new List<Material>();
+        private readonly List<Quaternion> _rotations = new List<Quaternion>();
+        private readonly List<Vector3> _liftOffsets = new List<Vector3>();
         private Vector3 _lastCamera;
+        private Vector2 _lastWind;
+        private Color _lastColor;
+        private bool _hasLayerState;
         private bool _running;
         private float _density = -1f;
         private readonly List<int> _counts = new List<int>();   // each layer's particle count at the current density
@@ -100,35 +106,60 @@ namespace LightGreen.Systems
             Vector3 eye = camera.transform.position;
             bool cut = !_running || (eye - _lastCamera).sqrMagnitude > CutDistance * CutDistance;
             bool densityChanged = Mathf.Abs(density - _density) > 0.01f;
+            bool windChanged = !_hasLayerState || cut || (wind - _lastWind).sqrMagnitude > 1e-6f;
+            bool colorChanged = !_hasLayerState || cut || color != _lastColor;
             _lastCamera = eye;
             if (!_root.activeSelf) _root.SetActive(true);   // before simulating: an inactive system doesn't
+
+            ParticleSystem.MinMaxCurve windX = default, windZ = default;
+            if (windChanged)
+            {
+                float wx0 = wind.x * 0.8f, wx1 = wind.x * 1.2f;
+                float wz0 = wind.y * 0.8f, wz1 = wind.y * 1.2f;
+                windX = new ParticleSystem.MinMaxCurve(Mathf.Min(wx0, wx1), Mathf.Max(wx0, wx1));
+                windZ = new ParticleSystem.MinMaxCurve(Mathf.Min(wz0, wz1), Mathf.Max(wz0, wz1));
+            }
 
             for (int i = 0; i < _systems.Count; i++)
             {
                 Spec spec = _specs[i];
                 ParticleSystem ps = _systems[i];
+                Transform tr = _transforms[i];
                 if (spec.Clearance > 0f)
                 {
-                    // The hollow cylinder's axis runs along the fall, through the camera.
-                    Vector3 alongFall = new Vector3(-wind.x, spec.Fall, -wind.y) / Mathf.Max(0.1f, spec.Fall);   // 1 m up
-                    ps.transform.SetPositionAndRotation(eye + alongFall * spec.Lift, Quaternion.FromToRotation(Vector3.up, alongFall.normalized));
+                    if (windChanged)
+                    {
+                        // The hollow cylinder's axis runs along the fall, through the camera.
+                        Vector3 alongFall = new Vector3(-wind.x, spec.Fall, -wind.y) / Mathf.Max(0.1f, spec.Fall);   // 1 m up
+                        _liftOffsets[i] = alongFall * spec.Lift;
+                        _rotations[i] = Quaternion.FromToRotation(Vector3.up, alongFall.normalized);
+                        tr.SetPositionAndRotation(eye + _liftOffsets[i], _rotations[i]);
+                    }
+                    else
+                    {
+                        tr.position = eye + _liftOffsets[i];
+                    }
                 }
                 else
                 {
-                    ps.transform.position = eye + Vector3.up * spec.Lift;
+                    tr.position = eye + _liftOffsets[i];
                 }
 
                 if (densityChanged) _counts[i] = SetDensity(ps, spec, density);
 
-                var velocity = ps.velocityOverLifetime;
-                float wx0 = wind.x * 0.8f, wx1 = wind.x * 1.2f;
-                float wz0 = wind.y * 0.8f, wz1 = wind.y * 1.2f;
-                velocity.x = new ParticleSystem.MinMaxCurve(Mathf.Min(wx0, wx1), Mathf.Max(wx0, wx1));
-                velocity.z = new ParticleSystem.MinMaxCurve(Mathf.Min(wz0, wz1), Mathf.Max(wz0, wz1));
+                if (windChanged)
+                {
+                    var velocity = ps.velocityOverLifetime;
+                    velocity.x = windX;
+                    velocity.z = windZ;
+                }
 
-                Color c = color;
-                c.a *= spec.Alpha;
-                _materials[i].SetColor(BaseColorId, c);
+                if (colorChanged)
+                {
+                    Color c = color;
+                    c.a *= spec.Alpha;
+                    _materials[i].SetColor(BaseColorId, c);
+                }
 
                 if (cut)
                 {
@@ -136,11 +167,10 @@ namespace LightGreen.Systems
                     Fill(ps, _counts[i]);
                     ps.Play(true);
                 }
-                else if (!ps.isPlaying)
-                {
-                    ps.Play(true);
-                }
             }
+            if (windChanged) _lastWind = wind;
+            if (colorChanged) _lastColor = color;
+            _hasLayerState = true;
             if (densityChanged) _density = density;
             _running = true;
         }
@@ -308,6 +338,9 @@ namespace LightGreen.Systems
             if (spec.Texture != null) material.SetTexture("_BaseMap", spec.Texture);
             renderer.sharedMaterial = material;
             _materials.Add(material);
+            _transforms.Add(go.transform);
+            _rotations.Add(Quaternion.identity);
+            _liftOffsets.Add(Vector3.up * spec.Lift);
             return ps;
         }
 
@@ -319,6 +352,7 @@ namespace LightGreen.Systems
                 if (ps != null) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             if (_root != null) _root.SetActive(false);
             _running = false;
+            _hasLayerState = false;
         }
 
         internal void Destroy()
@@ -328,10 +362,14 @@ namespace LightGreen.Systems
             foreach (Material m in _materials) if (m != null) Object.Destroy(m);
             _root = null;
             _systems.Clear();
+            _transforms.Clear();
             _materials.Clear();
+            _rotations.Clear();
+            _liftOffsets.Clear();
             _counts.Clear();
             _fill = new ParticleSystem.Particle[0];
             _density = -1f;
+            _hasLayerState = false;
         }
 
         // ---- The material --------------------------------------------------------------------------

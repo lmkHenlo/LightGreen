@@ -139,6 +139,10 @@ namespace LightGreen.Systems
         /// <summary>Under full cartoon-rain mist: the sun's brightness.</summary>
         private const float MistSun = 0.7f;
 
+        private float _cachedDarkness;
+        private float _cachedSceneDarkness;
+        private int _darknessCachedFrame = -1;
+
         /// <summary>
         /// 0 in daylight, 1 at night: the time of day's own night setting, or, for holes the game itself sets
         /// at night (the City's Causeway and Sky Lane, a Snow hole), how dim the scene's main light is. The
@@ -148,19 +152,8 @@ namespace LightGreen.Systems
         {
             get
             {
-                // The sun as the time of day has it, before the weather and before Brightness.Day and Night:
-                // making the day darker mustn't switch night things on, nor a brighter night switch them off.
-                bool lit = _sun != null && _sun.isActiveAndEnabled;
-                if (!lit) return DarknessOf(Color.black, 0f, false);
-                if (_sunChanged)
-                {
-                    // When LightGreen drives the sun, blend stock-hole darkness with the preset's authored night value
-                    // rather than sampling the horizon-fade-zeroed intensity (which spiked to 1.0 at elevation 0°).
-                    float w = Mathf.Clamp01(Current.sunWeight);
-                    float stockDark = DarknessOf(_stockSunColor, _stockSunIntensity, _hadSun);
-                    return Mathf.Lerp(stockDark, Mathf.Clamp01(Current.night), w);
-                }
-                return DarknessOf(_sun.color, _sun.intensity, true);
+                if (_darknessCachedFrame == Time.frameCount) return _cachedDarkness;
+                return ComputeDarkness();
             }
         }
 
@@ -172,9 +165,39 @@ namespace LightGreen.Systems
         {
             get
             {
-                bool lit = _sun != null && _sun.isActiveAndEnabled;
-                return DarknessOf(lit ? _sun.color : Color.black, lit ? _sun.intensity / _sunScaleApplied : 0f, lit);
+                if (_darknessCachedFrame == Time.frameCount) return _cachedSceneDarkness;
+                return ComputeSceneDarkness();
             }
+        }
+
+        private float ComputeDarkness()
+        {
+            // The sun as the time of day has it, before the weather and before Brightness.Day and Night:
+            // making the day darker mustn't switch night things on, nor a brighter night switch them off.
+            bool lit = _sun != null && _sun.isActiveAndEnabled;
+            if (!lit) return DarknessOf(Color.black, 0f, false);
+            if (_sunChanged)
+            {
+                // When LightGreen drives the sun, blend stock-hole darkness with the preset's authored night value
+                // rather than sampling the horizon-fade-zeroed intensity (which spiked to 1.0 at elevation 0°).
+                float w = Mathf.Clamp01(Current.sunWeight);
+                float stockDark = DarknessOf(_stockSunColor, _stockSunIntensity, _hadSun);
+                return Mathf.Lerp(stockDark, Mathf.Clamp01(Current.night), w);
+            }
+            return DarknessOf(_sun.color, _sun.intensity, true);
+        }
+
+        private float ComputeSceneDarkness()
+        {
+            bool lit = _sun != null && _sun.isActiveAndEnabled;
+            return DarknessOf(lit ? _sun.color : Color.black, lit ? _sun.intensity / _sunScaleApplied : 0f, lit);
+        }
+
+        private void RefreshDarknessCache()
+        {
+            _cachedDarkness = ComputeDarkness();
+            _cachedSceneDarkness = ComputeSceneDarkness();
+            _darknessCachedFrame = Time.frameCount;
         }
 
         private float DarknessOf(Color sunColor, float sunIntensity, bool hasSun)
@@ -218,6 +241,7 @@ namespace LightGreen.Systems
             UpdateTime();
             t = WorkTiming.Lap(BlendStep, t);
             ApplySun();
+            RefreshDarknessCache();
             t = WorkTiming.Lap(SunStep, t);
             _skyLook.Apply(this);
             WorkTiming.Lap(SkyStep, t);
@@ -257,10 +281,18 @@ namespace LightGreen.Systems
         {
             if (RenderSettings.sun != null && RenderSettings.sun.isActiveAndEnabled) return RenderSettings.sun;
             long t = WorkTiming.Now;
-            Light sun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
-                .Where(l => l.type == LightType.Directional && l.isActiveAndEnabled)
-                .OrderByDescending(l => l.intensity)
-                .FirstOrDefault();
+            Light[] lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            Light sun = null;
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < lights.Length; i++)
+            {
+                Light l = lights[i];
+                if (l != null && l.type == LightType.Directional && l.isActiveAndEnabled && l.intensity > best)
+                {
+                    best = l.intensity;
+                    sun = l;
+                }
+            }
             WorkTiming.Lap(SunSearchStep, t);   // inside the capture step (or the sun's later search)
             return sun;
         }
@@ -303,14 +335,24 @@ namespace LightGreen.Systems
                                $"sky {(_skyMaterial != null ? _skyMaterial.name : "none")}, fog {StockFogStart:0}-{StockFogEnd:0} m.");
         }
 
+        private float _stockSunYaw;
+        private Quaternion _lastSunRot;
+        private Color _lastSunColor;
+        private float _lastSunIntensity;
+        private bool _hasWrittenSun;
+        private float _nextSunRefresh;
+
         private void CaptureSun(Light sun)
         {
             if (sun == null) return;
             _sun = sun;
             _hadSun = true;
             _stockSunRotation = sun.transform.rotation;
+            _stockSunYaw = _stockSunRotation.eulerAngles.y;
             _stockSunColor = sun.color;
             _stockSunIntensity = sun.intensity;
+            _hasWrittenSun = false;
+            _darknessCachedFrame = -1;
         }
 
         // ---- Time of day ---------------------------------------------------------------------
@@ -367,7 +409,7 @@ namespace LightGreen.Systems
 
             float w = Mathf.Clamp01(Current.sunWeight);
             float overcast = Mathf.Clamp01(Overcast);
-            float yaw = _stockSunRotation.eulerAngles.y;
+            float yaw = _stockSunYaw;
             // How bright the scene is before Brightness.Day and Night, from the sun the time of day gives.
             SetBrightness(DarknessOf(_stockSunColor, _stockSunIntensity, true));
             if (w > 0f || overcast > 0.001f || !Unscaled(LightScale))
@@ -433,11 +475,31 @@ namespace LightGreen.Systems
                 // Day and night brightness, from how dark this sun leaves the scene.
                 SetBrightness(DarknessOf(sunColor, sunIntensity, true));
 
-                _sun.transform.rotation = rotation;
-                _sun.color = sunColor;
-                _sun.intensity = sunIntensity * LightScale;
+                float finalIntensity = sunIntensity * LightScale;
+                bool refresh = !_hasWrittenSun || Time.unscaledTime >= _nextSunRefresh;
+                if (refresh || _lastSunRot != rotation)
+                {
+                    _sun.transform.rotation = rotation;
+                    _lastSunRot = rotation;
+                }
+                if (refresh || _lastSunColor != sunColor)
+                {
+                    _sun.color = sunColor;
+                    _lastSunColor = sunColor;
+                }
+                if (refresh || !Mathf.Approximately(_lastSunIntensity, finalIntensity))
+                {
+                    _sun.intensity = finalIntensity;
+                    _lastSunIntensity = finalIntensity;
+                }
+                if (refresh)
+                {
+                    _hasWrittenSun = true;
+                    _nextSunRefresh = Time.unscaledTime + 2f;
+                }
                 _sunScaleApplied = LightScale > 0f ? LightScale : 1f;
                 _sunChanged = true;
+                SunColor = sunColor;
             }
             else
             {
@@ -445,10 +507,10 @@ namespace LightGreen.Systems
                 SunDirection = -_sun.transform.forward;
                 PresetSunDirection = SunDirection;
                 MoonDirection = SunDirection;
+                SunColor = _sun.color;
             }
 
             SunElevation = Mathf.Asin(Mathf.Clamp(SunDirection.y, -1f, 1f)) * Mathf.Rad2Deg;
-            SunColor = _sun.color;
         }
 
         private void RestoreSun()
@@ -459,6 +521,8 @@ namespace LightGreen.Systems
             _sun.intensity = _stockSunIntensity;
             _sunScaleApplied = 1f;
             _sunChanged = false;
+            _hasWrittenSun = false;
+            _darknessCachedFrame = -1;
         }
 
         // ---- Restore -----------------------------------------------------------------------------------

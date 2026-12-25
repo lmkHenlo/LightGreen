@@ -51,6 +51,47 @@ namespace LightGreen.Core
         }
 
         /// <summary>
+        /// Computes a skybox material colour in local C# memory following <c>SkyLook</c>'s exact modifier sequence
+        /// (Preset Blend → Overcast Grey → Snow Tint → Mist Tint → Optional Extra Tint such as CityGlow or MoonGlow),
+        /// avoiding intermediate GPU material writes and native readbacks.
+        /// </summary>
+        internal static Color ApplySkyColorModifiers(
+            Color stock, Color target, float blend,
+            float greyAmount,
+            Color snowColor, float snowWeight,
+            Color mistColor, float mistWeight,
+            Color extraTint, float extraWeight)
+        {
+            Color c = blend > 0f ? Color.Lerp(stock, target, blend) : stock;
+            c.a = stock.a;
+            if (greyAmount > 0f)
+            {
+                float g = c.grayscale * 0.9f;
+                c = Color.Lerp(c, new Color(g, g, g, c.a), greyAmount);
+            }
+            if (snowWeight > 0f)
+            {
+                c = Color.Lerp(c, snowColor, snowWeight);
+                c.a = stock.a;
+            }
+            if (mistWeight > 0f)
+            {
+                c = Color.Lerp(c, mistColor, mistWeight);
+                c.a = stock.a;
+            }
+            if (extraWeight > 0f)
+            {
+                c = Color.Lerp(c, extraTint, extraWeight);
+                c.a = stock.a;
+            }
+            return c;
+        }
+
+        /// <summary>Multiplies RGB channels by <paramref name="scale"/> while preserving alpha.</summary>
+        internal static Color ScaleRgb(Color c, float scale) =>
+            new Color(c.r * scale, c.g * scale, c.b * scale, c.a);
+
+        /// <summary>
         /// Converts one top-down BGR24 scanline (ignoring any stride padding beyond <c>width * 3</c>) into the
         /// corresponding vertically flipped bottom-up RGB24 row inside <paramref name="dstRgb24"/> for Unity's
         /// <see cref="TextureFormat.RGB24"/> layout.
