@@ -57,6 +57,7 @@ namespace LightGreen.Tests
             SkylineEarlyZAndCachePolicy();
             LightingShadowAndVrPolicy();
             FootprintBatchPolicy();
+            TireAndDecalGpuPolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1325,6 +1326,23 @@ namespace LightGreen.Tests
             Check(GpuPolicy.FootprintTrimCount(300, 300) == 0, "At cap trims 0 footprints");
             Check(GpuPolicy.FootprintTrimCount(312, 300) == 12, "Over cap returns exact excess to trim");
             Check(GpuPolicy.FootprintTrimCount(5, 0) == 5, "Zero cap trims all live footprints");
+        }
+
+        private static void TireAndDecalGpuPolicy()
+        {
+            Check(Near(GpuPolicy.TireMinVertexDistance(20f), 0.16f),
+                "Default 20 s tire tracks use 0.16 m minimum point spacing");
+            Check(Near(GpuPolicy.TireMinVertexDistance(5f), 0.12f),
+                "Short tire tracks clamp to 0.12 m minimum spacing floor");
+            Check(Near(GpuPolicy.TireMinVertexDistance(120f), 0.30f),
+                "Max 120 s tire tracks clamp to 0.30 m spacing ceiling");
+
+            Check(!GpuPolicy.ShouldSkipDecalUpdate(initialized: false, timer: 0f),
+                "Uninitialized decal must run frame-1 height snap and Base_Map binding even if timer == 0");
+            Check(!GpuPolicy.ShouldSkipDecalUpdate(initialized: true, timer: 2.5f),
+                "Actively fading decal updates _Tint and _Erosion_XFactor");
+            Check(GpuPolicy.ShouldSkipDecalUpdate(initialized: true, timer: 0f),
+                "Settled initialized decal (timer <= 0) skips per-frame Update completely");
         }
     }
 }
