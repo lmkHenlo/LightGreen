@@ -49,6 +49,7 @@ namespace LightGreen.Tests
             CartLensDirtySkip();
             LiveQueuePolicy();
             HudApplyFastPath();
+            EmissiveAndBoundedOrigins();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1029,6 +1030,43 @@ namespace LightGreen.Tests
                 "Scaled element must run Apply path");
             Check(!HudMath.CanSkipHudApply(knownHeld: false, outerScaled: false, scale: HudMath.Hidden),
                 "Hidden element must run Apply path");
+        }
+
+        private static void EmissiveAndBoundedOrigins()
+        {
+            // ToonEmissive 9-bit mask matching against the 5 compiled EmissiveBases sets.
+            Check(ToonEmissive.HasVariantMask(0), "Plain UV toon material (mask 0) has emissive variant");
+            Check(ToonEmissive.HasVariantMask(1 << 2), "_USE_1STAS2ND_ON alone has emissive variant");
+            Check(ToonEmissive.HasVariantMask((1 << 5) | (1 << 2)), "_TINTMASKENABLE_ON + _USE_1STAS2ND_ON has emissive variant");
+            Check(ToonEmissive.HasVariantMask((1 << 6) | (1 << 2)), "_BLOATENABLE_ON + _USE_1STAS2ND_ON has emissive variant");
+            Check(ToonEmissive.HasVariantMask((1 << 4) | (1 << 6) | (1 << 2)), "_ALPHACUTOFFENABLE_ON + _BLOATENABLE_ON + _USE_1STAS2ND_ON has emissive variant");
+            Check(!ToonEmissive.HasVariantMask(1 << 7), "_SNOWENABLE_ON has no emissive variant");
+            Check(!ToonEmissive.HasVariantMask((1 << 1) | (1 << 2)), "_UVMODE_TRIPLANAR + _USE_1STAS2ND_ON has no emissive variant");
+            Check(!ToonEmissive.HasVariantMask(1 << 8), "_FRESNELENABLE_ON has no emissive variant");
+
+            // MaterialEdits.Origins<T> ref-counted latest-value tracking stays bounded over 10,000 continuous steps.
+            var origins = new MaterialEdits.Origins<int>();
+            origins.Remember(100, 1);
+            int prev = 200;
+            origins.Remember(prev, 2);
+            for (int step = 1; step <= 10000; step++)
+            {
+                int next = 200 + step;
+                origins.Replace(prev, next, 2);
+                prev = next;
+            }
+            Check(origins.Count <= 2, $"Origins stays bounded <= active materials after 10,000 continuous steps (Count={origins.Count})");
+            Check(origins.TryGet(100, out int s1) && s1 == 1, "Static origin is never evicted by continuous blend steps");
+            Check(origins.TryGet(prev, out int s2) && s2 == 2, "Latest blend value resolves to its stock");
+            Check(!origins.TryGet(201, out _), "Superseded historical blend value is evicted");
+
+            // Ambiguity when two materials share the same written value with different stocks, then clear when one moves off.
+            origins.Remember(500, 10);
+            origins.Remember(500, 20);
+            Check(!origins.TryGet(500, out _), "Conflicting stocks on same written value are marked ambiguous");
+            origins.Replace(500, 501, 20);
+            Check(origins.TryGet(500, out int resolved) && resolved == 10, "Value becomes unambiguous again when conflicting owner moves off");
+            Check(origins.TryGet(501, out int moved) && moved == 20, "Moved owner registers its new value cleanly");
         }
     }
 }

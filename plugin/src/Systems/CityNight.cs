@@ -58,9 +58,9 @@ namespace LightGreen.Systems
         }
 
         private const string Emissive = "_EMISSIVEENABLE_ON";
-        private const string EmissiveToggle = "_EmissiveEnable";
-        private const string EmissiveColor = "_EmissiveColor";
-        private const string EmissiveTex = "_EmissiveTex";
+        private static readonly int EmissiveToggleId = MaterialEdits.RegisterProperty("_EmissiveEnable");
+        private static readonly int EmissiveColorId = MaterialEdits.RegisterProperty("_EmissiveColor");
+        private static readonly int EmissiveTexId = Shader.PropertyToID("_EmissiveTex");
 
         /// <summary>Materials that glow at night, by name: buildings (windows) and vehicles.</summary>
         private static readonly string[] GlowPrefixes = { "M_Buildings_", "Bus ", "SmallCar", "Van", "Police Car" };
@@ -86,9 +86,16 @@ namespace LightGreen.Systems
             internal float Range;
         }
 
+        private struct GlowEntry
+        {
+            internal Material Mat;
+            internal string BaseName;
+            internal bool HasToggle;
+        }
+
         private readonly MaterialEdits _edits = new MaterialEdits();
-        private readonly List<Material> _glowing = new List<Material>();
-        private readonly HashSet<Material> _checked = new HashSet<Material>();
+        private readonly List<GlowEntry> _glowing = new List<GlowEntry>();
+        private readonly HashSet<int> _checkedIds = new HashSet<int>();
         private readonly List<Lamp> _lamps = new List<Lamp>();
         private readonly List<Material> _shared = new List<Material>();
         private readonly ObjectSweep<Renderer> _sweep = new ObjectSweep<Renderer>();
@@ -98,6 +105,7 @@ namespace LightGreen.Systems
         private readonly List<Lamp> _foundLamps = new List<Lamp>();
         private bool _lampWalking;
         private bool _lampsReady;
+        private int _lastLampSceneSig;
         private int _lampWalkCount, _lampWalkFrames;
         private static readonly long LampBudget = (long)(ObjectSweep<Renderer>.BudgetMs * Stopwatch.Frequency / 1000.0);
         private bool _sweepFirst;
@@ -111,22 +119,36 @@ namespace LightGreen.Systems
 
         public void OnBiomeChanged()
         {
+            _lastLampSceneSig = 0;
             Restore();
-            Rescan();
+            Rescan(forceLampWalk: true);
         }
 
-        public void OnHoleChanged() => Rescan();
+        public void OnHoleChanged() => Rescan(forceLampWalk: false);
 
         private const float LampCullDistanceSq = 120f * 120f;
         private readonly Dictionary<string, Color> _baseEmissiveStock = new Dictionary<string, Color>(StringComparer.Ordinal);
         private bool _canRenderLamps;
 
+        private static int LoadedSceneSignature()
+        {
+            int sig = 17;
+            int count = SceneManager.sceneCount;
+            for (int i = 0; i < count; i++)
+            {
+                Scene s = SceneManager.GetSceneAt(i);
+                if (s.isLoaded) sig = unchecked(sig * 31 + s.handle);
+            }
+            return sig;
+        }
+
         /// <summary>Called on a new hole: look for lampposts and materials again.</summary>
-        internal void Rescan()
+        internal void Rescan(bool forceLampWalk = true)
         {
             _sweep.Stop();
             StopLampWalk();
-            _lampsReady = false;
+            if (forceLampWalk || _lamps.Count == 0 || LoadedSceneSignature() != _lastLampSceneSig)
+                _lampsReady = false;
             _sharedFailure = null;
             _scanned = false;
             _logged = false;
@@ -139,8 +161,8 @@ namespace LightGreen.Systems
             if (_sharedFailure != null || m == null || GameEvents.CurrentBiome != Biome.City || !_scanned) return;
             try
             {
-                if (!_checked.Add(m) || !ShouldGlow(m)) return;
-                _glowing.Add(m);
+                if (!_checkedIds.Add(m.GetInstanceID()) || !TryCreateGlowEntry(m, out GlowEntry entry)) return;
+                _glowing.Add(entry);
                 _appliedLevel = -1f;
             }
             catch (Exception e)
@@ -171,8 +193,8 @@ namespace LightGreen.Systems
             if (!_logged && (!_canRenderLamps || (_lampsReady && !_lampWalking)) && !_sweep.Running && (_materials == null || !_materials.Sweeping))
             {
                 _logged = true;
-                _glowing.RemoveAll(m => m == null);
-                Plugin.Log.LogInfo($"City night: {_glowing.Count} materials glow ({string.Join(", ", _glowing.Take(8).Select(m => m.name))}" +
+                _glowing.RemoveAll(e => e.Mat == null);
+                Plugin.Log.LogInfo($"City night: {_glowing.Count} materials glow ({string.Join(", ", _glowing.Take(8).Select(e => e.Mat.name))}" +
                                    $"{(_glowing.Count > 8 ? ", …" : "")}); {_lamps.Count} lampposts lit" +
                                    (_skipped > 0 ? $"; {_skipped} left dark (no glowing variant in the game's toon shader)." : ".") +
                                    $" Looked through {_lampWalkCount} objects in {_lampWalkFrames} frames.");
@@ -212,17 +234,23 @@ namespace LightGreen.Systems
                 _scanned = true;
                 _nextScan = Time.unscaledTime + 15f;
                 _edits.ForgetDestroyed();
-                _glowing.RemoveAll(m => m == null);
-                _checked.RemoveWhere(m => m == null);
-                int added = 0;
-                foreach (Material m in _materials.KnownMaterials)
+                _glowing.RemoveAll(e => e.Mat == null);
+                // Seed from MaterialTuner's already-discovered world materials once per hole/rescan; new materials
+                // discovered afterward arrive immediately via OnMaterialSeen without re-iterating every 15 s.
+                if (first)
                 {
-                    if (m == null || !_checked.Add(m) || !ShouldGlow(m)) continue;
-                    _glowing.Add(m);
-                    added++;
+                    int added = 0;
+                    IReadOnlyList<Material> worldMats = _materials.DiscoveredWorldMaterials;
+                    for (int i = 0; i < worldMats.Count; i++)
+                    {
+                        Material m = worldMats[i];
+                        if (m == null || !_checkedIds.Add(m.GetInstanceID()) || !TryCreateGlowEntry(m, out GlowEntry entry)) continue;
+                        _glowing.Add(entry);
+                        added++;
+                    }
+                    if (added > 0) _appliedLevel = -1f;
+                    if (_canRenderLamps && !_lampsReady) StartLampWalk();
                 }
-                if (added > 0) _appliedLevel = -1f;
-                if (first && _canRenderLamps) StartLampWalk();
                 return;
             }
 
@@ -232,8 +260,7 @@ namespace LightGreen.Systems
                 _scanned = true;
                 _nextScan = Time.unscaledTime + 15f;   // vehicles and props can appear after the hole loads
                 _edits.ForgetDestroyed();
-                _glowing.RemoveAll(m => m == null);
-                _checked.RemoveWhere(m => m == null);
+                _glowing.RemoveAll(e => e.Mat == null);
                 _added = 0;
                 _sweep.Start(FindObjectsInactive.Exclude);
             }
@@ -242,11 +269,12 @@ namespace LightGreen.Systems
             while (_sweep.Next(out Renderer r))
             {
                 r.GetSharedMaterials(_shared);
-                foreach (Material m in _shared)
+                for (int i = 0; i < _shared.Count; i++)
                 {
-                    if (m == null || !_checked.Add(m)) continue;
-                    if (!ShouldGlow(m)) continue;
-                    _glowing.Add(m);
+                    Material m = _shared[i];
+                    if (m == null || !_checkedIds.Add(m.GetInstanceID())) continue;
+                    if (!TryCreateGlowEntry(m, out GlowEntry entry)) continue;
+                    _glowing.Add(entry);
                     _added++;
                 }
             }
@@ -254,7 +282,7 @@ namespace LightGreen.Systems
             if (!_sweep.EndFrame()) return;
             if (_added > 0) _appliedLevel = -1f;
 
-            if (_sweepFirst && _canRenderLamps) StartLampWalk();
+            if (_sweepFirst && _canRenderLamps && !_lampsReady) StartLampWalk();
         }
 
         private void StartLampWalk()
@@ -287,15 +315,17 @@ namespace LightGreen.Systems
             _foundLamps.Clear();
         }
 
-        private bool ShouldGlow(Material m)
+        private bool TryCreateGlowEntry(Material m, out GlowEntry entry)
         {
+            entry = default;
             string rawName = m.name;
             if (!StartsWithAny(rawName, GlowPrefixes)) return false;
             bool isInstance = rawName.EndsWith(" (Instance)", StringComparison.Ordinal);
             string name = isInstance ? rawName.Replace(" (Instance)", "") : rawName;
             if (StartsWithAny(name, NoGlow)) return false;
             if (!ToonEmissive.IsToon(m)) return false;
-            if (!m.HasProperty(EmissiveTex) || m.GetTexture(EmissiveTex) == null || !m.HasProperty(EmissiveColor)) return false;
+            if (!m.HasProperty(EmissiveTexId) || m.GetTexture(EmissiveTexId) == null || !m.HasProperty(EmissiveColorId)) return false;
+            bool hasToggle = m.HasProperty(EmissiveToggleId);
             if (m.IsKeywordEnabled(Emissive))
             {
                 // Traffic vehicles clone shared materials into "(Instance)" copies while CityNight is active, inheriting
@@ -304,13 +334,15 @@ namespace LightGreen.Systems
                 {
                     if (!ToonEmissive.HasVariant(m)) { _skipped++; return false; }
                     _edits.AdoptKeyword(m, Emissive, false);
-                    if (m.HasProperty(EmissiveToggle)) _edits.AdoptFloat(m, EmissiveToggle, 0f);
-                    _edits.AdoptColor(m, EmissiveColor, baseStock);
+                    if (hasToggle) _edits.AdoptFloat(m, EmissiveToggleId, 0f);
+                    _edits.AdoptColor(m, EmissiveColorId, baseStock);
+                    entry = new GlowEntry { Mat = m, BaseName = name, HasToggle = hasToggle };
                     return true;
                 }
                 return false;   // already glowing: the game's own night copies
             }
             if (!ToonEmissive.HasVariant(m)) { _skipped++; return false; }
+            entry = new GlowEntry { Mat = m, BaseName = name, HasToggle = hasToggle };
             return true;
         }
 
@@ -318,16 +350,17 @@ namespace LightGreen.Systems
         {
             if (Mathf.Abs(level - _appliedLevel) < 0.01f) return;
             _appliedLevel = level;
-            foreach (Material m in _glowing)
+            float k = Glow * level;
+            for (int i = 0; i < _glowing.Count; i++)
             {
+                GlowEntry entry = _glowing[i];
+                Material m = entry.Mat;
                 if (m == null) continue;
                 _edits.SetKeyword(m, Emissive, true);
-                if (m.HasProperty(EmissiveToggle)) _edits.SetFloat(m, EmissiveToggle, 1f);
-                Color stock = _edits.StockColor(m, EmissiveColor);
-                string baseName = m.name.EndsWith(" (Instance)", StringComparison.Ordinal) ? m.name.Replace(" (Instance)", "") : m.name;
-                if (!_baseEmissiveStock.ContainsKey(baseName)) _baseEmissiveStock[baseName] = stock;
-                float k = Glow * level;
-                _edits.SetColor(m, EmissiveColor, new Color(stock.r * k, stock.g * k, stock.b * k, stock.a));
+                if (entry.HasToggle) _edits.SetFloat(m, EmissiveToggleId, 1f, trackOrigin: false);
+                Color stock = _edits.StockColor(m, EmissiveColorId);
+                if (!_baseEmissiveStock.ContainsKey(entry.BaseName)) _baseEmissiveStock[entry.BaseName] = stock;
+                _edits.SetColor(m, EmissiveColorId, new Color(stock.r * k, stock.g * k, stock.b * k, stock.a), trackOrigin: false);
             }
         }
 
@@ -347,11 +380,13 @@ namespace LightGreen.Systems
                 if ((visitedThisFrame & 15) == 0 && visitedThisFrame > 0 && Stopwatch.GetTimestamp() > deadline)
                     return;
                 Transform t = _lampStack.Pop();
-                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                if (t == null) continue;
+                GameObject go = t.gameObject;
+                if (!go.activeInHierarchy) continue;
                 visitedThisFrame++;
                 _lampWalkCount++;
 
-                if (IsLamppost(t))
+                if (IsLamppost(go))
                 {
                     if (t.GetComponentInChildren<Light>(true) == null)
                     {
@@ -394,15 +429,16 @@ namespace LightGreen.Systems
 
             _lampWalking = false;
             _lampsReady = true;
+            _lastLampSceneSig = LoadedSceneSignature();
             // Swapped in whole, so the lamps of the last look stay lit until this one is done.
             _lamps.Clear();
             _lamps.AddRange(_foundLamps);
             _foundLamps.Clear();
         }
 
-        private static bool IsLamppost(Transform t)
+        private static bool IsLamppost(GameObject go)
         {
-            string name = t.name;
+            string name = go.name;
             return name.StartsWith("Lamppost", StringComparison.Ordinal) || name.StartsWith("Lampost", StringComparison.Ordinal);
         }
 
@@ -418,12 +454,13 @@ namespace LightGreen.Systems
             _sweep.Stop();
             StopLampWalk();
             _lampsReady = false;
+            _lastLampSceneSig = 0;
             _sharedFailure = null;
-            if (_glowing.Count == 0 && !_scanned && _checked.Count == 0 && _lamps.Count == 0) return;
+            if (_glowing.Count == 0 && !_scanned && _checkedIds.Count == 0 && _lamps.Count == 0) return;
             _edits.Restore();
             _glowing.Clear();
             _baseEmissiveStock.Clear();
-            _checked.Clear();
+            _checkedIds.Clear();
             _lamps.Clear();
             _scanned = false;
             _skipped = 0;
