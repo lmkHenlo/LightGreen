@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace LightGreen.Core
 {
@@ -48,5 +49,66 @@ namespace LightGreen.Core
         /// </summary>
         internal static bool ShouldReleaseSkylineCache(bool inHole, bool modEnabled, bool skylineOff) =>
             !inHole || !modEnabled || skylineOff;
+
+        internal const float ShadowMinIntensity = 1.5f;
+        internal const float ShadowMaxDistanceSq = 50f * 50f;
+        internal const float ItemBoxDarkStart = 0.08f;
+        internal const float ItemBoxDarkFull = 0.25f;
+        internal const int VrSunShadowMaxResolution = 2048;
+        internal const float VrSunShadowMaxDistance = 150f;
+        internal const int VrLightPoolCap = 12;
+
+        /// <summary>
+        /// True when a light lies strictly behind the camera and its illumination radius does not reach the camera.
+        /// </summary>
+        internal static bool IsBehindCameraOutsideRange(Vector3 camForward, Vector3 toLight, float distSq, float range)
+        {
+            if (distSq <= range * range) return false;
+            return Vector3.Dot(camForward, toLight) < 0f;
+        }
+
+        /// <summary>
+        /// Gates URP additional-light shadow slots: disabled on <see cref="Biome.City"/> (where <c>Custom/ToonShader</c>
+        /// has 0 compiled <c>_ADDITIONAL_LIGHT_SHADOWS</c> variants), disabled in VR, and restricted to bright nearby
+        /// in-view lights so dim fading flashes or behind-camera lights never rasterize 6 cubemap faces.
+        /// </summary>
+        internal static bool AllowAdditionalLightShadow(
+            Biome biome, bool vr, bool requested, float intensity, float distSq, bool behindOutsideRange)
+        {
+            if (!requested || vr || biome == Biome.City || behindOutsideRange) return false;
+            return intensity >= ShadowMinIntensity && distSq <= ShadowMaxDistanceSq;
+        }
+
+        /// <summary>
+        /// Smoothly fades item-box dynamic point lights off in bright daylight (where their subtle glow is invisible
+        /// against sunlight, saving up to 24 daytime Forward+ lights) while keeping full brightness at twilight/night.
+        /// </summary>
+        internal static float ItemBoxDaylightScale(float darkness)
+        {
+            if (darkness <= ItemBoxDarkStart) return 0f;
+            if (darkness >= ItemBoxDarkFull) return 1f;
+            return (darkness - ItemBoxDarkStart) / (ItemBoxDarkFull - ItemBoxDarkStart);
+        }
+
+        /// <summary>
+        /// Caps LightGreen's own sun shadow override in VR (<c>2048 px / 150 m</c>) while preserving <c>0</c>
+        /// (game default) and any user values already below the cap.
+        /// </summary>
+        internal static void CapSunShadowOverride(
+            int configuredRes, float configuredDist, bool vr, out int cappedRes, out float cappedDist)
+        {
+            if (!vr)
+            {
+                cappedRes = configuredRes;
+                cappedDist = configuredDist;
+                return;
+            }
+            cappedRes = configuredRes > 0 ? Math.Min(configuredRes, VrSunShadowMaxResolution) : 0;
+            cappedDist = configuredDist > 0f ? Math.Min(configuredDist, VrSunShadowMaxDistance) : 0f;
+        }
+
+        /// <summary>Active pooled light count cap: 12 in VR, full desktop size otherwise.</summary>
+        internal static int EffectiveLightPoolSize(int desktopSize, bool vr) =>
+            vr ? Math.Min(desktopSize, VrLightPoolCap) : desktopSize;
     }
 }

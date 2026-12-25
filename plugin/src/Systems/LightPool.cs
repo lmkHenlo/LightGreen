@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
 using LightGreen.Core;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
@@ -44,7 +46,18 @@ namespace LightGreen.Systems
         private const int Size = 24;
         private const int MaxShadows = 2;
         private const float ShadowStrength = 0.85f;
+        private const int SpotShadowRes = 512;
+        private const int PointShadowRes = 256;
         private static readonly Quaternion DownRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        private static readonly AccessTools.FieldRef<UniversalAdditionalLightData, int> ShadowTierRef = FindShadowTierRef();
+
+        private static AccessTools.FieldRef<UniversalAdditionalLightData, int> FindShadowTierRef()
+        {
+            FieldInfo f = AccessTools.Field(typeof(UniversalAdditionalLightData), "m_AdditionalLightsShadowResolutionTier");
+            return f != null && f.FieldType == typeof(int)
+                ? AccessTools.FieldRefAccess<UniversalAdditionalLightData, int>(f)
+                : null;
+        }
 
         private struct SlotState
         {
@@ -57,10 +70,12 @@ namespace LightGreen.Systems
             internal float Intensity;
             internal float Range;
             internal LightShadows Shadows;
+            internal int ShadowRes;
         }
 
         private readonly List<LightRequest> _requests = new List<LightRequest>(Size);
         private readonly Light[] _lights = new Light[Size];
+        private readonly UniversalAdditionalLightData[] _urpLights = new UniversalAdditionalLightData[Size];
         private readonly SlotState[] _slots = new SlotState[Size];
         private readonly int[] _assignment = new int[Size];
         private readonly bool[] _slotUsed = new bool[Size];
@@ -71,6 +86,8 @@ namespace LightGreen.Systems
         private float _minRank;
         private int _eyeFrame = -1;
         private Vector3 _eye;
+        private Vector3 _camForward = Vector3.forward;
+        private bool _hasCam;
         private UniversalRenderPipelineAsset _canRenderAsset;
         private bool _canRenderCached;
         private bool _canRenderValid;
@@ -101,20 +118,29 @@ namespace LightGreen.Systems
             }
         }
 
-        private Vector3 FrameEye()
+        private void SyncFrameCamera()
         {
             int frame = Time.frameCount;
-            if (_eyeFrame != frame)
+            if (_eyeFrame == frame) return;
+            _eyeFrame = frame;
+            Camera camera = GameManager.Camera;
+            if (camera != null)
             {
-                _eyeFrame = frame;
-                Camera camera = GameManager.Camera;
-                _eye = camera != null ? camera.transform.position : Vector3.zero;
+                Transform tr = camera.transform;
+                _eye = tr.position;
+                _camForward = tr.forward;
+                _hasCam = true;
             }
-            return _eye;
+            else
+            {
+                _eye = Vector3.zero;
+                _camForward = Vector3.forward;
+                _hasCam = false;
+            }
         }
 
         /// <summary>
-        /// Asks for a light this frame. Scored on entry and kept in a fixed top-24 set so high-priority lights
+        /// Asks for a light this frame. Scored on entry and kept in a fixed top-N set so high-priority lights
         /// (lightning, nearby lampposts) can never be starved by earlier lower-priority submissions.
         /// </summary>
         internal void Request(LightRequest request)
@@ -122,9 +148,14 @@ namespace LightGreen.Systems
             if (_broken || !GameEvents.InHole || !CanRender) return;
             if (request.Intensity <= 0.001f || request.Range <= 0.01f) return;
 
-            request.Rank = Score(request, FrameEye());
+            SyncFrameCamera();
+            Vector3 toLight = request.Position - _eye;
+            float distSq = toLight.sqrMagnitude;
+            bool behindOutside = _hasCam && GpuPolicy.IsBehindCameraOutsideRange(_camForward, toLight, distSq, request.Range);
+            request.Rank = Score(request, distSq, behindOutside);
+            int cap = GpuPolicy.EffectiveLightPoolSize(Size, Vr.IsRunning);
             int count = _requests.Count;
-            if (count < Size)
+            if (count < cap)
             {
                 _requests.Add(request);
                 if (count == 0 || request.Rank < _minRank)
@@ -139,7 +170,7 @@ namespace LightGreen.Systems
             _requests[_minRankIdx] = request;
             float min = _requests[0].Rank;
             int minIdx = 0;
-            for (int i = 1; i < Size; i++)
+            for (int i = 1; i < cap; i++)
             {
                 float r = _requests[i].Rank;
                 if (r < min)
@@ -163,8 +194,13 @@ namespace LightGreen.Systems
             try
             {
                 EnsureLights();
+                SyncFrameCamera();
+                bool vr = Vr.IsRunning;
+                Biome biome = GameEvents.CurrentBiome;
+                int maxActive = GpuPolicy.EffectiveLightPoolSize(Size, vr);
                 int reqCount = _requests.Count;
                 if (reqCount > 1) _requests.Sort(ByRank);
+                if (reqCount > maxActive) reqCount = maxActive;
 
                 // Match persistent requests to their existing slot first so brief priority-0 flashes don't thrash
                 // all 24 Unity Light transforms/properties in a single frame.
@@ -216,9 +252,16 @@ namespace LightGreen.Systems
                     ref SlotState s = ref _slots[slotIdx];
                     LightRequest r = _requests[i];
                     LightType type = r.SpotAngle > 0f ? LightType.Spot : LightType.Point;
-                    bool shadowed = r.Shadows && shadows < MaxShadows;
+                    Vector3 toLight = r.Position - _eye;
+                    float distSq = toLight.sqrMagnitude;
+                    bool behindOutside = _hasCam && GpuPolicy.IsBehindCameraOutsideRange(_camForward, toLight, distSq, r.Range);
+                    bool shadowed = shadows < MaxShadows &&
+                                    GpuPolicy.AllowAdditionalLightShadow(biome, vr, r.Shadows, r.Intensity, distSq, behindOutside);
                     if (shadowed) shadows++;
-                    LightShadows wanted = shadowed ? LightShadows.Soft : LightShadows.None;
+                    LightShadows wanted = shadowed
+                        ? (type == LightType.Spot ? LightShadows.Soft : LightShadows.Hard)
+                        : LightShadows.None;
+                    int wantedShadowRes = shadowed ? (type == LightType.Spot ? SpotShadowRes : PointShadowRes) : 0;
 
                     if (!s.Active || s.Position != r.Position)
                     {
@@ -266,6 +309,14 @@ namespace LightGreen.Systems
                         light.shadows = wanted;
                         s.Shadows = wanted;
                     }
+                    if (shadowed && (!s.Active || s.ShadowRes != wantedShadowRes))
+                    {
+                        light.shadowCustomResolution = wantedShadowRes;
+                        UniversalAdditionalLightData urp = _urpLights[slotIdx];
+                        if (urp != null && ShadowTierRef != null)
+                            ShadowTierRef(urp) = UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierCustom;
+                        s.ShadowRes = wantedShadowRes;
+                    }
                     if (!s.Active || !light.enabled)
                     {
                         light.enabled = true;
@@ -298,8 +349,12 @@ namespace LightGreen.Systems
 
         private static readonly System.Comparison<LightRequest> ByRank = (a, b) => b.Rank.CompareTo(a.Rank);
 
-        private static float Score(LightRequest r, Vector3 eye) =>
-            r.Priority * 1000f + Mathf.Log(1f + r.Intensity * r.Range) * 4f / (1f + Vector3.Distance(r.Position, eye) / 30f);
+        private static float Score(LightRequest r, float distSq, bool behindOutside)
+        {
+            float score = r.Priority * 1000f + Mathf.Log(1f + r.Intensity * r.Range) * 4f / (1f + Mathf.Sqrt(distSq) / 30f);
+            if (behindOutside) score -= 500f;
+            return score;
+        }
 
         private void EnsureLights()
         {
@@ -314,9 +369,13 @@ namespace LightGreen.Systems
                 light.type = LightType.Point;
                 light.shadows = LightShadows.None;
                 light.shadowStrength = ShadowStrength;
-                light.renderMode = LightRenderMode.ForcePixel;
                 light.enabled = false;
+                UniversalAdditionalLightData urp = go.GetComponent<UniversalAdditionalLightData>() ??
+                                                   go.AddComponent<UniversalAdditionalLightData>();
+                if (ShadowTierRef != null)
+                    ShadowTierRef(urp) = UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierCustom;
                 _lights[i] = light;
+                _urpLights[i] = urp;
             }
         }
 

@@ -1180,6 +1180,8 @@ namespace LightGreen.Systems
                     return;
                 }
 
+                tailRt.GenerateMips();
+                brakeRt.GenerateMips();
                 _cartTailEmissive = tailRt;
                 _cartBrakeEmissive = brakeRt;
                 _cartLensGeneration++;
@@ -1221,7 +1223,7 @@ namespace LightGreen.Systems
                 name = name,
                 wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Bilinear,
-                useMipMap = false,
+                useMipMap = true,
                 autoGenerateMips = false,
                 hideFlags = HideFlags.DontSave,
             };
@@ -1609,21 +1611,29 @@ namespace LightGreen.Systems
             }
         }
 
+        private const float FireballLightDistance = 75f;
+
         private void UpdateFireballs(LightPool pool, float strength)
         {
             if (_fireballs.Count == 0) return;
+            Camera camera = GameManager.Camera;
+            Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
+            bool haveEye = camera != null;
+            float maxDistSq = FireballLightDistance * FireballLightDistance;
             bool steady = GameFlashes.Off || Vr.IsRunning;
             float t = Time.time;
             for (int i = _fireballs.Count - 1; i >= 0; i--)
             {
                 Fireball fb = _fireballs[i];
                 if (fb == null || !fb.isActiveAndEnabled) { _fireballs.RemoveAt(i); continue; }
+                Vector3 pos = fb.transform.position;
+                if (haveEye && (pos - eye).sqrMagnitude > maxDistSq) continue;
                 bool flying = fb.NetworkisInitialized;
                 bool blueTeam = fb.Networkshooter != null && fb.Networkshooter.GetEffectiveTeam() == Team.Blue;
                 float flicker = steady ? 1f : 0.92f + 0.08f * Mathf.Sin(t * 23f + i * 1.7f) * Mathf.Cos(t * 13f);
                 pool.Request(new LightRequest
                 {
-                    Position = fb.transform.position,
+                    Position = pos,
                     Color = blueTeam ? FireballBlue : FireballTravel,
                     Intensity = (flying ? 36f : 12f) * flicker * strength,
                     Range = flying ? 26f : 12f,
@@ -1970,6 +1980,8 @@ namespace LightGreen.Systems
         private void UpdateItemBoxes(LightPool pool, float strength)
         {
             if (_itemBoxes.Count == 0) return;
+            float darkScale = _environment != null ? GpuPolicy.ItemBoxDaylightScale(_environment.Darkness) : 1f;
+            if (darkScale <= 0f) return;
             Camera camera = GameManager.Camera;
             Vector3 eye = camera != null ? camera.transform.position : Vector3.zero;
             bool haveEye = camera != null;
@@ -1985,7 +1997,7 @@ namespace LightGreen.Systems
                 {
                     Position = pos,
                     Color = ItemBoxColor(box.Type),
-                    Intensity = 1.4f * strength,
+                    Intensity = 1.4f * darkScale * strength,
                     Range = 4.2f,
                     Priority = 0.55f,
                 });

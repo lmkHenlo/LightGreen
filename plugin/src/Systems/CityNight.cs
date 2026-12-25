@@ -214,7 +214,7 @@ namespace LightGreen.Systems
                     Color = LampColor,
                     Intensity = lamp.Intensity * level,
                     Range = lamp.Range,
-                    Shadows = true,
+                    Shadows = false,
                     Priority = 1.5f,   // below explosions and lightning, above other balls' glow
                     SpotAngle = LampSpotAngle,
                 });
