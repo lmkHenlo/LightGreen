@@ -44,6 +44,7 @@ namespace LightGreen.Tests
             CartLensPatch();
             SkyRowFlip();
             RainSplashBatch();
+            ScanBackoffAndHudFastPath();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -901,6 +902,25 @@ namespace LightGreen.Tests
 
             int zeroStrength = RainArt.ComputeSplashBatchCount(0f, 1200f, 0f, 0.1f, 1500, 0, 60, out float zeroDebt);
             Check(zeroStrength == 0 && Near(zeroDebt, 0f), "Zero strength produces zero splash raycasts");
+        }
+
+        private static void ScanBackoffAndHudFastPath()
+        {
+            Check(Near(MaterialEdits.NextScanDelay(0), 3f), "Material scan 0 delay is 3 s");
+            Check(Near(MaterialEdits.NextScanDelay(1), 3f), "Material scan 1 delay is 3 s");
+            Check(Near(MaterialEdits.NextScanDelay(2), 3f), "Material scan 2 delay is 3 s");
+            Check(Near(MaterialEdits.NextScanDelay(3), 6f), "Material scan 3 delay backs off to 6 s");
+            Check(Near(MaterialEdits.NextScanDelay(4), 15f), "Material scan 4 delay backs off to 15 s");
+            Check(Near(MaterialEdits.NextScanDelay(5), 45f), "Material scan 5 delay backs off to 45 s");
+            Check(Near(MaterialEdits.NextScanDelay(100), 45f), "Material scan steady-state delay caps at 45 s");
+
+            int[] allDefault = { 100, 100, 100, 100 };
+            int[] oneScaled = { 100, 99, 100, 100 };
+            int[] oneHidden = { 100, 100, 0, 100 };
+            Check(!HudMath.HasActiveHudOverride(hideAll: false, allDefault), "Default 100% HUD with !HideAll skips HUD scan/apply");
+            Check(HudMath.HasActiveHudOverride(hideAll: true, allDefault), "HideAll activates HUD override even when all scales are 100%");
+            Check(HudMath.HasActiveHudOverride(hideAll: false, oneScaled), "Any non-100% scale activates HUD override");
+            Check(HudMath.HasActiveHudOverride(hideAll: false, oneHidden), "Any 0% scale activates HUD override");
         }
     }
 }
