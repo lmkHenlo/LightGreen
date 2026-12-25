@@ -67,8 +67,9 @@ namespace LightGreen.Systems
                 _appliedTo = asset;
                 return;
             }
-            int resolution = Settings.SunShadowResolution.Value;
-            float distance = Settings.SunShadowDistance.Value;
+            GpuPolicy.CapSunShadowOverride(
+                Settings.SunShadowResolution.Value, Settings.SunShadowDistance.Value, Vr.IsRunning,
+                out int resolution, out float distance);
             int cascades = Settings.SunShadowCascades.Value;
             if (asset == _appliedTo && resolution == _appliedResolution && Mathf.Approximately(distance, _appliedDistance) && cascades == _appliedCascades) return;
 

@@ -55,6 +55,7 @@ namespace LightGreen.Tests
             CpuSweepReviewFixes();
             GpuAoAndDepthPolicy();
             SkylineEarlyZAndCachePolicy();
+            LightingShadowAndVrPolicy();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1261,6 +1262,48 @@ namespace LightGreen.Tests
                 "Disabling LightGreen in config frees skyline VRAM cache");
             Check(GpuPolicy.ShouldReleaseSkylineCache(inHole: true, modEnabled: true, skylineOff: true),
                 "Setting Skyline = Off frees skyline VRAM cache");
+        }
+
+        private static void LightingShadowAndVrPolicy()
+        {
+            Check(!GpuPolicy.AllowAdditionalLightShadow(Biome.City, vr: false, requested: true, intensity: 10f, distSq: 100f, behindOutsideRange: false),
+                "City biome disables additional-light shadows (ToonShader has 0 _ADDITIONAL_LIGHT_SHADOWS variants)");
+            Check(!GpuPolicy.AllowAdditionalLightShadow(Biome.Forest, vr: true, requested: true, intensity: 10f, distSq: 100f, behindOutsideRange: false),
+                "VR disables additional-light shadows");
+            Check(!GpuPolicy.AllowAdditionalLightShadow(Biome.Forest, vr: false, requested: true, intensity: 1.0f, distSq: 100f, behindOutsideRange: false),
+                "Dim fading light (< 1.5 intensity) cannot claim a shadow slot");
+            Check(!GpuPolicy.AllowAdditionalLightShadow(Biome.Forest, vr: false, requested: true, intensity: 10f, distSq: 60f * 60f, behindOutsideRange: false),
+                "Distant light (> 50 m) cannot claim a shadow slot");
+            Check(!GpuPolicy.AllowAdditionalLightShadow(Biome.Forest, vr: false, requested: true, intensity: 10f, distSq: 400f, behindOutsideRange: true),
+                "Light behind camera outside its range cannot claim a shadow slot");
+            Check(GpuPolicy.AllowAdditionalLightShadow(Biome.Forest, vr: false, requested: true, intensity: 10f, distSq: 400f, behindOutsideRange: false),
+                "Nearby bright desktop light on terrain biome can claim a shadow slot");
+
+            Check(GpuPolicy.IsBehindCameraOutsideRange(Vector3.forward, new Vector3(0f, 0f, -30f), 900f, 10f),
+                "Light 30 m behind camera with 10 m range is behind-outside-range");
+            Check(!GpuPolicy.IsBehindCameraOutsideRange(Vector3.forward, new Vector3(0f, 0f, -5f), 25f, 10f),
+                "Light 5 m behind camera with 10 m range overlaps camera and is kept");
+            Check(!GpuPolicy.IsBehindCameraOutsideRange(Vector3.forward, new Vector3(0f, 0f, 30f), 900f, 10f),
+                "Light in front of camera is never flagged behind-outside-range");
+
+            Check(GpuPolicy.ItemBoxDaylightScale(0f) == 0f && GpuPolicy.ItemBoxDaylightScale(0.07f) == 0f,
+                "Bright daylight disables item box dynamic lights");
+            Check(GpuPolicy.ItemBoxDaylightScale(0.25f) == 1f && GpuPolicy.ItemBoxDaylightScale(1f) == 1f,
+                "Twilight/night keeps full item box dynamic light intensity");
+            float midScale = GpuPolicy.ItemBoxDaylightScale(0.165f);
+            Check(midScale > 0.45f && midScale < 0.55f, "Item box daylight fade interpolates smoothly between 0.08 and 0.25");
+
+            GpuPolicy.CapSunShadowOverride(4096, 200f, vr: false, out int dRes, out float dDist);
+            Check(dRes == 4096 && Near(dDist, 200f), "Desktop sun shadows keep configured values");
+            GpuPolicy.CapSunShadowOverride(4096, 200f, vr: true, out int vrRes, out float vrDist);
+            Check(vrRes == 2048 && Near(vrDist, 150f), "VR caps LightGreen sun shadow override at 2048 px / 150 m");
+            GpuPolicy.CapSunShadowOverride(0, 0f, vr: true, out int zeroRes, out float zeroDist);
+            Check(zeroRes == 0 && zeroDist == 0f, "VR preserves 0 (game default) without forcing override");
+            GpuPolicy.CapSunShadowOverride(1024, 100f, vr: true, out int lowRes, out float lowDist);
+            Check(lowRes == 1024 && Near(lowDist, 100f), "VR respects user values already below the VR cap");
+
+            Check(GpuPolicy.EffectiveLightPoolSize(24, vr: false) == 24 && GpuPolicy.EffectiveLightPoolSize(24, vr: true) == 12,
+                "VR caps LightPool size to 12 while desktop stays 24");
         }
     }
 }
