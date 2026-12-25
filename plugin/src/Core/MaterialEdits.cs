@@ -281,6 +281,24 @@ namespace LightGreen.Core
             if (!s.Keywords.ContainsKey(keyword)) s.Keywords[keyword] = stock;
         }
 
+        /// <summary>Records a float property's stock value when known directly from its shared source material.</summary>
+        internal void AdoptFloat(Material m, string property, float stock)
+        {
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return;
+            Stock s = For(m);
+            if (!s.Floats.ContainsKey(id)) s.Floats[id] = stock;
+        }
+
+        /// <summary>Records a colour property's stock value when known directly from its shared source material.</summary>
+        internal void AdoptColor(Material m, string property, Color stock)
+        {
+            int id = PropId(property);
+            if (!m.HasProperty(id)) return;
+            Stock s = For(m);
+            if (!s.Colors.ContainsKey(id)) s.Colors[id] = stock;
+        }
+
         /// <summary>Forgets materials that were destroyed with their scene.</summary>
         internal void ForgetDestroyed()
         {

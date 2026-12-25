@@ -193,6 +193,7 @@ namespace LightGreen
                 _features.OnHoleChanged();
             };
             GameEvents.GraphicsSettingsApplied += _shadows.OnGameApplied;
+            GameEvents.GraphicsSettingsApplied += _lightPool.OnGraphicsSettingsApplied;
             PresetStore.Reloaded += _environment.OnPresetsReloaded;
             _onTimeChanged = (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
             _onSkyChanged = (_, __) => Notify("skyline", $"Skyline: {Settings.Skyline.Value}");

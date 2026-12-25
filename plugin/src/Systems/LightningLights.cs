@@ -23,8 +23,9 @@ namespace LightGreen.Systems
     /// "Explosion flashes" option, or in VR, it is one gentle pulse at half brightness instead (VR also halves
     /// the strength).
     /// </summary>
-    internal sealed class LightningLights : IFeature
+    internal sealed class LightningLights : IFeature, IMapAware
     {
+        private const int MaxStrikes = 64;
         private readonly LightPool _pool;
 
         internal LightningLights(LightPool pool)
@@ -34,6 +35,16 @@ namespace LightGreen.Systems
         }
 
         public string Name => "Lightning";
+
+        public void OnBiomeChanged() => Restore();
+
+        public void OnHoleChanged()
+        {
+            _incoming.Clear();
+            _active.Clear();
+        }
+
+        internal static void ResetStatics() => _instance = null;
 
         public void Apply()
         {
@@ -72,13 +83,14 @@ namespace LightGreen.Systems
         private const float GentleSeconds = 0.55f;
         private const float GentlePeak = 0.5f;
 
-        private sealed class Strike
+        private struct Strike
         {
             internal Vector3 Ground;
             internal Vector3 Cloud;
             internal float Start;
-            internal float[] PulseTimes;
-            internal float[] PulseLevels;
+            internal int PulseCount;
+            internal float T0, T1, T2;
+            internal float L0, L1, L2;
         }
 
         private readonly List<Strike> _incoming = new List<Strike>();
@@ -102,6 +114,7 @@ namespace LightGreen.Systems
                 {
                     LightningLights lights = _instance;
                     if (lights == null || !lights._listening || __instance == null) return;
+                    if (lights._incoming.Count >= MaxStrikes) return;
                     Vector3 ground = __instance.transform.position;
                     Thunderstorm storm = __instance.NetworkowningThunderstorm;
                     Vector3 cloud = storm != null && storm.transform.position.y > ground.y
@@ -120,24 +133,33 @@ namespace LightGreen.Systems
         {
             // Two or three pulses, the first the brightest, at slightly different times for each strike.
             int count = LocalRandom.Value < 0.5f ? 2 : 3;
-            var times = new float[count];
-            var levels = new float[count];
-            times[0] = 0f;
-            levels[0] = 1f;
-            for (int i = 1; i < count; i++)
+            float t1 = LocalRandom.Range(0.07f, 0.14f);
+            float t2 = count > 2 ? t1 + LocalRandom.Range(0.07f, 0.14f) : 0f;
+            return new Strike
             {
-                times[i] = times[i - 1] + LocalRandom.Range(0.07f, 0.14f);
-                levels[i] = LocalRandom.Range(0.45f, 0.8f);
-            }
-            return new Strike { Ground = ground, Cloud = cloud, Start = Time.time, PulseTimes = times, PulseLevels = levels };
+                Ground = ground,
+                Cloud = cloud,
+                Start = Time.time,
+                PulseCount = count,
+                T0 = 0f,
+                T1 = t1,
+                T2 = t2,
+                L0 = 1f,
+                L1 = LocalRandom.Range(0.45f, 0.8f),
+                L2 = count > 2 ? LocalRandom.Range(0.45f, 0.8f) : 0f,
+            };
         }
 
         private void Update(LightPool pool, float strength, bool vrRunning)
         {
             _listening = true;
 
-            _active.AddRange(_incoming);
-            _incoming.Clear();
+            if (_incoming.Count > 0)
+            {
+                int room = MaxStrikes - _active.Count;
+                for (int i = 0; i < _incoming.Count && i < room; i++) _active.Add(_incoming[i]);
+                _incoming.Clear();
+            }
             if (_active.Count == 0) return;
 
             bool gentle = vrRunning || GameFlashes.Off;
@@ -147,7 +169,7 @@ namespace LightGreen.Systems
             {
                 Strike s = _active[i];
                 float age = now - s.Start;
-                float level = gentle ? GentleLevel(age) : FlickerLevel(s, age);
+                float level = gentle ? GentleLevel(age) : FlickerLevel(in s, age);
                 if (age >= (gentle ? GentleSeconds : FlickerSeconds)) { _active.RemoveAt(i); continue; }
                 if (level <= 0.001f) continue;
 
@@ -173,15 +195,12 @@ namespace LightGreen.Systems
         }
 
         /// <summary>The sum of the strike's pulses, each up at once and dying away fast.</summary>
-        private static float FlickerLevel(Strike s, float age)
+        private static float FlickerLevel(in Strike s, float age)
         {
             float level = 0f;
-            for (int p = 0; p < s.PulseTimes.Length; p++)
-            {
-                float t = age - s.PulseTimes[p];
-                if (t < 0f) continue;
-                level = Mathf.Max(level, s.PulseLevels[p] * Mathf.Exp(-t / PulseDecay));
-            }
+            if (age >= s.T0) level = Mathf.Max(level, s.L0 * Mathf.Exp(-(age - s.T0) / PulseDecay));
+            if (s.PulseCount > 1 && age >= s.T1) level = Mathf.Max(level, s.L1 * Mathf.Exp(-(age - s.T1) / PulseDecay));
+            if (s.PulseCount > 2 && age >= s.T2) level = Mathf.Max(level, s.L2 * Mathf.Exp(-(age - s.T2) / PulseDecay));
             // Fade the tail so the light is fully off when the strike ends.
             return level * Mathf.Clamp01((FlickerSeconds - age) / 0.1f);
         }

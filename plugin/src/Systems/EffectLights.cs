@@ -4,6 +4,7 @@ using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
 using LightGreen.Core;
+using Unity.Collections;
 using UnityEngine;
 
 namespace LightGreen.Systems
@@ -39,6 +40,7 @@ namespace LightGreen.Systems
         {
             new PatchModule(typeof(PoolPatch), "Hook: Effects pooled").TryApply(harmony, log);
             new PatchModule(typeof(PlayedPatch), "Hook: Effects played").TryApply(harmony, log);
+            new PatchModule(typeof(PoolReturnPatch), "Hook: Effects returned to pool").TryApply(harmony, log);
             new PatchModule(typeof(FireballPatch), "Hook: Fireballs").TryApply(harmony, log);
             new PatchModule(typeof(RailgunOverloadStartPatch), "Hook: Railgun overload start").TryApply(harmony, log);
             new PatchModule(typeof(RailgunOverloadProgressPatch), "Hook: Railgun overload progress").TryApply(harmony, log);
@@ -49,6 +51,7 @@ namespace LightGreen.Systems
             new PatchModule(typeof(SwitcherooTetherAnticipationPatch), "Hook: Switcheroo tether anticipation").TryApply(harmony, log);
             new PatchModule(typeof(GolfCartAwakePatch), "Hook: Golf carts").TryApply(harmony, log);
             new PatchModule(typeof(GolfCartHeadlightsPatch), "Hook: Golf cart headlights").TryApply(harmony, log);
+            new PatchModule(typeof(GolfCartBurningPatch), "Hook: Golf cart burning").TryApply(harmony, log);
             new PatchModule(typeof(MineBlinkPatch), "Hook: Armed mine blinks").TryApply(harmony, log);
             new PatchModule(typeof(RocketDriverPatch), "Hook: Rocket driver thrusters").TryApply(harmony, log);
             new PatchModule(typeof(GeyserAnticipationPatch), "Hook: Lava geyser anticipation").TryApply(harmony, log);
@@ -99,6 +102,7 @@ namespace LightGreen.Systems
 
         private const int MaxTracked = 64;
         private const int MaxItemBoxes = 128;
+        private const int MaxActiveVfx = 256;
         private const float ItemBoxLightDistance = 100f;
 
         private static readonly Color Fire = new Color(1f, 0.58f, 0.28f);
@@ -148,6 +152,7 @@ namespace LightGreen.Systems
         private static readonly Quaternion BrakeRightRot = Quaternion.Euler(-20f, -10f, 0f);
         private static readonly Quaternion BrakeCenterRot = Quaternion.Euler(-20f, 0f, 0f);
         private static readonly int EmissiveTexId = Shader.PropertyToID("_EmissiveTex");
+        private static readonly int BurningEnableId = Shader.PropertyToID("_BurningEnable");
         private const string EmissiveKeyword = "_EMISSIVEENABLE_ON";
         /// <summary>Remote carts within this many metres of the camera get both headlights; farther, one centred beam.</summary>
         private const float DualBeamDistance = 60f;
@@ -267,8 +272,11 @@ namespace LightGreen.Systems
             internal GolfCartInfo Info;
             internal GolfCartMovement Movement;
             internal MeshRenderer BodyRenderer;
+            internal bool ComponentsResolved;
+            internal bool BodySearched;
             internal Texture OrigEmissiveTex;
             internal bool LensOverridden;
+            internal bool LensBraking;
             internal MeshRenderer[] ConeRenderers;
             internal Light[] StockLights;
             internal Transform LeftLamp;
@@ -333,9 +341,17 @@ namespace LightGreen.Systems
         private Texture2D _cartTailEmissive;
         private Texture2D _cartBrakeEmissive;
         private bool _cartLensFailed;
+        private readonly bool[] _subFailed = new bool[9];
 
         // The one EffectLights (made by the plugin), for the static patches.
         private static EffectLights _instance;
+
+        internal static void ResetStatics()
+        {
+            EffectLights inst = _instance;
+            _instance = null;
+            inst?.Destroy();
+        }
 
         /// <summary>Records pooled VFX instances whose VfxType has a light entry before the caller positions and plays them.</summary>
         [HarmonyPatch(typeof(VfxPersistentData), "TryGetPooledVfxInternal")]
@@ -383,6 +399,8 @@ namespace LightGreen.Systems
                         PlayerInfo player = __instance.GetComponentInParent<PlayerInfo>();
                         if (player != null && player.GetEffectiveTeam() == Team.Blue) color = RailgunBlue;
                     }
+                    if (look.Follows) lights.RetireFollowEffect(__instance);
+                    if (lights._incoming.Count >= MaxActiveVfx) return;
                     lights._incoming.Add(new Active
                     {
                         Look = look,
@@ -398,6 +416,29 @@ namespace LightGreen.Systems
                 catch (Exception e)
                 {
                     Guard.Fail(e);   // never let a light break the game's effect
+                }
+            }
+        }
+
+        /// <summary>Cleans up pending checkouts and retires sustained following lights when a pooled VFX returns to its pool.</summary>
+        [HarmonyPatch(typeof(PoolableParticleSystem), nameof(PoolableParticleSystem.ReturnToPool))]
+        internal static class PoolReturnPatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Effect lights pool return hook");
+
+            private static void Postfix(PoolableParticleSystem __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    EffectLights lights = _instance;
+                    if (lights == null || __instance == null) return;
+                    lights._pending.Remove(__instance.GetInstanceID());
+                    lights.RetireFollowEffect(__instance);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
                 }
             }
         }
@@ -616,6 +657,28 @@ namespace LightGreen.Systems
             }
         }
 
+        /// <summary>Re-applies LightGreen's taillight lens texture right after GolfCartVfx pushes burning MPB properties.</summary>
+        [HarmonyPatch(typeof(GolfCartVfx), "UpdateBurningProps")]
+        internal static class GolfCartBurningPatch
+        {
+            private static readonly PatchGuard Guard = new PatchGuard("Golf cart burning lens hook");
+
+            private static void Postfix(GolfCartVfx __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    EffectLights lights = _instance;
+                    if (lights == null || __instance == null) return;
+                    lights.ReapplyCartLensAfterBurn(__instance);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
+        }
+
         /// <summary>Tracks armed landmines as they blink so their ground light matches MineVfx.emission 1:1.</summary>
         [HarmonyPatch(typeof(MineVfx), "PlayArmedBlink")]
         internal static class MineBlinkPatch
@@ -636,7 +699,7 @@ namespace LightGreen.Systems
                         if (GameEvents.InHole) lights.TrackMine(__instance, blinkColor, pitch);
                         return;
                     }
-                    if (!lights._listening) return;
+                    if (!lights._listening || lights._incoming.Count >= MaxActiveVfx) return;
                     lights._incoming.Add(new Active
                     {
                         Look = MineBlinkLook,
@@ -962,6 +1025,37 @@ namespace LightGreen.Systems
             return null;
         }
 
+        private void RetireFollowEffect(PoolableParticleSystem effect)
+        {
+            float now = Time.time;
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                Active a = _active[i];
+                if (a.Look.Follows && a.Effect == effect && a.Stopped < 0f) a.Stopped = now;
+            }
+            for (int i = _incoming.Count - 1; i >= 0; i--)
+            {
+                Active a = _incoming[i];
+                if (a.Look.Follows && a.Effect == effect) _incoming.RemoveAt(i);
+            }
+        }
+
+        private void ReapplyCartLensAfterBurn(GolfCartVfx cart)
+        {
+            for (int i = 0; i < _carts.Count; i++)
+            {
+                CartState state = _carts[i];
+                if (state.Cart != cart) continue;
+                if (!state.LensOverridden || state.BodyRenderer == null) return;
+                Texture wanted = state.LensBraking ? _cartBrakeEmissive : _cartTailEmissive;
+                if (wanted == null) return;
+                state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
+                _cartLensBlock.SetTexture(EmissiveTexId, wanted);
+                state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
+                return;
+            }
+        }
+
         private void EnsureCartLensTextures(Texture srcTex)
         {
             if (_cartTailEmissive != null || _cartLensFailed || srcTex == null) return;
@@ -969,6 +1063,8 @@ namespace LightGreen.Systems
             RenderTexture rt = null;
             RenderTexture prev = RenderTexture.active;
             Texture2D temp = null;
+            Texture2D tailTex = null;
+            Texture2D brakeTex = null;
             try
             {
                 rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -977,17 +1073,24 @@ namespace LightGreen.Systems
                 temp = new Texture2D(size, size, TextureFormat.RGBA32, false, linear: false);
                 temp.ReadPixels(new Rect(0, 0, size, size), 0, 0);
                 temp.Apply(false, false);
-                Color[] srcPixels = temp.GetPixels();
 
-                Color[] tailPixels = new Color[size * size];
-                Color[] brakePixels = new Color[size * size];
-                for (int i = 0; i < srcPixels.Length; i++)
+                // Read 1 MB raw RGBA32 directly instead of allocating 3 x 4.2 MB LOH Color[] arrays.
+                NativeArray<Color32> srcRaw = temp.GetRawTextureData<Color32>();
+                tailTex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
                 {
-                    Color lin = srcPixels[i].linear;
-                    lin.a = 1f;
-                    tailPixels[i] = lin;
-                    brakePixels[i] = lin;
-                }
+                    wrapMode = TextureWrapMode.Repeat,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave,
+                };
+                brakeTex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
+                {
+                    wrapMode = TextureWrapMode.Repeat,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave,
+                };
+                NativeArray<ushort> tailRaw = tailTex.GetRawTextureData<ushort>();
+                NativeArray<ushort> brakeRaw = brakeTex.GetRawTextureData<ushort>();
+                ushort oneHalf = Mathf.FloatToHalf(1f);
 
                 // Exact UV island of both rear taillight lenses on Golf_Cart_01 (right side wraps negative U via Repeat).
                 const float uCenter = 0.8805f, uHalf = 0.0195f;
@@ -996,6 +1099,17 @@ namespace LightGreen.Systems
                 Color tailCore = new Color(1.85f, 0.22f, 0.05f, 1f);
                 Color brakeOuter = new Color(4.2f, 0.35f, 0.12f, 1f);
                 Color brakeCore = new Color(8.5f, 1.85f, 0.72f, 1f);
+
+                for (int i = 0; i < srcRaw.Length; i++)
+                {
+                    Color32 c32 = srcRaw[i];
+                    ushort hr = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.r * (1f / 255f)));
+                    ushort hg = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.g * (1f / 255f)));
+                    ushort hb = Mathf.FloatToHalf(Mathf.GammaToLinearSpace(c32.b * (1f / 255f)));
+                    int o = i * 4;
+                    tailRaw[o] = hr; tailRaw[o + 1] = hg; tailRaw[o + 2] = hb; tailRaw[o + 3] = oneHalf;
+                    brakeRaw[o] = hr; brakeRaw[o + 1] = hg; brakeRaw[o + 2] = hb; brakeRaw[o + 3] = oneHalf;
+                }
 
                 for (int y = 399; y <= 424; y++)
                 {
@@ -1021,21 +1135,34 @@ namespace LightGreen.Systems
                         core *= core;
 
                         int idx = row + x;
+                        Color32 c32 = srcRaw[idx];
+                        float er = Mathf.GammaToLinearSpace(c32.r * (1f / 255f));
+                        float eg = Mathf.GammaToLinearSpace(c32.g * (1f / 255f));
+                        float eb = Mathf.GammaToLinearSpace(c32.b * (1f / 255f));
                         Color t = Color.Lerp(tailOuter, tailCore, core) * mask;
                         Color b = Color.Lerp(brakeOuter, brakeCore, core) * mask;
-                        Color et = tailPixels[idx];
-                        tailPixels[idx] = new Color(Mathf.Max(et.r, t.r), Mathf.Max(et.g, t.g), Mathf.Max(et.b, t.b), 1f);
-                        Color eb = brakePixels[idx];
-                        brakePixels[idx] = new Color(Mathf.Max(eb.r, b.r), Mathf.Max(eb.g, b.g), Mathf.Max(eb.b, b.b), 1f);
+                        int o = idx * 4;
+                        tailRaw[o] = Mathf.FloatToHalf(Mathf.Max(er, t.r));
+                        tailRaw[o + 1] = Mathf.FloatToHalf(Mathf.Max(eg, t.g));
+                        tailRaw[o + 2] = Mathf.FloatToHalf(Mathf.Max(eb, t.b));
+                        brakeRaw[o] = Mathf.FloatToHalf(Mathf.Max(er, b.r));
+                        brakeRaw[o + 1] = Mathf.FloatToHalf(Mathf.Max(eg, b.g));
+                        brakeRaw[o + 2] = Mathf.FloatToHalf(Mathf.Max(eb, b.b));
                     }
                 }
 
-                _cartTailEmissive = CreateHdrLensTexture(size, tailPixels);
-                _cartBrakeEmissive = CreateHdrLensTexture(size, brakePixels);
+                tailTex.Apply(false, makeNoLongerReadable: true);
+                brakeTex.Apply(false, makeNoLongerReadable: true);
+                _cartTailEmissive = tailTex;
+                _cartBrakeEmissive = brakeTex;
+                tailTex = null;
+                brakeTex = null;
             }
             catch (Exception e)
             {
                 _cartLensFailed = true;
+                if (tailTex != null) UnityEngine.Object.Destroy(tailTex);
+                if (brakeTex != null) UnityEngine.Object.Destroy(brakeTex);
                 CoreLog.FailedOnce("cart:lens", "Couldn't build golf cart tail light lens textures", e);
             }
             finally
@@ -1044,19 +1171,6 @@ namespace LightGreen.Systems
                 if (rt != null) RenderTexture.ReleaseTemporary(rt);
                 if (temp != null) UnityEngine.Object.Destroy(temp);
             }
-        }
-
-        private static Texture2D CreateHdrLensTexture(int size, Color[] pixels)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBAHalf, false, linear: true)
-            {
-                wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Bilinear,
-                hideFlags = HideFlags.DontSave,
-            };
-            tex.SetPixels(pixels);
-            tex.Apply(false, makeNoLongerReadable: true);
-            return tex;
         }
 
         private void ApplyCartLens(ref CartState state, bool active, bool braking)
@@ -1087,14 +1201,23 @@ namespace LightGreen.Systems
                 state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
             }
             state.LensOverridden = true;
+            state.LensBraking = braking;
         }
 
         private void RestoreCartLens(ref CartState state)
         {
             if (!state.LensOverridden) return;
             state.LensOverridden = false;
+            state.LensBraking = false;
             if (state.BodyRenderer == null) return;
             state.BodyRenderer.GetPropertyBlock(_cartLensBlock);
+            bool burning = (_cartLensBlock.HasInt(BurningEnableId) && _cartLensBlock.GetInt(BurningEnableId) != 0) ||
+                           (_cartLensBlock.HasFloat(BurningEnableId) && _cartLensBlock.GetFloat(BurningEnableId) > 0f);
+            if (!burning)
+            {
+                state.BodyRenderer.SetPropertyBlock(null);
+                return;
+            }
             Texture restoreTex = state.OrigEmissiveTex != null ? state.OrigEmissiveTex : Texture2D.blackTexture;
             _cartLensBlock.SetTexture(EmissiveTexId, restoreTex);
             state.BodyRenderer.SetPropertyBlock(_cartLensBlock);
@@ -1271,7 +1394,8 @@ namespace LightGreen.Systems
 
             if (_incoming.Count > 0)
             {
-                _active.AddRange(_incoming);
+                int room = MaxActiveVfx - _active.Count;
+                for (int i = 0; i < _incoming.Count && i < room; i++) _active.Add(_incoming[i]);
                 _incoming.Clear();
             }
 
@@ -1284,7 +1408,6 @@ namespace LightGreen.Systems
                 for (int i = _active.Count - 1; i >= 0; i--)
                 {
                     Active a = _active[i];
-                    if (now < a.Start) continue;   // a delayed effect hasn't started yet
                     float level;
                     Vector3 position = a.Position;
                     if (a.Look.Follows)
@@ -1341,15 +1464,21 @@ namespace LightGreen.Systems
                 }
             }
 
-            UpdateFireballs(pool, strength);
-            UpdateRailguns(pool, strength);
-            UpdateSwitcheroos(pool, strength);
-            UpdateTethers(pool, strength);
-            UpdateCartLights(pool, strength);
-            UpdateThrusters(pool, strength);
-            UpdateGeysers(pool, strength);
-            UpdateMines(pool, strength);
-            UpdateItemBoxes(pool, strength);
+            if (!_subFailed[0]) { try { UpdateFireballs(pool, strength); } catch (Exception e) { FailSub(0, "Fireballs", e); } }
+            if (!_subFailed[1]) { try { UpdateRailguns(pool, strength); } catch (Exception e) { FailSub(1, "Railguns", e); } }
+            if (!_subFailed[2]) { try { UpdateSwitcheroos(pool, strength); } catch (Exception e) { FailSub(2, "Switcheroos", e); } }
+            if (!_subFailed[3]) { try { UpdateTethers(pool, strength); } catch (Exception e) { FailSub(3, "Tethers", e); } }
+            if (!_subFailed[4]) { try { UpdateCartLights(pool, strength); } catch (Exception e) { FailSub(4, "Golf carts", e); } }
+            if (!_subFailed[5]) { try { UpdateThrusters(pool, strength); } catch (Exception e) { FailSub(5, "Rocket thrusters", e); } }
+            if (!_subFailed[6]) { try { UpdateGeysers(pool, strength); } catch (Exception e) { FailSub(6, "Lava geysers", e); } }
+            if (!_subFailed[7]) { try { UpdateMines(pool, strength); } catch (Exception e) { FailSub(7, "Landmines", e); } }
+            if (!_subFailed[8]) { try { UpdateItemBoxes(pool, strength); } catch (Exception e) { FailSub(8, "Item boxes", e); } }
+        }
+
+        private void FailSub(int index, string label, Exception e)
+        {
+            _subFailed[index] = true;
+            CoreLog.Source?.LogError($"[FAILED] Effect lights ({label}): {e}\n{label} lighting is off until the game restarts; other effect lights carry on.");
         }
 
         private void UpdateFireballs(LightPool pool, float strength)
@@ -1479,15 +1608,17 @@ namespace LightGreen.Systems
                     _carts[i] = state;
                     continue;
                 }
-                if (state.Info == null)
+                if (!state.ComponentsResolved)
                 {
+                    state.ComponentsResolved = true;
                     state.Info = cart.GetComponentInParent<GolfCartInfo>();
-                    if (state.Info != null && state.Movement == null) state.Movement = state.Info.Movement;
-                }
-                if (state.Movement == null)
                     state.Movement = state.Info != null ? state.Info.Movement : cart.GetComponentInParent<GolfCartMovement>();
-                if (state.BodyRenderer == null && state.Info != null)
+                }
+                if (!state.BodySearched && state.Info != null)
+                {
+                    state.BodySearched = true;
                     state.BodyRenderer = FindCartBodyRenderer(state.Info);
+                }
 
                 bool headlightsOn = cart.HeadlightsContainer != null && cart.HeadlightsAreOn;
                 SetCartVanillaVisible(ref state, visible: !headlightsOn);
@@ -1813,6 +1944,9 @@ namespace LightGreen.Systems
         internal void Destroy()
         {
             Restore();
+            ClearTracked();
+            _carts.Clear();
+            _itemBoxes.Clear();
             if (_cartTailEmissive != null) { UnityEngine.Object.Destroy(_cartTailEmissive); _cartTailEmissive = null; }
             if (_cartBrakeEmissive != null) { UnityEngine.Object.Destroy(_cartBrakeEmissive); _cartBrakeEmissive = null; }
             _cartLensFailed = false;
