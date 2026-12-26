@@ -78,7 +78,6 @@ namespace LightGreen.Systems
         private Color _lastColor;
         private bool _hasLayerState;
         private bool _running;
-        private bool _loggedFirstStart;
         private float _density = -1f;
         private readonly List<int> _counts = new List<int>();   // each layer's particle count at the current density
         private ParticleSystem.Particle[] _fill = new ParticleSystem.Particle[0];
@@ -172,20 +171,6 @@ namespace LightGreen.Systems
                 {
                     ps.Play(true);
                 }
-            }
-            if (!_loggedFirstStart && _systems.Count > 0)
-            {
-                _loggedFirstStart = true;
-                int playing = 0, particles = 0;
-                for (int i = 0; i < _systems.Count; i++)
-                {
-                    if (_systems[i].isPlaying) playing++;
-                    particles += _systems[i].particleCount;
-                }
-                string kw = _materials.Count > 0 && _materials[0] != null
-                    ? string.Join(",", _materials[0].shaderKeywords)
-                    : "none";
-                Plugin.Log.LogInfo($"{_rootName}: active={_root.activeInHierarchy}, playing={playing}/{_systems.Count}, particles={particles}, keywords=[{kw}].");
             }
             if (windChanged) _lastWind = wind;
             if (colorChanged) _lastColor = color;
@@ -393,7 +378,6 @@ namespace LightGreen.Systems
             _fill = new ParticleSystem.Particle[0];
             _density = -1f;
             _hasLayerState = false;
-            _loggedFirstStart = false;
         }
 
         // ---- The material --------------------------------------------------------------------------
