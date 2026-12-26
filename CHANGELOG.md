@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (decoded off the main thread, hot-reloaded every 2 s in-hole / 10 s in menus, 128 MB / 16K per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses). Rendered at far-clip radius in an Early-Z `BeforeRenderingSkybox` URP pass with fog suppression, smooth dual-dome crossfades, weather/Lava tinting, and tight VRAM cache eviction.
 - **Clean screenshot key (`[2. Keys]` `ScreenshotKey`, default `P`):** hides all HUD canvases, worldspace markers, name tags, chat, and LightGreen's own notices for one frame, captures a full-resolution HUD-free PNG to `Pictures/Super Battle Golf/` (with automatic `_2`, `_3` collision avoidance), and restores the exact prior HUD state on the next frame.
+- **Custom folder guides (`HOW_TO_USE.txt`):** automatically writes plain-text instructions into `BepInEx/config/LightGreen.filters/` (`.cube` LUT setup, hotkeys, size limits, and sRGB/Rec.709 tips) and `BepInEx/config/LightGreen.skies/` (equirectangular aspect ratios, `8K`/`16K` guidance, and free CC0 sky sources including Poly Haven and ambientCG) on startup without overwriting existing user edits.
 
 ### Changed
 
