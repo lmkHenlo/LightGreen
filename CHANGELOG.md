@@ -6,21 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-23
+## [0.6.0] - 2026-12-25
 
 ### Added
 
-- **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (hot-reloaded in the background every 2 s, 128 MB / 16K per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses) with smooth dual-dome crossfades, fog-free dome radius, and weather/Lava tinting.
+- **Custom 2D skylines (`[5. World & Lens]` `Skyline`, `SkylineExposure`, `[2. Keys]` `SkyKey`):** optional custom equirectangular sky domes (`Off` by default, no bundled photos so the plugin stays lightweight). Drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` (decoded off the main thread, hot-reloaded every 2 s in-hole / 10 s in menus, 128 MB / 16K per-file cap) and cycle installed skylines with **I** (**Shift+I** reverses). Rendered at far-clip radius in an Early-Z `BeforeRenderingSkybox` URP pass with fog suppression, smooth dual-dome crossfades, weather/Lava tinting, and tight VRAM cache eviction.
 - **Clean screenshot key (`[2. Keys]` `ScreenshotKey`, default `P`):** hides all HUD canvases, worldspace markers, name tags, chat, and LightGreen's own notices for one frame, captures a full-resolution HUD-free PNG to `Pictures/Super Battle Golf/` (with automatic `_2`, `_3` collision avoidance), and restores the exact prior HUD state on the next frame.
 
 ### Changed
 
-- **Config readability polish:** moved opt-in `Skyline` and `SkylineExposure` to the bottom of `[5. World & Lens]` beside `Vignette` and `ChromaticAberration`, clarified `ScorchSeconds`, `Stars`, `Vignette`, and `ChromaticAberration` tooltips, tightened `2`-max slider suffixes, and standardized US spelling (`color`, `meters`) in config descriptions.
+- **GPU & CPU workload optimization:**
+  - **Ambient occlusion & depth:** `AmbientOcclusionQuality = Low` now uses lightweight HTrace SSAO (zero motion-vector passes or GTAO temporal RTs); `Medium` / `High` GTAO skip HTrace's redundant MSAA object motion-mask/delta passes in favor of URP's 1x motion vectors, suppress the unused opaque `_SCREEN_SPACE_OCCLUSION` keyword under AfterOpaque AO, and render `GrassFreeDepth` as a depth-only pass without a discarded color attachment.
+  - **Lingering trails & weather:** consolidated up to 2,000 pooled footprint GameObjects into 2 world-space batched `ParticleSystem` draw calls; frustum-culled off-screen golf cart `AraTrail` mesh updates; skipped settled per-frame `TerrainExplosionDecal` updates; pipelined rain splash raycasts onto PhysX worker threads (`RaycastCommand.ScheduleBatch`); and tightened crisp snowflake quad overdraw with inner-cylinder clearance.
+  - **Dynamic lights & VR caps:** budgeted URP additional-light shadows using URP's `Low`/`Medium` tiers (disabled on City where `Custom/ToonShader` has no additional-light shadow variants, disabled in VR, and gated for dim/distant/behind-camera lights); faded item-box lights off in bright daylight; composited golf cart taillight lenses purely on GPU with mipmaps; and capped VR overrides (`2048 px` / `150 m` sun shadows, `12` concurrent pooled lights).
+  - **Steady-state CPU & PostFX:** gated `ScreenSpaceLensFlare` when bloom is inactive, replaced per-frame name-tag reflection with an IL transpiler, dirty-gated steady-state native writes across sky/sun/volumes/AO/particles/HUD, backed off steady-state material sweeps and menu folder polls, and moved screen notices to an on-demand `OnGUI` component.
+- **Config readability polish:** moved opt-in `Skyline` and `SkylineExposure` to the bottom of `[5. World & Lens]` beside `Vignette` and `ChromaticAberration`, clarified `AmbientOcclusionQuality`, `ScorchSeconds`, `Stars`, `Vignette`, and `ChromaticAberration` tooltips, tightened `2`-max slider suffixes, and standardized US spelling (`color`, `meters`) in config descriptions.
+- Verified on **Super Battle Golf 1.5.1-868** (Unity `6000.3.27f2`).
 
 ### Fixed
 
 - **Twilight and night distance fog glow (`VolumeLayer`, `SkyDomeMesh.HarmonizeFogColor`):** dimmed bright daytime stock fog (such as Desert sand and Snow white) and let time-of-day fog color blend take full effect on `Dawn`, `Sunset`, `BlueHour`, and `Night` overrides so distant pyramids, mountains, and castles blend naturally into darker skies instead of glowing like midday cutouts, while keeping `HoleDefault` stock fog unchanged.
 - **Transient material sweep guard (`MaterialTuner`):** skipped `HideFlags.DontSave` materials during material scans so LightGreen's own runtime sky and VFX materials are never modified.
+- **Audit & stability fixes:** synced weather particles right after `CameraModuleController.OnPostLateBUpdate` so cuts never show a dry frame, smoothed `Sunset → BlueHour` horizon darkness transitions, hardened multi-cart taillight lens recovery and `TireTracks` restore fading, prevented clean-screenshot filename races, ignored Ctrl/Alt-modified hotkey combos, and reset static state cleanly on unload.
 
 ## [0.5.3] - 2026-12-21
 

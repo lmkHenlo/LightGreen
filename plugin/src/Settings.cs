@@ -289,7 +289,7 @@ namespace LightGreen
                     "Sun shadow cascades (1 to 4; higher keeps close shadows sharper at long distances; 0 = game default).",
                     new AcceptableValueList<int>(0, 1, 2, 3, 4)), "Quality");
                 AmbientOcclusionQuality = m.Bind(SecQuality, "AmbientOcclusionQuality", AOQuality.Medium,
-                    "Ambient occlusion resolution: Low = quarter, Medium = half, High = full.",
+                    "Ambient occlusion mode/resolution: Low = SSAO (fastest), Medium = half-res GTAO, High = full-res GTAO.",
                     "Quality");
 
                 // 9. HUD

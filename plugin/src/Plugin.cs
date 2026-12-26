@@ -41,7 +41,7 @@ namespace LightGreen
         public const string Version = "0.6.0";
 
         /// <summary>
-        /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.0-850). A different
+        /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.1-868). A different
         /// one means the game has updated, which is when hooks and material names are most likely to change.
         /// </summary>
         internal const string ExpectedUnity = "6000.3.27f2";
@@ -219,7 +219,7 @@ namespace LightGreen
 
             if (Application.unityVersion != ExpectedUnity)
                 Log.LogWarning($"The game runs Unity {Application.unityVersion}; this LightGreen was made for {ExpectedUnity} " +
-                               "(Super Battle Golf 1.5.0-850). The game may have updated: some effects may not work until LightGreen does too.");
+                               "(Super Battle Golf 1.5.1-868). The game may have updated: some effects may not work until LightGreen does too.");
 
             string hudKeyNote = Settings.HudKey.Value != Key.None ? $", {Settings.HudKey.Value} toggles HUD/no HUD" : "";
             string shotKeyNote = Settings.ScreenshotKey.Value != Key.None ? $", {Settings.ScreenshotKey.Value} saves a clean HUD-free screenshot" : "";

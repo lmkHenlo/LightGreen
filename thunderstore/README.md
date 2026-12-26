@@ -4,7 +4,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-Version 0.6.0, tested on Super Battle Golf 1.5.0-850 with BepInEx 5.4.23.5.
+Version 0.6.0, tested on Super Battle Golf 1.5.1-868 with BepInEx 5.4.23.5.
 
 LightGreen changes how the game looks for you, using the game's own shaders and effects so it keeps the bright cel-shaded style:
 
@@ -13,7 +13,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 - **Colour and atmosphere.** Each biome gets its own slight colour grading, distant terrain fades toward the horizon colour, and shadows lean toward the biome's hue: cool in Snow, warm in Desert. Players and their cosmetics keep their colours.
 - **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
-- **Light from effects.** Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item boxes light their surroundings (the biggest explosions with shadows); fireballs, trails, burning players, shields, railgun charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights, tail lights and brake lights carry moving lights. The Thunderstorm item's strikes light where they land and flicker.
+- **Light from effects.** Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item boxes (at twilight/night) light their surroundings (the biggest nearby explosions with shadows); fireballs, trails, burning players, shields, railgun charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights, tail lights and brake lights carry moving lights. The Thunderstorm item's strikes light where they land and flicker.
 - **Night.** A moon where the moonlight comes from, and brighter stars (`[6. Lighting & Night] Stars`) that come out late at dusk. Balls glow evenly, your own the brightest. On City holes made dark with F9, building windows and vehicle lights glow, lampposts light the street, bright lights bloom, and the horizon has a faint warm glow.
 - **Weather & trails.** Footprints on snow, sand, dirt paths and volcanic ash/lava roads last longer (45 seconds) and show as surface-matched shadow dents; golf cart tire tracks (20 seconds) linger longer too, and explosion scorch marks match vanilla by default (5 seconds; adjustable up to 180). Rain, cartoon rain or snow (off by default; **F10** steps clear, rain, cartoon rain, snow): rain brings streaks, splashes and a grey overcast sky with thicker cloud; cartoon rain brings bold white streaks and a soft blue mist; snow brings soft, round cartoon flakes, a few big ones drifting past the camera, a bright, pale blue sky and slightly colder colours.
 - **Lens effects.** A lens flare toward a low sun, a miniature (tilt-shift) look for the hole overview flyover, and depth of field in photo mode. Vignette and chromatic aberration are there too, off by default.
@@ -35,7 +35,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 ### Dependencies
 
 - [BepInEx 5](https://github.com/BepInEx/BepInEx) for Windows x64 (`BepInEx-BepInExPack-5.4.2305`, installed for you by mod managers).
-- Super Battle Golf 1.5.0-850 (Unity 6000.3.27f2).
+- Super Battle Golf 1.5.1-868 (Unity 6000.3.27f2).
 - **Client-side only.** Only you need the mod. It works in any lobby, whoever hosts, and other players see no difference.
 
 ### With a mod manager
@@ -105,7 +105,7 @@ Rain = 1
 | `[8. Quality]` `SunShadowResolution` | `4096` | Sun shadow sharpness: 2048, 4096 or 8192; 0 keeps the game's. Never less sharp than the game's own Shadow quality option. |
 | `[8. Quality]` `SunShadowDistance` | `200` | How far (0–500 m) the sun casts shadows; 0 keeps the game's. Never shorter than the game's own. |
 | `[8. Quality]` `SunShadowCascades` | `4` | Sun shadow cascades (0–4; 0 keeps the game's). Higher keeps close shadows sharper at long shadow distances. |
-| `[8. Quality]` `AmbientOcclusionQuality` | `Medium` | `Low` (quarter resolution, cheapest), `Medium` (half) or `High` (full). |
+| `[8. Quality]` `AmbientOcclusionQuality` | `Medium` | `Low` (lightweight SSAO, fastest), `Medium` (half-res GTAO) or `High` (full-res GTAO). |
 
 Each effect goes up to its own most: where turning it up further stops making a difference, or where it starts to look broken, flash too hard or cost too much. A higher value is lowered to the most.
 
@@ -196,7 +196,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, which you can edit 
 ## Notes
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, explosions, lightning and City lampposts give no light; everything else still works.
-- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, and camera flash lights (`EffectLights`) soften too.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, camera flash lights (`EffectLights`) soften too, `SunShadowResolution` / `SunShadowDistance` overrides cap at `2048 px` / `150 m` (`0` keeps vanilla), and dynamic lighting caps at `12` concurrent lights with additional-light shadows disabled.
 - **Frame rate.** Ambient occlusion and the sharper shadows cost some frames per second. If yours drops, try `[8. Quality] AmbientOcclusionQuality = Low`, `[8. Quality] SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
 - **The time of day is only yours:** other players see the hole as the game has it.
 - **The weather is off by default.** It's only a look; rain could be mistaken for the Thunderstorm item, and the big snowflakes near the camera can briefly hide the ball. Only one falls at a time, and nothing settles on the ground.

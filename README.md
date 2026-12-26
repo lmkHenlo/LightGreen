@@ -29,7 +29,7 @@ LightGreen was built and tested in three phases, recorded in [docs/testing.md](d
 2. **Light:** ambient occlusion, a grass switch, effect lights, ball glow, lightning, City at night.
 3. **Weather:** longer-lasting footprints in snow, sand, dirt and volcanic ash, and optional rain without wet surfaces.
 
-Later releases (the rain key, day and night brightness, photo filters, chat notices, snow, cartoon rain, HUD sizes and the night sky) were tested the same way, in the same file.
+Releases through 0.4.0 (the rain key, day and night brightness, photo filters, chat notices, snow, cartoon rain, HUD sizes and the night sky) were recorded the same way in [docs/testing.md](docs/testing.md); later releases (`0.5.0` onward) combine automated offline tests (`tests/Tests.cs`) with in-game playtest verification.
 
 Each effect is a *feature*: it is applied every frame on a hole, and put back exactly as the game had it when LightGreen is switched off, outside a hole, or if it fails. A feature that throws an error, or whose hook no longer matches the game after an update, switches itself off and the rest carry on.
 
@@ -45,7 +45,7 @@ Each effect is a *feature*: it is applied every frame on a hole, and put back ex
 ### Dependencies
 
 - [BepInEx 5](https://github.com/BepInEx/BepInEx) for Windows x64. On Thunderstore this is `BepInEx-BepInExPack-5.4.2305`.
-- Super Battle Golf 1.5.0-850 (Unity 6000.3.27f2). LightGreen logs a warning if the game runs a different Unity version.
+- Super Battle Golf 1.5.1-868 (Unity 6000.3.27f2). LightGreen logs a warning if the game runs a different Unity version.
 - **Client-side only.** Only the players who want the look need the mod. It works in any lobby, whoever hosts.
 
 ### With a mod manager
@@ -120,7 +120,7 @@ AmbientOcclusionQuality = Low
 | `[8. Quality]` `SunShadowResolution` | `4096` | Sun shadow map size (0, 2048, 4096, 8192); 0 keeps the game's. Never lower than the size the game's own Shadow quality option sets: shadows only get sharper. |
 | `[8. Quality]` `SunShadowDistance` | `200` | How far (metres) the sun casts shadows, 0–500; 0 keeps the game's. Never shorter than the game's own. |
 | `[8. Quality]` `SunShadowCascades` | `4` | Sun shadow cascades (0–4; 0 keeps the game's). Higher keeps close shadows sharper at long shadow distances. |
-| `[8. Quality]` `AmbientOcclusionQuality` | `Medium` | `Low` (quarter resolution), `Medium` (half), `High` (full). |
+| `[8. Quality]` `AmbientOcclusionQuality` | `Medium` | `Low` (lightweight SSAO, fastest), `Medium` (half-resolution GTAO), `High` (full-resolution GTAO). |
 
 Each effect goes up to its own most: where turning it up further stops making a difference, or where it starts to look broken, flash too hard or cost too much. A higher value in the config is lowered to the most.
 
@@ -213,7 +213,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, written on first la
 ## Known issues
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, effect lights, lightning and City lampposts give no light; everything else still works.
-- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) are turned off automatically when a VR headset is active. `IceGlints` is halved, `Lightning` uses a single gentle pulse at half brightness, and camera flash lights (`EffectLights`) soften too.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) are turned off automatically when a VR headset is active. `IceGlints` is halved, `Lightning` uses a single gentle pulse at half brightness, camera flash lights (`EffectLights`) soften too, `SunShadowResolution` / `SunShadowDistance` overrides are capped at `2048 px` / `150 m` (while `0` still keeps vanilla), and dynamic lighting caps at `12` concurrent lights with additional-light shadows disabled.
 
 ## Building from source
 
@@ -227,7 +227,7 @@ This writes `build/plugins/LightGreen.dll` and, with `-InstallTo`, copies it int
 
 Add `-Package` to also write the Thunderstore package, `build/lmkHenlo-LightGreen-<version>.zip`: `manifest.json`, `README.md` and `icon.png` from `thunderstore/`, `CHANGELOG.md`, `LightGreen.dll` and `LICENSE`. It stops if `thunderstore/manifest.json`, `Plugin.cs`, `AssemblyInfo.cs` and `plugin/LightGreen.csproj` don't all give the same version.
 
-Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset and biome lookup, custom skyline mesh/fog/image-header validation, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers, fault isolation (`FeatureHost`/`PatchGuard`/`CoreLog`), and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand, in `docs/testing.md`.
+Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the filter maths, the presets and filters files and the built-in filters, the preset and biome lookup, custom skyline mesh/fog/image-header validation and off-thread decode checks, GPU and queue policy rules, rain splash batching, LightGreen's file handling (size limits, whole-file writes), the HUD maths, the weather art and pixels, LightGreen's random numbers, fault isolation (`FeatureHost`/`PatchGuard`/`CoreLog`), and the material copy lookup. They run in a PowerShell of their own, with no game running, and the build stops if one fails. What needs the game is checked by hand (with phases 1–3 through 0.4.0 archived in `docs/testing.md`).
 
 `plugin/LightGreen.csproj` is for editors (it assumes the default Steam game path and `$(GameDir)\BepInEx` unless overridden); `build.ps1` does not use it.
 
@@ -253,8 +253,10 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/MaterialEdits.cs` | Material changes that can be undone exactly. |
 | `plugin/src/Core/GameFlashes.cs` | The game's Explosion flashes and Camera flashes options, which make LightGreen's flashes gentler. |
 | `plugin/src/Core/GameWind.cs` | The game's wind, which the weather drifts with. |
-| `plugin/src/Core/FlakeArt.cs`, `RainArt.cs` | Draw the snowflakes, and cartoon rain's streaks, in code. |
-| `plugin/src/Core/SkyDomeMesh.cs` | Inward-facing 2D equirectangular sky sphere mesh (2:1 full-sphere & 4:1 upper-hemisphere), fog-safe radius, twilight/night fog harmonization, and custom skyline stepping. |
+| `plugin/src/Core/GpuPolicy.cs` | Pure GPU policy and threshold rules (AO tiers, skyline VRAM cache limits, shadow/VR caps, footprint batching, trail culling, and bloom-gated lens flare). |
+| `plugin/src/Core/QueuePolicy.cs` | Cooldown and slack rules for throttling decal/footprint queue compaction. |
+| `plugin/src/Core/FlakeArt.cs`, `RainArt.cs` | Draw the snowflakes, and cartoon rain's streaks, in code; rain splash raycast batch budgeting. |
+| `plugin/src/Core/SkyDomeMesh.cs` | Inward-facing 2D equirectangular sky sphere mesh (2:1 full-sphere & 4:1 upper-hemisphere), far-clip dome radius, image-header validation, twilight/night fog harmonization, and custom skyline stepping. |
 | `plugin/src/Core/ToonEmissive.cs` | Which toon materials can be switched to glow (City windows, balls). |
 | `plugin/src/Core/LutBuilder.cs`, `CubeLut.cs` | A photo filter's colours as a lookup table, and the `.cube` file reader. |
 | `plugin/src/Core/Json.cs` | Reads and writes the presets and filters files (at most 64 levels deep). |
@@ -268,23 +270,23 @@ Add `-Test` to also run the offline checks in `tests/`: the `.cube` reader, the 
 | `plugin/src/Core/WorkTiming.cs` | Times LightGreen's work each frame and logs the frames that took long. |
 | `plugin/src/Presets/` | `Presets.cs`, `PresetStore.cs`, `Filters.cs`, `FilterStore.cs`, `FilterChoices.cs`, `SkyStore.cs`, `SkyChoices.cs`, `JsonFile.cs` — per-biome and per-time presets, photo filters, custom 2D skylines watcher, file watch/backup, and config dropdown choices. |
 | `plugin/src/Systems/EnvironmentController.cs`, `SkyLook.cs` | Time of day: the sun and moon, day and night brightness; the sky and the ambient light. |
-| `plugin/src/Systems/SkylineSystem.cs` | Custom 2D equirectangular dual-dome sky renderer with smooth crossfades, weather/lava tinting, and LRU texture cache. |
+| `plugin/src/Systems/SkylineSystem.cs` | Custom 2D equirectangular sky renderer via an Early-Z `BeforeRenderingSkybox` URP pass with off-thread decoding, smooth dual-dome crossfades, weather/lava tinting, and tight VRAM cache eviction. |
 | `plugin/src/Systems/VolumeLayer.cs` | Post-processing: colour grading, haze, lens effects, City night bloom, the photo filter. |
 | `plugin/src/Systems/PhotoFilter.cs` | The photo filter and its colour table. |
 | `plugin/src/Systems/HudScaler.cs` | The `[9. HUD]` sizes for the screen's HUD, applied just before it's drawn. |
 | `plugin/src/Systems/HudPatches.cs` | The `[9. HUD]` sizes for the markers, name tags and pop-up words, which the game sizes every frame. |
 | `plugin/src/Systems/MaterialTuner.cs` | Shadow tint, water and ice. |
 | `plugin/src/Systems/SunShadows.cs` | Sharper, longer sun shadows, never below the game's own. |
-| `plugin/src/Systems/AmbientOcclusion.cs`, `GrassFreeDepth.cs` | Ambient occlusion, worked out without the grass blades. |
+| `plugin/src/Systems/AmbientOcclusion.cs`, `GrassFreeDepth.cs` | Ambient occlusion (SSAO on Low, GTAO on Medium/High), worked out from a depth-only pass without the grass blades. |
 | `plugin/src/Systems/GrassToggle.cs` | Hides the grass blades. |
-| `plugin/src/Systems/EffectLights.cs` | Dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, trails, armed mines, lava geysers and golf cart headlights. |
+| `plugin/src/Systems/EffectLights.cs` | Dynamic lights from explosions, fireballs, beams, shields, burning players, muzzle flashes, trails, armed mines, item boxes (faded out in bright daylight), lava geysers, and golf cart headlights and GPU-composited tail/brake lights. |
 | `plugin/src/Systems/LightningLights.cs` | Light from lightning strikes. |
 | `plugin/src/Systems/CityNight.cs` | City windows, vehicle lights and lampposts at night. |
 | `plugin/src/Systems/BallGlow.cs` | Glowing balls at night. |
 | `plugin/src/Systems/LightPool.cs` | Hands the lights out each frame. |
 | `plugin/src/Systems/Weather.cs`, `WeatherSky.cs` | Which weather is on: one at a time, and F10's order; the sky under it, for all three. |
 | `plugin/src/Systems/FallingWeather.cs`, `Rain.cs`, `CartoonRain.cs`, `Snow.cs`, `ParticleLayer.cs` | What the falling weathers share; rain, cartoon rain, snow; and their particles. |
-| `plugin/src/Systems/Footprints.cs` | Longer-lasting, surface-matched footprints on snow, sand, dirt paths and volcanic ash/lava roads. |
+| `plugin/src/Systems/Footprints.cs` | Longer-lasting, surface-matched footprints on snow, sand, dirt paths and volcanic ash/lava roads, consolidated into dual world-space batched particle systems. |
 | `plugin/src/Systems/ScorchMarks.cs` | Longer-lasting explosion scorch and ice blast decals on terrain. |
 | `plugin/src/Systems/TireTracks.cs` | Longer-lasting golf cart tire tracks. |
 
