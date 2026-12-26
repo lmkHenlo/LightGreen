@@ -61,6 +61,7 @@ namespace LightGreen.Presets
             try
             {
                 if (!Directory.Exists(FolderPath)) Directory.CreateDirectory(FolderPath);
+                SafeFile.EnsureGuide(FolderPath, SafeFile.GuideFileName, SkyDomeMesh.SkylineGuideText);
             }
             catch (Exception e)
             {

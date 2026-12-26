@@ -258,6 +258,40 @@ namespace LightGreen.Core
             return mesh;
         }
 
+        internal const string SkylineGuideText =
+            "LightGreen - Custom 2D Skylines\r\n" +
+            "===============================\r\n\r\n" +
+            "How to add custom skylines\r\n" +
+            "--------------------------\r\n" +
+            "1. Drop equirectangular panorama images (.jpg, .jpeg, or .png) into this folder.\r\n" +
+            "2. No restart needed: LightGreen watches this folder and reloads added or\r\n" +
+            "   removed files within a couple of seconds.\r\n" +
+            "3. In-game, press I (or Shift+I to go backwards) to step through Off and your\r\n" +
+            "   installed skylines, or pick one under [5. World & Lens] -> Skyline in\r\n" +
+            "   com.lightgreen.cfg (or an in-game config editor).\r\n\r\n" +
+            "Where to find free skies (CC0)\r\n" +
+            "------------------------------\r\n" +
+            "- Poly Haven:  https://polyhaven.com/hdris/skies\r\n" +
+            "  Download a tonemapped JPG/PNG panorama (or convert an HDR/EXR to a tonemapped\r\n" +
+            "  8-bit JPG/PNG). Clean skies without harsh camera aperture starbursts look best.\r\n" +
+            "- ambientCG:   https://ambientcg.com/list?type=HDRI&q=sky\r\n" +
+            "  Many ambientCG sky downloads include ready-to-use *_TONEMAPPED.jpg files\r\n" +
+            "  (2K, 4K, 8K, or 16K) that drop straight into this folder.\r\n\r\n" +
+            "Format & resolution tips\r\n" +
+            "------------------------\r\n" +
+            "- Supported formats: .jpg, .jpeg, and .png (up to 128 MB and 16K / 16384 px\r\n" +
+            "  wide, GPU max texture size permitting).\r\n" +
+            "- Aspect ratios:\r\n" +
+            "  * 2:1 (e.g. 4096x2048, 8192x4096, 16384x8192) -> full-sphere sky dome.\r\n" +
+            "  * 4:1 (e.g. 8192x2048) -> upper-hemisphere sky dome.\r\n" +
+            "- Resolution guide: 8K (8192x4096) is sharp and fast on almost any GPU;\r\n" +
+            "  16K (16384x8192) gives near-native sharpness on 4K displays (requires a GPU\r\n" +
+            "  that supports 16384 px textures and takes a moment to decode off-thread).\r\n" +
+            "- Brightness: adjust [5. World & Lens] -> SkylineExposure (0.5 to 1.5) to\r\n" +
+            "  balance a custom sky's brightness with the course.\r\n" +
+            "- Reserved name: avoid naming a file \"Off\" (reserved for the vanilla sky).\r\n" +
+            "- Hidden dotfiles and macOS \"._*\" metadata files are ignored automatically.\r\n";
+
         private static void AddInwardTri(int[] tris, ref int ti, Vector3[] verts, int a, int b, int c)
         {
             Vector3 ab = verts[b] - verts[a];
