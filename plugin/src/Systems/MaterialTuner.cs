@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using LightGreen.Core;
 using LightGreen.Presets;
 using UnityEngine;
@@ -29,6 +30,10 @@ namespace LightGreen.Systems
         private static readonly int ColorId = MaterialEdits.RegisterProperty("_Color");
         private static readonly int FresnelId = MaterialEdits.RegisterProperty("_FresnelColor");
         private static readonly int GlitterId = MaterialEdits.RegisterProperty("_GlitterStrength");
+        private static readonly int ScreenColorAId = MaterialEdits.RegisterProperty("_Color_A");
+        private static readonly int ScreenColorBId = MaterialEdits.RegisterProperty("_Color_B");
+        private static readonly int ScreenEnergyId = MaterialEdits.RegisterProperty("_Energy");
+        private static readonly int ScreenPixelizationId = MaterialEdits.RegisterProperty("_Pixelization_Factor");
         private static readonly int LavaBubbleId = Shader.PropertyToID("_LavaBubbleEnabled");
         private static readonly int SceneLightInfluenceId = Shader.PropertyToID("_SceneLightInfluence");
 
@@ -50,10 +55,13 @@ namespace LightGreen.Systems
         private bool _forceToon = true;
         private bool _forceWater = true;
         private bool _forceTerrain = true;
+        private bool _forceCheckpointScreens = true;
         private ToonValues _appliedToon;
         private WaterValues _appliedWater;
         private float _appliedGlints = -1f;
+        private float _appliedCheckpointDarkness = -1f;
         private float _lastSweepEnd = -100f;
+        private bool _checkpointSettingsBroken;
 
         /// <summary>True while a renderer sweep is actively running across frames.</summary>
         internal bool Sweeping => _sweep.Running;
@@ -157,10 +165,13 @@ namespace LightGreen.Systems
                 WaterFresnel = _env.HorizonColor,
                 WaterBlend = Mathf.Clamp01(time.waterTint * water),
             };
+            float darkness = Mathf.Clamp01(_env.SceneDarkness);
             bool toonDirty = _forceToon || !toonV.Same(_appliedToon);
             bool waterDirty = _forceWater || !waterV.Same(_appliedWater);
             bool terrainDirty = _forceTerrain || Mathf.Abs(glints - _appliedGlints) >= 1e-3f;
-            if (!toonDirty && !waterDirty && !terrainDirty) return;
+            bool checkpointDirty = !_checkpointSettingsBroken &&
+                (_forceCheckpointScreens || Mathf.Abs(darkness - _appliedCheckpointDarkness) >= 0.02f);
+            if (!toonDirty && !waterDirty && !terrainDirty && !checkpointDirty) return;
 
             bool anyForced = _forceToon || _forceWater || _forceTerrain;
             // While the weather or the time of day blends, the values change every frame; ten times a second is
@@ -197,6 +208,17 @@ namespace LightGreen.Systems
                 {
                     Material m = _terrain[i];
                     if (m != null) ApplyTerrain(m, glints);
+                }
+            }
+            if (checkpointDirty)
+            {
+                CheckpointSettings cp = TryGetCheckpointSettings();
+                if (cp != null)
+                {
+                    _forceCheckpointScreens = false;
+                    _appliedCheckpointDarkness = darkness;
+                    ApplyCheckpointScreen(cp.ScreenActiveMaterial, active: true, darkness);
+                    ApplyCheckpointScreen(cp.ScreenInactiveMaterial, active: false, darkness);
                 }
             }
             WorkTiming.Lap(TuneStep, t);
@@ -398,6 +420,41 @@ namespace LightGreen.Systems
             _edits.SetFloat(m, GlitterId, glints > 0f ? Mathf.Max(stock, stock * (1f + glints)) : stock);
         }
 
+        // ---- Checkpoint CRT screens ---------------------------------------------------------------
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static CheckpointSettings ReadCheckpointSettings() =>
+            GameManager.HasInstance ? GameManager.CheckpointSettings : null;
+
+        private CheckpointSettings TryGetCheckpointSettings()
+        {
+            if (_checkpointSettingsBroken) return null;
+            try
+            {
+                return ReadCheckpointSettings();
+            }
+            catch (Exception e) when (e is MissingMemberException || e is TypeLoadException)
+            {
+                _checkpointSettingsBroken = true;
+                CoreLog.FailedOnce("materials:checkpoint", "Couldn't read GameManager.CheckpointSettings; checkpoint screens keep stock look", e);
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ApplyCheckpointScreen(Material m, bool active, float darkness)
+        {
+            if (m == null) return;
+            TextureArt.CheckpointScreenLook(active, darkness, out Color bg, out Color icon, out float energy, out float pixelization);
+            if (m.HasProperty(ScreenColorAId)) _edits.SetColor(m, ScreenColorAId, bg);
+            if (m.HasProperty(ScreenColorBId)) _edits.SetColor(m, ScreenColorBId, icon);
+            if (m.HasProperty(ScreenEnergyId)) _edits.SetFloat(m, ScreenEnergyId, energy);
+            if (m.HasProperty(ScreenPixelizationId)) _edits.SetFloat(m, ScreenPixelizationId, pixelization);
+        }
+
         private static float Luminance(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
 
         /// <summary>Puts every material back as the game had it.</summary>
@@ -420,9 +477,11 @@ namespace LightGreen.Systems
             _appliedToon = default;
             _appliedWater = default;
             _appliedGlints = -1f;
+            _appliedCheckpointDarkness = -1f;
             _forceToon = true;
             _forceWater = true;
             _forceTerrain = true;
+            _forceCheckpointScreens = true;
             Rescan();
         }
     }

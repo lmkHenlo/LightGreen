@@ -60,6 +60,8 @@ namespace LightGreen.Tests
             TireAndDecalGpuPolicy();
             WeatherHudAndFlareGpuPolicy();
             GpuSweepReviewFixes();
+            CheckpointScreenReadability();
+            HiddenMetadataFileFilter();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1413,6 +1415,84 @@ namespace LightGreen.Tests
             // Important #6: Runtime Harmony optimization patches respect [1. General] Enabled = false.
             Check(GpuPolicy.ShouldRunRuntimePatch(modEnabled: true), "Runtime patches active when Enabled = true");
             Check(!GpuPolicy.ShouldRunRuntimePatch(modEnabled: false), "Runtime patches stand down when Enabled = false");
+        }
+
+        private static float SrgbToLinear(float c) =>
+            c <= 0.04045f ? c / 12.92f : (float)Math.Pow((c + 0.055f) / 1.055f, 2.4);
+
+        private static float LinearHdrLuma(Color srgb, float energy) =>
+            (0.2126f * SrgbToLinear(srgb.r) + 0.7152f * SrgbToLinear(srgb.g) + 0.0722f * SrgbToLinear(srgb.b)) * energy;
+
+        private static void CheckpointScreenReadability()
+        {
+            TextureArt.CheckpointScreenLook(active: true, darkness: 0f,
+                out Color actDayBg, out Color actDayIcon, out float actDayEnergy, out float actPix);
+            TextureArt.CheckpointScreenLook(active: true, darkness: 1f,
+                out Color actNightBg, out Color actNightIcon, out float actNightEnergy, out _);
+            TextureArt.CheckpointScreenLook(active: false, darkness: 0f,
+                out Color inactDayBg, out Color inactDayIcon, out float inactDayEnergy, out float inactPix);
+            TextureArt.CheckpointScreenLook(active: false, darkness: 1f,
+                out Color inactNightBg, out Color inactNightIcon, out float inactNightEnergy, out _);
+
+            // Backgrounds sit in the controlled HDR bloom band (1.0..2.2 on primary channel) so the screen keeps
+            // its lush colored glow halo without clipping to white like vanilla's 5.0.
+            float actDayBgMax = Math.Max(SrgbToLinear(actDayBg.r), Math.Max(SrgbToLinear(actDayBg.g), SrgbToLinear(actDayBg.b))) * actDayEnergy;
+            float actNightBgMax = Math.Max(SrgbToLinear(actNightBg.r), Math.Max(SrgbToLinear(actNightBg.g), SrgbToLinear(actNightBg.b))) * actNightEnergy;
+            float inactDayBgMax = Math.Max(SrgbToLinear(inactDayBg.r), Math.Max(SrgbToLinear(inactDayBg.g), SrgbToLinear(inactDayBg.b))) * inactDayEnergy;
+            float inactNightBgMax = Math.Max(SrgbToLinear(inactNightBg.r), Math.Max(SrgbToLinear(inactNightBg.g), SrgbToLinear(inactNightBg.b))) * inactNightEnergy;
+            Check(actDayBgMax >= 1.2f && actDayBgMax <= 2.0f && actNightBgMax >= 1.0f && actNightBgMax <= 1.6f,
+                $"Active checkpoint screen backdrop keeps a soft green bloom halo without white-out (day={actDayBgMax:F2}, night={actNightBgMax:F2})");
+            Check(inactDayBgMax >= 1.4f && inactDayBgMax <= 2.2f && inactNightBgMax >= 1.1f && inactNightBgMax <= 1.7f,
+                $"Inactive checkpoint screen backdrop keeps a soft red bloom halo without salmon wash (day={inactDayBgMax:F2}, night={inactNightBgMax:F2})");
+
+            // High linear luminance contrast between glowing icon and CRT glass backdrop (stock green was ~1.02:1).
+            float actDayContrast = LinearHdrLuma(actDayIcon, actDayEnergy) / LinearHdrLuma(actDayBg, actDayEnergy);
+            float actNightContrast = LinearHdrLuma(actNightIcon, actNightEnergy) / LinearHdrLuma(actNightBg, actNightEnergy);
+            float inactDayContrast = LinearHdrLuma(inactDayIcon, inactDayEnergy) / LinearHdrLuma(inactDayBg, inactDayEnergy);
+            float inactNightContrast = LinearHdrLuma(inactNightIcon, inactNightEnergy) / LinearHdrLuma(inactNightBg, inactNightEnergy);
+            Check(actDayContrast >= 3.0f && actNightContrast >= 3.5f,
+                $"Active checkpoint icon contrast stays high (day={actDayContrast:F1}x, night={actNightContrast:F1}x)");
+            Check(inactDayContrast >= 6.0f && inactNightContrast >= 8.0f,
+                $"Inactive checkpoint icon contrast stays high (day={inactDayContrast:F1}x, night={inactNightContrast:F1}x)");
+
+            // Hues remain unmistakably emerald green (active) and ruby red (inactive), with bright HDR icons.
+            Check(actDayBg.g > actDayBg.r * 3f && actDayBg.g > actDayBg.b * 2f && Near(actDayBg.a, 1f),
+                "Active checkpoint screen backdrop keeps saturated green hue");
+            Check(inactDayBg.r > inactDayBg.g * 3f && inactDayBg.r > inactDayBg.b * 3f && Near(inactDayBg.a, 1f),
+                "Inactive checkpoint screen backdrop keeps saturated red hue");
+            Check(LinearHdrLuma(actNightIcon, actNightEnergy) >= 2.5f && LinearHdrLuma(inactNightIcon, inactNightEnergy) >= 2.3f,
+                "Both checkpoint icons stay brightly luminous at night");
+
+            // Night deepens the screen slightly compared to daylight, and out-of-range darkness clamps cleanly.
+            Check(actNightEnergy < actDayEnergy && actNightBg.g < actDayBg.g && inactNightBg.r < inactDayBg.r,
+                "Nighttime trims screen energy and deepens CRT glass compared to daylight");
+            TextureArt.CheckpointScreenLook(active: true, darkness: -1f, out Color clampLowBg, out _, out float clampLowE, out _);
+            TextureArt.CheckpointScreenLook(active: true, darkness: 2f, out Color clampHighBg, out _, out float clampHighE, out _);
+            Check(Near(clampLowBg.g, actDayBg.g) && Near(clampLowE, actDayEnergy) &&
+                  Near(clampHighBg.g, actNightBg.g) && Near(clampHighE, actNightEnergy),
+                "Darkness clamps cleanly to [0, 1]");
+
+            // Both active and inactive icons share the sharper 40-step pixelization grid.
+            Check(Near(actPix, 40f) && Near(inactPix, 40f),
+                "Active checkpoint screen sharpens pixelization to match inactive (40)");
+        }
+
+        private static void HiddenMetadataFileFilter()
+        {
+            Check(SafeFile.IsHiddenOrMetadataFile("._elite color 400.cube"),
+                "macOS AppleDouble .cube resource fork is ignored");
+            Check(SafeFile.IsHiddenOrMetadataFile("._sky_16k.png"),
+                "macOS AppleDouble skyline resource fork is ignored");
+            Check(SafeFile.IsHiddenOrMetadataFile(".DS_Store"),
+                "Hidden dotfiles are ignored");
+            Check(SafeFile.IsHiddenOrMetadataFile("") && SafeFile.IsHiddenOrMetadataFile(null) && SafeFile.IsHiddenOrMetadataFile("   "),
+                "Empty/null/whitespace filenames are ignored");
+            Check(!SafeFile.IsHiddenOrMetadataFile("elite color 400.cube"),
+                "Normal .cube filename is accepted");
+            Check(!SafeFile.IsHiddenOrMetadataFile("Film.v1.2.cube"),
+                "Dotted version .cube filename is accepted");
+            Check(!SafeFile.IsHiddenOrMetadataFile("meow_16k.png"),
+                "Normal custom skyline filename is accepted");
         }
     }
 }

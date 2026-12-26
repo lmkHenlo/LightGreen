@@ -455,7 +455,9 @@ namespace LightGreen.Presets
                 if (!dirInfo.Exists) return new FolderScan { Fingerprint = "", Files = Array.Empty<string>() };
                 var matched = new List<FileInfo>();
                 foreach (FileInfo info in dirInfo.EnumerateFiles())
-                    if (info.Name.EndsWith(".cube", StringComparison.OrdinalIgnoreCase)) matched.Add(info);
+                    if (!SafeFile.IsHiddenOrMetadataFile(info.Name) &&
+                        info.Name.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                        matched.Add(info);
                 matched.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullName, b.FullName));
                 var validFiles = new List<string>(matched.Count);
                 var sb = new StringBuilder(matched.Count * 48);
