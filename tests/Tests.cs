@@ -1382,11 +1382,11 @@ namespace LightGreen.Tests
 
         private static void GpuSweepReviewFixes()
         {
-            // Critical #1: URP 17 custom shadow resolution encodes explicit positive px into (LightShadowResolution)int.
-            int spotRes = GpuPolicy.CustomAdditionalLightShadowResolution(isSpot: true);
-            int pointRes = GpuPolicy.CustomAdditionalLightShadowResolution(isSpot: false);
-            Check(spotRes == 512 && pointRes == 256,
-                "URP custom additional-light shadow resolution uses explicit positive 512 (Spot) / 256 (Point) px, never -1");
+            // Critical #1: URP 17 additional-light shadow tiers use Low (0) / Medium (1), never Custom (-1).
+            int spotTier = GpuPolicy.AdditionalLightShadowResolutionTier(isSpot: true);
+            int pointTier = GpuPolicy.AdditionalLightShadowResolutionTier(isSpot: false);
+            Check(spotTier == 1 && pointTier == 0 && spotTier >= 0 && pointTier >= 0,
+                "URP additional-light shadow resolution uses Medium (1) for Spots and Low (0) for Points, never Custom (-1)");
 
             // Critical #2: Unity ParticleSystem.EmitParams.rotation3D expects negated Euler angles (-euler).
             Vector3 neg = GpuPolicy.FootprintEmitRotation3D(new Vector3(15f, 45f, -30f));

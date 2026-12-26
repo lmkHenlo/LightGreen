@@ -160,10 +160,11 @@ namespace LightGreen.Core
             courseBloom > 0.001f || nightBloom > 0.01f || filterBloom > 0.001f;
 
         /// <summary>
-        /// Explicit positive pixel resolution cast to <c>LightShadowResolution</c> for URP 17's custom additional-light
-        /// shadow tier (512 px for Spots, 256 px for brief Point flashes; never default <c>-1</c> which wraps to 65535).
+        /// URP 17 additional-light shadow resolution tier index (<c>0</c> = Low for brief Point flashes, <c>1</c> =
+        /// Medium for persistent Spot lights; always in <c>[0, 2]</c> and never <c>Custom (-1)</c> which requires
+        /// Built-in RP's <c>Light.shadowResolution</c> enum setter).
         /// </summary>
-        internal static int CustomAdditionalLightShadowResolution(bool isSpot) => isSpot ? 512 : 256;
+        internal static int AdditionalLightShadowResolutionTier(bool isSpot) => isSpot ? 1 : 0;
 
         /// <summary>
         /// Unity's <c>ParticleSystem.EmitParams.rotation3D</c> applies negated Euler angles (<c>-euler</c>) in its
