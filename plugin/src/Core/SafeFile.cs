@@ -17,6 +17,13 @@ namespace LightGreen.Core
         /// <summary>The most a .cube file may be: a 129-point cube, the largest LightGreen reads, is about 60 MB.</summary>
         internal const long MaxCubeBytes = 96L * 1024 * 1024;
 
+        /// <summary>
+        /// True for hidden dotfiles and macOS AppleDouble resource-fork files (such as <c>._foo.cube</c> or
+        /// <c>._sky.png</c> unpacked from macOS ZIP archives on Windows) that custom folder scans should skip.
+        /// </summary>
+        internal static bool IsHiddenOrMetadataFile(string fileName) =>
+            string.IsNullOrWhiteSpace(fileName) || fileName[0] == '.';
+
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
         /// <summary>The whole file as text. Throws <see cref="InvalidDataException"/> when it's over <paramref name="maxBytes"/>.</summary>

@@ -184,6 +184,38 @@ namespace LightGreen.Core
         }
 
         /// <summary>
+        /// Computes sRGB CRT-glass backdrop (<paramref name="bg"/>), glowing icon (<paramref name="icon"/>), HDR
+        /// <paramref name="energy"/>, and <paramref name="pixelization"/> for the checkpoint screen shader
+        /// (<c>_Color_A</c>, <c>_Color_B</c>, <c>_Energy</c>, <c>_Pixelization_Factor</c>). Places the screen backdrop
+        /// in a controlled HDR bloom band (keeping the vanilla green/red glow halo without clipping to white) while
+        /// keeping the icon brightly luminous so <c>↻</c> and <c>X</c> stay legible in both daylight and night.
+        /// </summary>
+        internal static void CheckpointScreenLook(
+            bool active, float darkness,
+            out Color bg, out Color icon, out float energy, out float pixelization)
+        {
+            float d = Mathf.Clamp01(darkness);
+            energy = Mathf.Lerp(3.6f, 3.1f, d);
+            pixelization = 40f;
+            if (active)
+            {
+                bg = Color.Lerp(
+                    new Color(0.09f, 0.68f, 0.25f, 1f),
+                    new Color(0.08f, 0.62f, 0.22f, 1f),
+                    d);
+                icon = new Color(0.98f, 1.00f, 0.92f, 1f);
+            }
+            else
+            {
+                bg = Color.Lerp(
+                    new Color(0.74f, 0.13f, 0.07f, 1f),
+                    new Color(0.68f, 0.11f, 0.06f, 1f),
+                    d);
+                icon = new Color(1.00f, 0.90f, 0.88f, 1f);
+            }
+        }
+
+        /// <summary>
         /// A square texture of the picture, with mipmaps so it stays smooth far away, clamped at its edges, kept out of
         /// scenes and saves, and no longer readable from script once uploaded (its pixels leave main memory).
         /// </summary>

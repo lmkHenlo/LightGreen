@@ -341,8 +341,9 @@ namespace LightGreen.Presets
         }
 
         private static bool IsImageFile(string name) =>
-            name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-            name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-            name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            !SafeFile.IsHiddenOrMetadataFile(name) &&
+            (name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+             name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+             name.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
     }
 }
