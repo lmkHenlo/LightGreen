@@ -62,6 +62,7 @@ namespace LightGreen.Tests
             GpuSweepReviewFixes();
             CheckpointScreenReadability();
             HiddenMetadataFileFilter();
+            FolderGuideFiles();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1493,6 +1494,38 @@ namespace LightGreen.Tests
                 "Dotted version .cube filename is accepted");
             Check(!SafeFile.IsHiddenOrMetadataFile("meow_16k.png"),
                 "Normal custom skyline filename is accepted");
+        }
+
+        private static void FolderGuideFiles()
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "LightGreen-guide-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                bool created = SafeFile.EnsureGuide(tmp, SafeFile.GuideFileName, FilterStore.GuideText);
+                string guidePath = Path.Combine(tmp, SafeFile.GuideFileName);
+                Check(created && File.Exists(guidePath), "EnsureGuide writes HOW_TO_USE.txt when missing");
+                string written = File.ReadAllText(guidePath);
+                Check(written.Contains(".cube") && written.Contains("F11") && written.Contains("96 MB"),
+                    "Filter folder guide covers .cube format, F11 cycling, and 96 MB limit");
+
+                // Existing user-edited guide must not be overwritten.
+                File.WriteAllText(guidePath, "custom user note");
+                bool createdAgain = SafeFile.EnsureGuide(tmp, SafeFile.GuideFileName, FilterStore.GuideText);
+                Check(!createdAgain && File.ReadAllText(guidePath) == "custom user note",
+                    "EnsureGuide leaves an existing guide file untouched");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+            }
+
+            string skyGuide = SkyDomeMesh.SkylineGuideText;
+            Check(skyGuide.Contains("Poly Haven") && skyGuide.Contains("polyhaven.com") &&
+                  skyGuide.Contains("ambientCG") && skyGuide.Contains("ambientcg.com"),
+                "Skyline folder guide recommends Poly Haven and ambientCG with links");
+            Check(skyGuide.Contains("2:1") && skyGuide.Contains("4:1") && skyGuide.Contains("128 MB") && skyGuide.Contains("16K"),
+                "Skyline folder guide covers 2:1/4:1 aspect ratios, 128 MB limit, and 16K support");
         }
     }
 }

@@ -17,6 +17,22 @@ namespace LightGreen.Core
         /// <summary>The most a .cube file may be: a 129-point cube, the largest LightGreen reads, is about 60 MB.</summary>
         internal const long MaxCubeBytes = 96L * 1024 * 1024;
 
+        /// <summary>Filename for the plain-text instructions written into LightGreen's custom folders.</summary>
+        internal const string GuideFileName = "HOW_TO_USE.txt";
+
+        /// <summary>
+        /// Writes a plain-text guide file into <paramref name="folder"/> if it does not already exist. Returns true
+        /// when the file was created; existing files are left untouched so user notes are preserved.
+        /// </summary>
+        internal static bool EnsureGuide(string folder, string fileName, string content)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(fileName)) return false;
+            string path = Path.Combine(folder, fileName);
+            if (File.Exists(path)) return false;
+            WriteText(path, content ?? "");
+            return true;
+        }
+
         /// <summary>
         /// True for hidden dotfiles and macOS AppleDouble resource-fork files (such as <c>._foo.cube</c> or
         /// <c>._sky.png</c> unpacked from macOS ZIP archives on Windows) that custom folder scans should skip.

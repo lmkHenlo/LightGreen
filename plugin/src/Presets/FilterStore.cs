@@ -61,6 +61,41 @@ namespace LightGreen.Presets
     {
         internal const string NoFilter = "None";
 
+        internal const string GuideText =
+            "LightGreen - Custom Photo Filters (.cube LUTs)\r\n" +
+            "==============================================\r\n\r\n" +
+            "How to add custom filters\r\n" +
+            "-------------------------\r\n" +
+            "1. Drop any standard .cube LUT file (3D or 1D, as exported by Lightroom,\r\n" +
+            "   Photoshop, DaVinci Resolve, RawTherapee, etc.) into this folder.\r\n" +
+            "2. No restart needed: LightGreen watches this folder and reloads new or\r\n" +
+            "   updated .cube files within a couple of seconds.\r\n" +
+            "3. In-game, press F11 (or Shift+F11 to go backwards) to step through filters,\r\n" +
+            "   or pick any filter directly under [7. Photo Filters] -> Filter in\r\n" +
+            "   com.lightgreen.cfg (or an in-game config editor).\r\n\r\n" +
+            "Tips\r\n" +
+            "----\r\n" +
+            "- Filter name: each file becomes a filter named after its filename without\r\n" +
+            "  \".cube\" (for example, \"Fuji Eterna 3513.cube\" -> \"Fuji Eterna 3513\").\r\n" +
+            "- Quick jump: pressing Shift+F11 from None wraps straight into your custom\r\n" +
+            "  .cube filters without stepping through the built-in filters first.\r\n" +
+            "- Strength: adjust [7. Photo Filters] -> Strength (0 to 1) to blend any LUT\r\n" +
+            "  smoothly with the normal picture.\r\n" +
+            "- Performance & file limits:\r\n" +
+            "  * Only the currently active .cube file is read and kept in memory, so\r\n" +
+            "    keeping many files here costs nothing until selected.\r\n" +
+            "  * 17^3 (~130 KB) and 33^3 (~750-950 KB) LUTs swap almost instantly;\r\n" +
+            "    65^3 (~7 MB) LUTs take a brief moment on a background thread.\r\n" +
+            "  * Maximum supported size: 96 MB (up to 129-point 3D or 65,536-entry 1D).\r\n" +
+            "- Expected color space: LightGreen applies filters after tonemapping on the\r\n" +
+            "  finished sRGB/Rec.709 picture. Standard Rec.709 / sRGB creative and film\r\n" +
+            "  LUTs work best; raw camera Log-to-709 technical LUTs may look overly dark\r\n" +
+            "  or high-contrast.\r\n" +
+            "- Combining with JSON effects: you can also reference any .cube filename from\r\n" +
+            "  BepInEx/config/LightGreen.filters.json (\"lut\": \"MyLook\") to pair it with\r\n" +
+            "  vignette, bloom, lens distortion, or curves.\r\n" +
+            "- Hidden dotfiles and macOS \"._*\" metadata files are ignored automatically.\r\n";
+
         internal static string FilePath => Path.Combine(Paths.ConfigPath, "LightGreen.filters.json");
         internal static string FolderPath => Path.Combine(Paths.ConfigPath, "LightGreen.filters");
 
@@ -104,6 +139,7 @@ namespace LightGreen.Presets
             try
             {
                 if (!Directory.Exists(FolderPath)) Directory.CreateDirectory(FolderPath);
+                SafeFile.EnsureGuide(FolderPath, SafeFile.GuideFileName, GuideText);
             }
             catch (Exception e)
             {
