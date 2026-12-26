@@ -78,6 +78,7 @@ namespace LightGreen.Systems
         private Color _lastColor;
         private bool _hasLayerState;
         private bool _running;
+        private bool _loggedFirstStart;
         private float _density = -1f;
         private readonly List<int> _counts = new List<int>();   // each layer's particle count at the current density
         private ParticleSystem.Particle[] _fill = new ParticleSystem.Particle[0];
@@ -167,6 +168,24 @@ namespace LightGreen.Systems
                     Fill(ps, _counts[i]);
                     ps.Play(true);
                 }
+                else if (!ps.isPlaying)
+                {
+                    ps.Play(true);
+                }
+            }
+            if (!_loggedFirstStart && _systems.Count > 0)
+            {
+                _loggedFirstStart = true;
+                int playing = 0, particles = 0;
+                for (int i = 0; i < _systems.Count; i++)
+                {
+                    if (_systems[i].isPlaying) playing++;
+                    particles += _systems[i].particleCount;
+                }
+                string kw = _materials.Count > 0 && _materials[0] != null
+                    ? string.Join(",", _materials[0].shaderKeywords)
+                    : "none";
+                Plugin.Log.LogInfo($"{_rootName}: active={_root.activeInHierarchy}, playing={playing}/{_systems.Count}, particles={particles}, keywords=[{kw}].");
             }
             if (windChanged) _lastWind = wind;
             if (colorChanged) _lastColor = color;
@@ -374,6 +393,7 @@ namespace LightGreen.Systems
             _fill = new ParticleSystem.Particle[0];
             _density = -1f;
             _hasLayerState = false;
+            _loggedFirstStart = false;
         }
 
         // ---- The material --------------------------------------------------------------------------
@@ -406,7 +426,6 @@ namespace LightGreen.Systems
             {
                 if (m == null || m.name != GameMaterialName || m.shader == null || m.shader.name != ShaderName) continue;
                 _source = new Material(m) { name = "LightGreen particles", hideFlags = HideFlags.HideAndDontSave };
-                StripExpensiveParticleKeywords(_source);
                 Log("the game's own particle material");
                 return _source;
             }
@@ -423,24 +442,8 @@ namespace LightGreen.Systems
             _source.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             _fallbackDot = SoftDot();
             _source.SetTexture(BaseMapId, _fallbackDot);
-            StripExpensiveParticleKeywords(_source);
             Log("URP's particle shader with a soft dot (the game's particle material wasn't found)");
             return _source;
-        }
-
-        private static readonly int SoftParticlesEnabledId = Shader.PropertyToID("_SoftParticlesEnabled");
-        private static readonly int CameraFadingEnabledId = Shader.PropertyToID("_CameraFadingEnabled");
-        private static readonly int DistortionEnabledId = Shader.PropertyToID("_DistortionEnabled");
-
-        /// <summary>Ensures weather particle materials never sample <c>_CameraDepthTexture</c> or camera distortion.</summary>
-        private static void StripExpensiveParticleKeywords(Material mat)
-        {
-            mat.DisableKeyword("_SOFTPARTICLES_ON");
-            mat.DisableKeyword("_FADING_ON");
-            mat.DisableKeyword("_DISTORTION_ON");
-            if (mat.HasProperty(SoftParticlesEnabledId)) mat.SetFloat(SoftParticlesEnabledId, 0f);
-            if (mat.HasProperty(CameraFadingEnabledId)) mat.SetFloat(CameraFadingEnabledId, 0f);
-            if (mat.HasProperty(DistortionEnabledId)) mat.SetFloat(DistortionEnabledId, 0f);
         }
 
         private static void Log(string what)
