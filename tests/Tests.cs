@@ -313,17 +313,96 @@ namespace LightGreen.Tests
 
         private static void BuiltInFilters()
         {
-            PhotoFilterPreset[] filters = DefaultFilters.Create().filters;
-            Check(filters.Length == 27, "27 built-in filters");
-            Check(filters.Select(f => f.name.ToLowerInvariant()).Distinct().Count() == filters.Length, "built-in filter names are all different");
+            FilterFile file = DefaultFilters.Create();
+            PhotoFilterPreset[] filters = file.filters;
+            Check(file.version == 5, "DefaultFilters.Version bumped to 5 for automatic LightGreen.filters.json upgrade");
+            Check(filters.Length == 48, "48 built-in filters (27 legacy + 21 new)");
+            Check(filters.Select(f => f.name.ToLowerInvariant()).Distinct().Count() == filters.Length,
+                "built-in filter names are all different");
+
+            // Review Focus #2: every pre-existing v4 filter name remains present verbatim.
+            string[] legacyNames =
+            {
+                "Mono", "Mono Red", "Noir", "Sepia", "Cyanotype",
+                "Faded Film", "Instant Film", "Bleach Bypass", "Two-Strip",
+                "Vivid", "Warm", "Cool", "Teal & Orange", "Cross Process", "Day for Night",
+                "Duotone", "Poster", "GameBoy", "Solarize", "Negative", "Thermal", "Night Vision",
+                "Toy Camera", "Dreamy",
+                "Protanopia", "Deuteranopia", "Tritanopia",
+            };
+            var nameSet = new HashSet<string>(filters.Select(f => f.name), StringComparer.Ordinal);
+            Check(legacyNames.All(n => nameSet.Contains(n)), "all 27 legacy built-in filter names preserved verbatim");
+
+            // Review Focus #3: config-editor dropdown safety (sanitized, comma-free, never None, no external .cube).
+            Check(filters.All(f =>
+                !string.IsNullOrWhiteSpace(f.name) &&
+                FilterStore.SanitizeName(f.name) == f.name &&
+                !f.name.Contains(",") &&
+                !string.Equals(f.name, FilterStore.NoFilter, StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrEmpty(f.lut)),
+                "built-in filter names are sanitized, comma-free, non-None, and carry no external .cube references");
+
+            // Review Focus #4: valid [0,1] finite pixels, material color transform, and pairwise distinctness.
             const int n = 16;
+            const int probeN = 6;
+            var probeStrips = new List<Rgb[]>(filters.Length);
+            var identityStrip = new Rgb[probeN * probeN * probeN];
+            LutBuilder.Fill(new FilterSpec(), probeN, identityStrip);
             foreach (PhotoFilterPreset preset in filters)
             {
                 var strip = new Rgb[n * n * n];
-                LutBuilder.Fill(FilterStore.ToSpec(preset, null), n, strip);
+                FilterSpec spec = FilterStore.ToSpec(preset, null);
+                LutBuilder.Fill(spec, n, strip);
                 Check(strip.All(x => x.R >= 0f && x.R <= 1f && x.G >= 0f && x.G <= 1f && x.B >= 0f && x.B <= 1f),
                     $"filter {preset.name} stays within 0-1");
+
+                var probe = new Rgb[probeN * probeN * probeN];
+                LutBuilder.Fill(spec, probeN, probe);
+                float delta = MeanRgbDelta(probe, identityStrip);
+                Check(delta > 0.02f, $"filter {preset.name} materially transforms sRGB (delta={delta:0.###})");
+                probeStrips.Add(probe);
             }
+
+            float minPairDiff = float.MaxValue;
+            for (int i = 0; i < probeStrips.Count; i++)
+            for (int j = i + 1; j < probeStrips.Count; j++)
+            {
+                float d = MeanRgbDelta(probeStrips[i], probeStrips[j]);
+                if (d < minPairDiff) minPairDiff = d;
+            }
+            Check(minPairDiff > 0.01f, $"all 48 built-in filters are distinct (minPairDiff={minPairDiff:0.###})");
+
+            // Review Focus #5: signature behavioral probes for new looks.
+            Rgb EvalFilter(string filterName, Rgb input) =>
+                LutBuilder.Apply(FilterStore.ToSpec(filters.First(f => f.name == filterName), null), input);
+
+            Rgb sm = EvalFilter("Silver Matte", new Rgb(0.8f, 0.3f, 0.2f));
+            Check(Near(sm.R, sm.G) && Near(sm.G, sm.B) && sm.R > 0.35f,
+                "Silver Matte produces neutral monochrome with lifted midtones");
+
+            Rgb sel = EvalFilter("Selenium", Rgb.Grey(0.5f));
+            Check(sel.B > sel.R + 0.03f && Math.Abs(sel.R - sel.G) < 0.02f,
+                "Selenium produces cool blue-silver monochrome midtones");
+
+            Rgb ghSoft = EvalFilter("Golden Hour Soft", Rgb.Grey(0.5f));
+            Rgb ghDeep = EvalFilter("Golden Hour Deep", Rgb.Grey(0.5f));
+            Check(ghSoft.R > ghSoft.B + 0.1f && ghDeep.R > ghDeep.B + 0.1f && ghDeep.Luminance < ghSoft.Luminance,
+                "Golden Hour Soft/Deep warm midtones with Deep richer/darker than Soft");
+
+            Rgb aqua = EvalFilter("Cross Aqua", Rgb.Grey(0.5f));
+            Check(aqua.B > aqua.R + 0.2f && aqua.G > aqua.R + 0.15f,
+                "Cross Aqua shifts mid-gray strongly toward cyan-blue");
+
+            Rgb pastelBlk = EvalFilter("Soft Pastel", Rgb.Grey(0f));
+            Check(pastelBlk.Luminance > 0.05f, "Soft Pastel lifts black floor for airy pastel shadows");
+        }
+
+        private static float MeanRgbDelta(Rgb[] a, Rgb[] b)
+        {
+            double sum = 0;
+            for (int i = 0; i < a.Length; i++)
+                sum += Math.Abs(a[i].R - b[i].R) + Math.Abs(a[i].G - b[i].G) + Math.Abs(a[i].B - b[i].B);
+            return (float)(sum / (a.Length * 3.0));
         }
 
         private static void Hud()
