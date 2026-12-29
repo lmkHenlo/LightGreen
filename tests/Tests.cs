@@ -395,6 +395,27 @@ namespace LightGreen.Tests
 
             Rgb pastelBlk = EvalFilter("Soft Pastel", Rgb.Grey(0f));
             Check(pastelBlk.Luminance > 0.05f, "Soft Pastel lifts black floor for airy pastel shadows");
+
+            // Review fix (Important #1): channelMixer row sums must stay <= 1.05 so bright snow/sand/sky
+            // highlights don't hard-clip flat before per-channel curves execute.
+            foreach (PhotoFilterPreset preset in filters)
+            {
+                if (preset.channelMixer == null || preset.channelMixer.Length != 9) continue;
+                float rSum = preset.channelMixer[0] + preset.channelMixer[1] + preset.channelMixer[2];
+                float gSum = preset.channelMixer[3] + preset.channelMixer[4] + preset.channelMixer[5];
+                float bSum = preset.channelMixer[6] + preset.channelMixer[7] + preset.channelMixer[8];
+                Check(rSum <= 1.055f && gSum <= 1.055f && bSum <= 1.055f,
+                    $"filter {preset.name} channelMixer row sums avoid pre-curve highlight clipping ({rSum:0.##}, {gSum:0.##}, {bSum:0.##})");
+            }
+            foreach (string name in new[] { "Peel Instant", "Vintage 90s", "Silver Cinema", "Moody Print", "Warm Portrait", "Emerald Shade" })
+            {
+                Rgb hi75 = EvalFilter(name, Rgb.Grey(0.75f));
+                Rgb hi90 = EvalFilter(name, Rgb.Grey(0.90f));
+                Rgb hi100 = EvalFilter(name, Rgb.Grey(1.00f));
+                Check(hi100.R > hi75.R + 0.02f && hi100.G > hi75.G + 0.02f && hi100.B > hi75.B + 0.02f &&
+                      hi100.Luminance > hi90.Luminance && hi90.Luminance > hi75.Luminance,
+                    $"filter {name} preserves tonal gradation across bright neutral highlights (0.75 -> 0.90 -> 1.00)");
+            }
         }
 
         private static float MeanRgbDelta(Rgb[] a, Rgb[] b)

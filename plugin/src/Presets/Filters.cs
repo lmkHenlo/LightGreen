@@ -151,91 +151,91 @@ namespace LightGreen.Presets
                 {
                     // Soft theatrical cinema print: teal-lifted shadows, cyan-shifted greens, creamy highlights.
                     name = "Cinema Print",
-                    channelMixer = new[] { 1f, 0.02f, -0.06f, 0.2f, 0.56f, 0.31f, -0.05f, 0.3f, 0.6f },
-                    curveRed = new[] { 0f, 0f, 0.25f, 0.06f, 0.5f, 0.59f, 0.75f, 0.91f, 1f, 0.93f },
-                    curveGreen = new[] { 0f, 0.08f, 0.25f, 0.16f, 0.5f, 0.4f, 0.75f, 0.71f, 1f, 0.95f },
+                    channelMixer = new[] { 1.08f, 0.02f, -0.08f, 0.2f, 0.53f, 0.3f, -0.05f, 0.3f, 0.6f },
+                    curveRed = new[] { 0f, 0f, 0.25f, 0.04f, 0.5f, 0.53f, 0.75f, 0.88f, 1f, 0.93f },
+                    curveGreen = new[] { 0f, 0.08f, 0.25f, 0.17f, 0.5f, 0.43f, 0.75f, 0.75f, 1f, 0.97f },
                     curveBlue = new[] { 0f, 0.04f, 0.25f, 0.16f, 0.5f, 0.48f, 0.75f, 0.76f, 1f, 0.98f },
                 },
                 new PhotoFilterPreset
                 {
                     // Balanced motion-picture print: crisp cool-teal shadows, rich reds, clean highlights.
                     name = "Cinema Teal",
-                    channelMixer = new[] { 0.84f, 0.07f, -0.04f, 0.16f, 0.68f, 0.08f, 0.08f, 0.19f, 0.57f },
+                    channelMixer = new[] { 0.84f, 0.07f, -0.04f, 0.18f, 0.74f, 0.1f, 0.1f, 0.24f, 0.68f },
                     curveRed = new[] { 0f, 0.01f, 0.25f, 0.06f, 0.5f, 0.68f, 0.75f, 0.88f, 1f, 0.94f },
-                    curveGreen = new[] { 0f, 0.06f, 0.25f, 0.1f, 0.5f, 0.56f, 0.75f, 0.86f, 1f, 1f },
-                    curveBlue = new[] { 0f, 0.02f, 0.25f, 0.13f, 0.5f, 0.62f, 0.75f, 0.91f, 1f, 1f },
+                    curveGreen = new[] { 0f, 0.07f, 0.25f, 0.08f, 0.5f, 0.46f, 0.75f, 0.8f, 1f, 0.97f },
+                    curveBlue = new[] { 0f, 0.05f, 0.25f, 0.08f, 0.5f, 0.45f, 0.75f, 0.79f, 1f, 0.99f },
                 },
                 new PhotoFilterPreset
                 {
                     // Muted cinema bleach bypass: bright lifted midtones, deep blacks, silvery restrained colour.
                     name = "Silver Cinema",
-                    channelMixer = new[] { 0.77f, 0.4f, 0.07f, 0.16f, 0.65f, 0.21f, 0.16f, 0.5f, 0.64f },
-                    curveRed = new[] { 0f, 0f, 0.25f, 0.28f, 0.5f, 0.54f, 0.75f, 0.75f, 1f, 0.92f },
+                    channelMixer = new[] { 0.6f, 0.31f, 0.06f, 0.16f, 0.66f, 0.21f, 0.13f, 0.39f, 0.5f },
+                    curveRed = new[] { 0f, 0f, 0.25f, 0.36f, 0.5f, 0.67f, 0.75f, 0.88f, 1f, 0.99f },
                     curveGreen = new[] { 0f, 0f, 0.25f, 0.3f, 0.5f, 0.72f, 0.75f, 0.9f, 1f, 0.97f },
-                    curveBlue = new[] { 0f, 0f, 0.25f, 0.19f, 0.5f, 0.54f, 0.75f, 0.75f, 1f, 0.88f },
+                    curveBlue = new[] { 0f, 0f, 0.25f, 0.28f, 0.5f, 0.69f, 0.75f, 0.83f, 1f, 0.96f },
                 },
                 new PhotoFilterPreset
                 {
                     // Matte moody print film: lifted blacks, punchy warm reds, teal-leaning foliage.
                     name = "Moody Print",
-                    channelMixer = new[] { 1.2f, -0.31f, 0.13f, 0.13f, 0.79f, 0.12f, -0.01f, 0.5f, 0.75f },
-                    curveRed = new[] { 0f, 0.06f, 0.25f, 0.12f, 0.5f, 0.46f, 0.75f, 0.81f, 1f, 0.99f },
-                    curveGreen = new[] { 0f, 0.04f, 0.25f, 0.11f, 0.5f, 0.48f, 0.75f, 0.77f, 1f, 0.95f },
-                    curveBlue = new[] { 0f, 0.03f, 0.25f, 0.07f, 0.5f, 0.46f, 0.75f, 0.75f, 1f, 0.91f },
+                    channelMixer = new[] { 1.08f, -0.28f, 0.11f, 0.14f, 0.78f, 0.11f, -0.01f, 0.42f, 0.61f },
+                    curveRed = new[] { 0f, 0.06f, 0.25f, 0.15f, 0.5f, 0.56f, 0.75f, 0.89f, 1f, 1f },
+                    curveGreen = new[] { 0f, 0.04f, 0.25f, 0.12f, 0.5f, 0.49f, 0.75f, 0.78f, 1f, 0.95f },
+                    curveBlue = new[] { 0f, 0.02f, 0.25f, 0.13f, 0.5f, 0.62f, 0.75f, 0.84f, 1f, 0.96f },
                 },
                 new PhotoFilterPreset
                 {
                     // Saturated landscape slide film: deep shadows, bright midtones, lush greens and violet-blues.
                     name = "Velvet Slide",
-                    channelMixer = new[] { 1f, -0.29f, 0.25f, 0.12f, 0.79f, 0.2f, 0f, -0.16f, 1.02f },
-                    curveRed = new[] { 0f, 0f, 0.25f, 0.27f, 0.5f, 0.63f, 0.75f, 0.89f, 1f, 1f },
-                    curveGreen = new[] { 0f, 0f, 0.25f, 0.23f, 0.5f, 0.54f, 0.75f, 0.75f, 1f, 0.96f },
-                    curveBlue = new[] { 0f, 0.01f, 0.25f, 0.3f, 0.5f, 0.69f, 0.75f, 0.95f, 1f, 1f },
+                    channelMixer = new[] { 1.08f, -0.34f, 0.26f, 0.12f, 0.73f, 0.17f, -0.02f, -0.26f, 1.3f },
+                    curveRed = new[] { 0f, 0f, 0.25f, 0.27f, 0.5f, 0.61f, 0.75f, 0.86f, 1f, 1f },
+                    curveGreen = new[] { 0f, 0f, 0.25f, 0.26f, 0.5f, 0.59f, 0.75f, 0.81f, 1f, 1f },
+                    curveBlue = new[] { 0f, 0.02f, 0.25f, 0.25f, 0.5f, 0.58f, 0.75f, 0.84f, 1f, 1f },
                 },
                 new PhotoFilterPreset
                 {
                     // Hyper-vivid slide film: bold primaries, rich contrast, gently rolled highlights.
                     name = "Vivid Slide",
-                    channelMixer = new[] { 0.8f, -0.14f, 0.04f, 0.06f, 0.95f, -0.06f, -0.1f, 0.04f, 1.1f },
+                    channelMixer = new[] { 0.8f, -0.14f, 0.04f, 0.06f, 0.95f, -0.06f, -0.11f, 0.03f, 1.1f },
                     curveRed = new[] { 0f, 0f, 0.25f, 0.16f, 0.5f, 0.76f, 0.75f, 0.96f, 1f, 0.98f },
                     curveGreen = new[] { 0f, 0.01f, 0.25f, 0.15f, 0.5f, 0.57f, 0.75f, 0.85f, 1f, 0.98f },
-                    curveBlue = new[] { 0f, 0f, 0.25f, 0.09f, 0.5f, 0.54f, 0.75f, 0.79f, 1f, 0.95f },
+                    curveBlue = new[] { 0f, 0f, 0.25f, 0.1f, 0.5f, 0.56f, 0.75f, 0.79f, 1f, 0.96f },
                 },
                 new PhotoFilterPreset
                 {
                     // Nostalgic colour negative: bright lifted midtones, warm reds, cool cyan-teal greens.
                     name = "Retro Negative",
-                    channelMixer = new[] { 0.92f, -0.32f, 0.13f, 0.07f, 0.7f, 0.32f, -0.08f, 0.46f, 0.74f },
+                    channelMixer = new[] { 0.92f, -0.32f, 0.13f, 0.07f, 0.66f, 0.3f, -0.09f, 0.43f, 0.68f },
                     curveRed = new[] { 0f, 0.09f, 0.25f, 0.37f, 0.5f, 0.81f, 0.75f, 0.97f, 1f, 0.97f },
-                    curveGreen = new[] { 0f, 0f, 0.25f, 0.28f, 0.5f, 0.69f, 0.75f, 0.88f, 1f, 0.96f },
-                    curveBlue = new[] { 0f, 0f, 0.25f, 0.25f, 0.5f, 0.66f, 0.75f, 0.9f, 1f, 0.98f },
+                    curveGreen = new[] { 0f, 0f, 0.25f, 0.31f, 0.5f, 0.73f, 0.75f, 0.9f, 1f, 0.97f },
+                    curveBlue = new[] { 0f, 0f, 0.25f, 0.29f, 0.5f, 0.72f, 0.75f, 0.93f, 1f, 0.99f },
                 },
                 new PhotoFilterPreset
                 {
                     // Warm European portrait film: rosy midtones, soft whites, subtle teal greens.
                     name = "Warm Portrait",
-                    channelMixer = new[] { 0.96f, -0.34f, 0.16f, -0.01f, 0.88f, 0.42f, -0.25f, 0.51f, 0.8f },
+                    channelMixer = new[] { 0.96f, -0.34f, 0.16f, -0.01f, 0.7f, 0.33f, -0.27f, 0.49f, 0.8f },
                     curveRed = new[] { 0f, 0f, 0.25f, 0.3f, 0.5f, 0.73f, 0.75f, 0.92f, 1f, 0.97f },
-                    curveGreen = new[] { 0f, 0f, 0.25f, 0.15f, 0.5f, 0.48f, 0.75f, 0.68f, 1f, 0.87f },
-                    curveBlue = new[] { 0f, 0f, 0.25f, 0.21f, 0.5f, 0.59f, 0.75f, 0.77f, 1f, 0.89f },
+                    curveGreen = new[] { 0f, 0f, 0.25f, 0.24f, 0.5f, 0.6f, 0.75f, 0.81f, 1f, 0.93f },
+                    curveBlue = new[] { 0f, 0f, 0.25f, 0.24f, 0.5f, 0.61f, 0.75f, 0.78f, 1f, 0.89f },
                 },
                 new PhotoFilterPreset
                 {
                     // Archival heritage slide: warm bronze midtones, muted saturation, classic red emphasis.
                     name = "Archival Slide",
-                    channelMixer = new[] { 0.74f, 0.31f, 0.07f, 0.06f, 0.84f, 0.23f, -0.06f, 0.34f, 0.56f },
-                    curveRed = new[] { 0f, 0.08f, 0.25f, 0.19f, 0.5f, 0.39f, 0.75f, 0.61f, 1f, 0.86f },
-                    curveGreen = new[] { 0f, 0.02f, 0.25f, 0.11f, 0.5f, 0.32f, 0.75f, 0.56f, 1f, 0.79f },
-                    curveBlue = new[] { 0f, 0f, 0.25f, 0.19f, 0.5f, 0.5f, 0.75f, 0.76f, 1f, 0.81f },
+                    channelMixer = new[] { 0.67f, 0.27f, 0.08f, 0.08f, 0.75f, 0.19f, -0.07f, 0.42f, 0.67f },
+                    curveRed = new[] { 0f, 0.07f, 0.25f, 0.2f, 0.5f, 0.43f, 0.75f, 0.69f, 1f, 0.92f },
+                    curveGreen = new[] { 0f, 0.03f, 0.25f, 0.12f, 0.5f, 0.37f, 0.75f, 0.63f, 1f, 0.87f },
+                    curveBlue = new[] { 0f, 0.01f, 0.25f, 0.14f, 0.5f, 0.39f, 0.75f, 0.65f, 1f, 0.81f },
                 },
                 new PhotoFilterPreset
                 {
                     // Early-90s consumer print: cool teal-blue shadows, bright nostalgic mids, muted colour.
                     name = "Vintage 90s",
-                    channelMixer = new[] { 0.64f, 0.51f, 0.21f, 0.13f, 0.93f, 0.16f, -0.08f, 0.48f, 0.57f },
-                    curveRed = new[] { 0f, 0.02f, 0.25f, 0.15f, 0.5f, 0.57f, 0.75f, 0.77f, 1f, 0.9f },
-                    curveGreen = new[] { 0f, 0.06f, 0.25f, 0.23f, 0.5f, 0.53f, 0.75f, 0.73f, 1f, 0.9f },
-                    curveBlue = new[] { 0f, 0.03f, 0.25f, 0.38f, 0.5f, 0.73f, 0.75f, 0.85f, 1f, 0.96f },
+                    channelMixer = new[] { 0.48f, 0.39f, 0.14f, 0.1f, 0.78f, 0.14f, -0.08f, 0.51f, 0.6f },
+                    curveRed = new[] { 0f, 0f, 0.25f, 0.3f, 0.5f, 0.74f, 0.75f, 0.86f, 1f, 0.96f },
+                    curveGreen = new[] { 0f, 0.04f, 0.25f, 0.29f, 0.5f, 0.62f, 0.75f, 0.83f, 1f, 0.94f },
+                    curveBlue = new[] { 0f, 0.04f, 0.25f, 0.35f, 0.5f, 0.71f, 0.75f, 0.84f, 1f, 0.94f },
                 },
                 new PhotoFilterPreset
                 {
@@ -261,19 +261,19 @@ namespace LightGreen.Presets
                 {
                     // Peel-apart instant film: cool slate-blue lifted blacks, muted tones, milky highlights.
                     name = "Peel Instant",
-                    channelMixer = new[] { 0.8f, 0.31f, 0.39f, 0.2f, 0.7f, 0.48f, -0.08f, 0.34f, 0.79f },
-                    curveRed = new[] { 0f, 0.07f, 0.25f, 0.19f, 0.5f, 0.5f, 0.75f, 0.66f, 1f, 0.81f },
-                    curveGreen = new[] { 0f, 0.1f, 0.25f, 0.27f, 0.5f, 0.5f, 0.75f, 0.68f, 1f, 0.81f },
-                    curveBlue = new[] { 0f, 0.07f, 0.25f, 0.35f, 0.5f, 0.63f, 0.75f, 0.81f, 1f, 0.88f },
+                    channelMixer = new[] { 0.55f, 0.21f, 0.27f, 0.15f, 0.52f, 0.35f, -0.08f, 0.33f, 0.77f },
+                    curveRed = new[] { 0f, 0.01f, 0.25f, 0.34f, 0.5f, 0.67f, 0.75f, 0.81f, 1f, 0.84f },
+                    curveGreen = new[] { 0f, 0.09f, 0.25f, 0.35f, 0.5f, 0.64f, 0.75f, 0.79f, 1f, 0.84f },
+                    curveBlue = new[] { 0f, 0.07f, 0.25f, 0.36f, 0.5f, 0.64f, 0.75f, 0.82f, 1f, 0.88f },
                 },
                 new PhotoFilterPreset
                 {
                     // Early 1900s colour plate: muted warm amber palette, lifted olive blacks, antique cream highlights.
                     name = "Autochrome",
-                    channelMixer = new[] { 0.68f, 0.43f, 0.13f, 0.1f, 0.73f, 0.15f, -0.06f, 0.53f, 0.6f },
-                    curveRed = new[] { 0f, 0.09f, 0.25f, 0.15f, 0.5f, 0.41f, 0.75f, 0.63f, 1f, 0.82f },
-                    curveGreen = new[] { 0f, 0.08f, 0.25f, 0.18f, 0.5f, 0.43f, 0.75f, 0.71f, 1f, 0.87f },
-                    curveBlue = new[] { 0f, 0.06f, 0.25f, 0.12f, 0.5f, 0.48f, 0.75f, 0.68f, 1f, 0.85f },
+                    channelMixer = new[] { 0.56f, 0.35f, 0.1f, 0.11f, 0.75f, 0.16f, -0.06f, 0.51f, 0.57f },
+                    curveRed = new[] { 0f, 0.07f, 0.25f, 0.2f, 0.5f, 0.52f, 0.75f, 0.75f, 1f, 0.88f },
+                    curveGreen = new[] { 0f, 0.08f, 0.25f, 0.17f, 0.5f, 0.41f, 0.75f, 0.69f, 1f, 0.85f },
+                    curveBlue = new[] { 0f, 0.05f, 0.25f, 0.14f, 0.5f, 0.51f, 0.75f, 0.7f, 1f, 0.87f },
                 },
                 new PhotoFilterPreset
                 {
@@ -314,19 +314,19 @@ namespace LightGreen.Presets
                 {
                     // Soft golden-hour sunlight: warm terracotta-lifted shadows, amber mids, peach highlights.
                     name = "Golden Hour Soft",
-                    channelMixer = new[] { 0.85f, 0.15f, 0.19f, -0.1f, 0.91f, 0.27f, 0.01f, -0.03f, 1.02f },
-                    curveRed = new[] { 0f, 0.1f, 0.25f, 0.32f, 0.5f, 0.48f, 0.75f, 0.71f, 1f, 0.92f },
-                    curveGreen = new[] { 0f, 0.02f, 0.25f, 0.21f, 0.5f, 0.39f, 0.75f, 0.61f, 1f, 0.88f },
+                    channelMixer = new[] { 0.73f, 0.12f, 0.17f, -0.07f, 0.82f, 0.24f, 0.01f, -0.03f, 1.02f },
+                    curveRed = new[] { 0f, 0.12f, 0.25f, 0.34f, 0.5f, 0.55f, 0.75f, 0.82f, 1f, 0.97f },
+                    curveGreen = new[] { 0f, 0.02f, 0.25f, 0.23f, 0.5f, 0.42f, 0.75f, 0.69f, 1f, 0.93f },
                     curveBlue = new[] { 0f, 0.03f, 0.25f, 0.11f, 0.5f, 0.27f, 0.75f, 0.49f, 1f, 0.85f },
                 },
                 new PhotoFilterPreset
                 {
                     // Deeper sunset-gold contrast: richer copper shadows and warm sunlit glow.
                     name = "Golden Hour Deep",
-                    channelMixer = new[] { 0.88f, 0.14f, 0.18f, -0.11f, 0.9f, 0.27f, 0.04f, -0.04f, 1.01f },
-                    curveRed = new[] { 0f, 0.08f, 0.25f, 0.26f, 0.5f, 0.45f, 0.75f, 0.69f, 1f, 0.92f },
-                    curveGreen = new[] { 0f, 0.01f, 0.25f, 0.18f, 0.5f, 0.37f, 0.75f, 0.61f, 1f, 0.89f },
-                    curveBlue = new[] { 0f, 0.03f, 0.25f, 0.08f, 0.5f, 0.24f, 0.75f, 0.48f, 1f, 0.85f },
+                    channelMixer = new[] { 0.75f, 0.12f, 0.15f, -0.08f, 0.84f, 0.24f, 0.02f, -0.05f, 1.03f },
+                    curveRed = new[] { 0f, 0.09f, 0.25f, 0.29f, 0.5f, 0.53f, 0.75f, 0.81f, 1f, 0.98f },
+                    curveGreen = new[] { 0f, 0.01f, 0.25f, 0.19f, 0.5f, 0.39f, 0.75f, 0.67f, 1f, 0.93f },
+                    curveBlue = new[] { 0f, 0.03f, 0.25f, 0.08f, 0.5f, 0.25f, 0.75f, 0.47f, 1f, 0.85f },
                 },
                 new PhotoFilterPreset
                 {
@@ -340,7 +340,7 @@ namespace LightGreen.Presets
                 {
                     // Dusk blue-hour mood: lifted charcoal blacks, violet-magenta midtones, vivid dusk blues.
                     name = "Twilight Violet",
-                    channelMixer = new[] { 1.01f, -0.24f, 0.2f, -0.01f, 1f, -0.16f, -0.04f, -0.07f, 1.09f },
+                    channelMixer = new[] { 1.02f, -0.24f, 0.19f, -0.01f, 1f, -0.16f, -0.04f, -0.07f, 1.09f },
                     curveRed = new[] { 0f, 0.12f, 0.25f, 0.35f, 0.5f, 0.56f, 0.75f, 0.83f, 1f, 1f },
                     curveGreen = new[] { 0f, 0.02f, 0.25f, 0.21f, 0.5f, 0.49f, 0.75f, 0.82f, 1f, 1f },
                     curveBlue = new[] { 0f, 0.05f, 0.25f, 0.25f, 0.5f, 0.49f, 0.75f, 0.75f, 1f, 1f },
@@ -349,10 +349,10 @@ namespace LightGreen.Presets
                 {
                     // Lush deep forest green mood: emerald-shifted mids and shadows, muted earthy reds.
                     name = "Emerald Shade",
-                    channelMixer = new[] { 0.94f, 0.17f, 0.17f, 0.09f, 0.87f, 0.05f, 0.15f, 0.32f, 0.61f },
-                    curveRed = new[] { 0f, 0.03f, 0.25f, 0.14f, 0.5f, 0.35f, 0.75f, 0.66f, 1f, 0.96f },
-                    curveGreen = new[] { 0f, 0.05f, 0.25f, 0.27f, 0.5f, 0.59f, 0.75f, 0.86f, 1f, 1f },
-                    curveBlue = new[] { 0f, 0.08f, 0.25f, 0.22f, 0.5f, 0.56f, 0.75f, 0.89f, 1f, 0.99f },
+                    channelMixer = new[] { 0.75f, 0.14f, 0.14f, 0.11f, 0.87f, 0.04f, 0.14f, 0.31f, 0.57f },
+                    curveRed = new[] { 0f, 0.02f, 0.25f, 0.18f, 0.5f, 0.49f, 0.75f, 0.89f, 1f, 1f },
+                    curveGreen = new[] { 0f, 0.05f, 0.25f, 0.26f, 0.5f, 0.58f, 0.75f, 0.85f, 1f, 1f },
+                    curveBlue = new[] { 0f, 0.07f, 0.25f, 0.23f, 0.5f, 0.6f, 0.75f, 0.93f, 1f, 0.98f },
                 },
                 new PhotoFilterPreset
                 {
@@ -368,19 +368,19 @@ namespace LightGreen.Presets
                 {
                     // Cross-processed slide: warm amber shadows, vivid emerald-lime midtones, crisp mint highlights.
                     name = "Cross Emerald",
-                    channelMixer = new[] { 1f, 0.27f, -0.28f, 0.12f, 0.83f, 0.16f, -0.03f, 0.15f, 0.81f },
-                    curveRed = new[] { 0f, 0.02f, 0.25f, 0.17f, 0.5f, 0.46f, 0.75f, 0.78f, 1f, 0.96f },
-                    curveGreen = new[] { 0f, 0f, 0.25f, 0.19f, 0.5f, 0.51f, 0.75f, 0.79f, 1f, 0.96f },
-                    curveBlue = new[] { 0f, 0.02f, 0.25f, 0.04f, 0.5f, 0.41f, 0.75f, 0.84f, 1f, 0.95f },
+                    channelMixer = new[] { 1.02f, 0.29f, -0.29f, 0.1f, 0.76f, 0.15f, -0.01f, 0.17f, 0.84f },
+                    curveRed = new[] { 0f, 0.02f, 0.25f, 0.16f, 0.5f, 0.44f, 0.75f, 0.76f, 1f, 0.96f },
+                    curveGreen = new[] { 0f, 0f, 0.25f, 0.21f, 0.5f, 0.57f, 0.75f, 0.84f, 1f, 0.99f },
+                    curveBlue = new[] { 0f, 0.02f, 0.25f, 0.04f, 0.5f, 0.33f, 0.75f, 0.79f, 1f, 0.95f },
                 },
                 new PhotoFilterPreset
                 {
                     // Bold cyan-aqua cross-process: deep electric-blue shadows and vibrant aqua-teal mids.
                     name = "Cross Aqua",
-                    channelMixer = new[] { 0.23f, 0.88f, 0f, -0.12f, 1.22f, -0.04f, -0.1f, 0.69f, 0.47f },
-                    curveRed = new[] { 0f, 0f, 0.25f, 0.08f, 0.5f, 0.13f, 0.75f, 0.35f, 1f, 0.86f },
-                    curveGreen = new[] { 0f, 0.12f, 0.25f, 0.33f, 0.5f, 0.51f, 0.75f, 0.75f, 1f, 0.99f },
-                    curveBlue = new[] { 0f, 0.28f, 0.25f, 0.54f, 0.5f, 0.72f, 0.75f, 0.9f, 1f, 0.99f },
+                    channelMixer = new[] { 0.25f, 0.67f, 0f, -0.13f, 1.19f, -0.04f, -0.1f, 0.67f, 0.45f },
+                    curveRed = new[] { 0f, 0f, 0.25f, 0.08f, 0.5f, 0.18f, 0.75f, 0.69f, 1f, 0.99f },
+                    curveGreen = new[] { 0f, 0.12f, 0.25f, 0.34f, 0.5f, 0.52f, 0.75f, 0.78f, 1f, 1f },
+                    curveBlue = new[] { 0f, 0.28f, 0.25f, 0.55f, 0.5f, 0.73f, 0.75f, 0.92f, 1f, 1f },
                 },
                 new PhotoFilterPreset
                 {
@@ -492,10 +492,10 @@ namespace LightGreen.Presets
                 {
                     // Airy pastel print: lifted shadows, bright warm pastel midtones, vivid soft colour.
                     name = "Soft Pastel",
-                    channelMixer = new[] { 0.98f, -0.05f, -0.28f, -0.09f, 1.15f, -0.18f, -0.13f, -0.11f, 1.19f },
+                    channelMixer = new[] { 0.98f, -0.05f, -0.28f, -0.09f, 1.15f, -0.18f, -0.14f, -0.12f, 1.22f },
                     curveRed = new[] { 0f, 0.2f, 0.25f, 0.56f, 0.5f, 0.79f, 0.75f, 0.99f, 1f, 0.99f },
                     curveGreen = new[] { 0f, 0.07f, 0.25f, 0.42f, 0.5f, 0.61f, 0.75f, 0.81f, 1f, 0.99f },
-                    curveBlue = new[] { 0f, 0.13f, 0.25f, 0.4f, 0.5f, 0.59f, 0.75f, 0.77f, 1f, 1f },
+                    curveBlue = new[] { 0f, 0.13f, 0.25f, 0.4f, 0.5f, 0.59f, 0.75f, 0.76f, 1f, 0.99f },
                 },
 
                 // Colour blindness, roughly as it looks with no red cones, no green cones, or no blue cones
