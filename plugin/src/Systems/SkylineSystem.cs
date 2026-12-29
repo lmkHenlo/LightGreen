@@ -238,10 +238,15 @@ namespace LightGreen.Systems
 
         private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
         {
-            if (PassGuard.Broken || !_active || _renderPass == null || camera == null || camera.cameraType != CameraType.Game)
+            if (PassGuard.Broken || !_active || _renderPass == null || camera == null)
                 return;
-            Camera main = GameManager.Camera;
-            if (main != null && camera != main) return;
+            bool isRefl = PlanarReflections.IsReflectionCamera(camera);
+            if (!isRefl)
+            {
+                if (camera.cameraType != CameraType.Game) return;
+                Camera main = GameManager.Camera;
+                if (main != null && camera != main) return;
+            }
             try
             {
                 UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
@@ -617,6 +622,10 @@ namespace LightGreen.Systems
             internal Mesh FrontMesh;
             internal Material FrontMat;
             internal Matrix4x4 FrontMatrix;
+            internal bool UseCustomProjection;
+            internal Matrix4x4 ViewMatrix;
+            internal Matrix4x4 SkyProjection;
+            internal Matrix4x4 OriginalProjection;
         }
 
         /// <summary>
@@ -641,7 +650,9 @@ namespace LightGreen.Systems
                 try
                 {
                     UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
-                    if (cameraData.cameraType != CameraType.Game || cameraData.camera == null) return;
+                    if (cameraData.camera == null) return;
+                    bool isRefl = PlanarReflections.IsReflectionCamera(cameraData.camera);
+                    if (!isRefl && cameraData.cameraType != CameraType.Game) return;
                     UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
                     if (!resourceData.activeColorTexture.IsValid() || !resourceData.activeDepthTexture.IsValid())
                         return;
@@ -657,6 +668,13 @@ namespace LightGreen.Systems
                         data.BackMat = _owner._backMat;
                         data.BackMatrix = Matrix4x4.TRS(camPos, Quaternion.identity, new Vector3(r, r, r));
                         data.DrawFront = drawFront;
+                        data.UseCustomProjection = isRefl;
+                        if (isRefl)
+                        {
+                            data.ViewMatrix = cameraData.GetViewMatrix();
+                            data.SkyProjection = PlanarReflections.NonObliqueProjection;
+                            data.OriginalProjection = cameraData.GetProjectionMatrix();
+                        }
                         if (drawFront)
                         {
                             float rf = r * 0.999f;
@@ -678,6 +696,7 @@ namespace LightGreen.Systems
                             if (disableLinear) context.cmd.SetKeyword(FogLinearKeyword, false);
                             else if (disableExp) context.cmd.SetKeyword(FogExpKeyword, false);
                             else if (disableExp2) context.cmd.SetKeyword(FogExp2Keyword, false);
+                            if (d.UseCustomProjection) context.cmd.SetViewProjectionMatrices(d.ViewMatrix, d.SkyProjection);
                             try
                             {
                                 context.cmd.DrawMesh(d.BackMesh, d.BackMatrix, d.BackMat, 0, 0);
@@ -685,6 +704,7 @@ namespace LightGreen.Systems
                             }
                             finally
                             {
+                                if (d.UseCustomProjection) context.cmd.SetViewProjectionMatrices(d.ViewMatrix, d.OriginalProjection);
                                 if (disableLinear) context.cmd.SetKeyword(FogLinearKeyword, true);
                                 else if (disableExp) context.cmd.SetKeyword(FogExpKeyword, true);
                                 else if (disableExp2) context.cmd.SetKeyword(FogExp2Keyword, true);

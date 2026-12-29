@@ -52,6 +52,7 @@ namespace LightGreen
         private readonly FeatureHost _features = new FeatureHost();
         private readonly EnvironmentController _environment = new EnvironmentController();
         private SkylineSystem _skyline;
+        private PlanarReflections _planarReflections;
         private readonly SunShadows _shadows = new SunShadows();
         private readonly GrassToggle _grass = new GrassToggle();
         private AmbientOcclusion _occlusion;
@@ -137,6 +138,8 @@ namespace LightGreen
             _features.Add(_volumes);
             var materials = new MaterialTuner(_environment);
             _features.Add(materials);
+            _planarReflections = new PlanarReflections(materials);
+            _features.Add(_planarReflections);
             _features.Add(_shadows);
             // GrassToggle runs before AmbientOcclusion so AO knows this frame whether grass is hidden.
             _features.Add(_grass);
@@ -161,6 +164,7 @@ namespace LightGreen
             _features.Add(_tireTracks);
 
             EffectLights.ApplyPatches(_harmony, Log);
+            PlanarReflections.ApplyPatches(_harmony, Log);
             new PatchModule(typeof(LightningLights.StrikePatch), "Hook: Lightning strikes").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.StepPatch), "Hook: Footsteps").TryApply(_harmony, Log);
             new PatchModule(typeof(Footprints.EffectPatch), "Hook: Footprint effects").TryApply(_harmony, Log);
@@ -202,6 +206,7 @@ namespace LightGreen
             };
             GameEvents.GraphicsSettingsApplied += _shadows.OnGameApplied;
             GameEvents.GraphicsSettingsApplied += _lightPool.OnGraphicsSettingsApplied;
+            GameEvents.GraphicsSettingsApplied += _planarReflections.OnGraphicsSettingsApplied;
             PresetStore.Reloaded += _environment.OnPresetsReloaded;
             _onTimeChanged = (_, __) => Notify("time", $"Time of day: {Settings.Time.Value}");
             _onSkyChanged = (_, __) => Notify("skyline", $"Skyline: {Settings.Skyline.Value}");
@@ -896,6 +901,7 @@ namespace LightGreen
             _features.RestoreAll();
             _volumes?.Destroy();
             _skyline?.Destroy();
+            _planarReflections?.Destroy();
             _filter.Destroy();
             _occlusion?.Destroy();
             _effectLights?.Destroy();
@@ -911,6 +917,7 @@ namespace LightGreen
             _harmony?.UnpatchSelf();
             GameEvents.GraphicsSettingsApplied -= _shadows.OnGameApplied;
             GameEvents.GraphicsSettingsApplied -= _lightPool.OnGraphicsSettingsApplied;
+            if (_planarReflections != null) GameEvents.GraphicsSettingsApplied -= _planarReflections.OnGraphicsSettingsApplied;
             GameEvents.Unhook();
             PresetStore.Shutdown();
             FilterStore.Shutdown();
@@ -924,6 +931,7 @@ namespace LightGreen
             GrassToggle.ResetStatics();
             TireTracks.ResetStatics();
             FallingWeather.ResetStatics();
+            PlanarReflections.ResetStatics();
             GameFlashes.Reset();
             GameWind.Reset();
             Vr.Reset();
