@@ -63,6 +63,7 @@ namespace LightGreen.Tests
             CheckpointScreenReadability();
             HiddenMetadataFileFilter();
             FolderGuideFiles();
+            PlanarWaterReflectionMath();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1526,6 +1527,130 @@ namespace LightGreen.Tests
                 "Skyline folder guide recommends Poly Haven and ambientCG with links");
             Check(skyGuide.Contains("2:1") && skyGuide.Contains("4:1") && skyGuide.Contains("128 MB") && skyGuide.Contains("16K"),
                 "Skyline folder guide covers 2:1/4:1 aspect ratios, 128 MB limit, and 16K support");
+        }
+
+        private static void PlanarWaterReflectionMath()
+        {
+            // Quality & VR tier resolution + screen clamping.
+            PlanarQualitySpec qOff = PlanarReflectionMath.ResolveQuality(0, vr: false, 1920, 1080);
+            PlanarQualitySpec qLow = PlanarReflectionMath.ResolveQuality(1, vr: false, 1920, 1080);
+            PlanarQualitySpec qMed = PlanarReflectionMath.ResolveQuality(2, vr: false, 1921, 1081);
+            PlanarQualitySpec qHigh = PlanarReflectionMath.ResolveQuality(3, vr: false, 1920, 1080);
+            PlanarQualitySpec qVr = PlanarReflectionMath.ResolveQuality(3, vr: true, 1920, 1080);
+            PlanarQualitySpec qTiny = PlanarReflectionMath.ResolveQuality(2, vr: false, 0, -10, maxTextureSize: 8192);
+            PlanarQualitySpec qHuge = PlanarReflectionMath.ResolveQuality(3, vr: false, 20000, 12000, maxTextureSize: 8192);
+
+            Check(!qOff.Enabled && qOff.MaxPlanarGroups == 0, "Quality Off disables planar cameras");
+            Check(qLow.Enabled && qLow.Downscale == 4 && qLow.MaxPlanarGroups == 1 && !qLow.RenderShadows && qLow.Width == 480 && qLow.Height == 270,
+                "Quality Low resolves to quarter-res, 1 plane, no reflection shadows");
+            Check(qMed.Enabled && qMed.Downscale == 2 && qMed.MaxPlanarGroups == 2 && !qMed.RenderShadows && qMed.Width == 961 && qMed.Height == 541,
+                "Quality Medium resolves to half-res (ceil rounding matching ValidateRenderTexture), 2 planes, no shadows");
+            Check(qHigh.Enabled && qHigh.Downscale == 1 && qHigh.MaxPlanarGroups == 2 && qHigh.RenderShadows && qHigh.Width == 1920 && qHigh.Height == 1080,
+                "Quality High resolves to full-res, 2 planes, shadows enabled");
+            Check(!qVr.Enabled && qVr.MaxPlanarGroups == 0, "VR forces planar reflection cameras off even on High");
+            Check(qTiny.Width == 1 && qTiny.Height == 1 && qHuge.Width == 8192 && qHuge.Height == 8192,
+                "Degenerate and oversized screen dimensions clamp safely to [1, maxTextureSize]");
+
+            // Horizontal reflection matrix properties.
+            Matrix4x4 r = PlanarReflectionMath.BuildHorizontalReflectionMatrix(5f);
+            Matrix4x4 rr = r * r;
+            bool isIdentity = true;
+            for (int row = 0; row < 4; row++)
+                for (int col = 0; col < 4; col++)
+                    if (!Near(rr[row, col], row == col ? 1f : 0f)) isIdentity = false;
+            float det = r.m00 * r.m11 * r.m22 * r.m33;
+            Check(isIdentity && Near(det, -1f) && Near(r.m11, -1f) && Near(r.m13, 10f),
+                "Reflection matrix is an involution (R^2 = I) with determinant -1");
+
+            Vector3 onPlane = r.MultiplyPoint3x4(new Vector3(3f, 5f, -2f));
+            Vector3 abovePlane = r.MultiplyPoint3x4(new Vector3(3f, 8f, -2f));
+            Vector3 mirrored = PlanarReflectionMath.MirrorPosition(new Vector3(1f, 8f, -4f), 5f);
+            Check(Near(onPlane.x, 3f) && Near(onPlane.y, 5f) && Near(onPlane.z, -2f), "Points on y=H stay fixed");
+            Check(Near(abovePlane.x, 3f) && Near(abovePlane.y, 2f) && Near(abovePlane.z, -2f), "Points above y=H mirror across y=H");
+            Check(Near(mirrored.x, 1f) && Near(mirrored.y, 2f) && Near(mirrored.z, -4f), "MirrorPosition reflects Y across y=H");
+
+            // Oblique clip plane + grazing / below-plane guards (pure managed translation matrix: no Unity ECalls).
+            Matrix4x4 camView = Matrix4x4.identity;
+            camView.m03 = 0f;
+            camView.m13 = -10f;
+            camView.m23 = 10f;
+            Matrix4x4 view = camView * r;
+            Check(!PlanarReflectionMath.TryCalculateObliqueClipPlane(view, planeY: 10f, cameraY: 10f, clipOffset: 0.05f, out _),
+                "Oblique clip plane skips when cameraY == planeY");
+            Check(!PlanarReflectionMath.TryCalculateObliqueClipPlane(view, planeY: 10f, cameraY: 10.03f, clipOffset: 0.05f, out _),
+                "Oblique clip plane skips within 0.05 m grazing clearance");
+            Check(PlanarReflectionMath.TryCalculateObliqueClipPlane(view, planeY: 2f, cameraY: 10f, clipOffset: 0.05f, out Vector4 clip),
+                "Oblique clip plane succeeds when camera is comfortably above water");
+            float normLen = Mathf.Sqrt(clip.x * clip.x + clip.y * clip.y + clip.z * clip.z);
+            Check(Mathf.Abs(normLen - 1f) < 1e-4f && !float.IsNaN(clip.w) && !float.IsInfinity(clip.w),
+                "Oblique clip plane has unit normal and finite offset");
+
+            // Elevation clustering, priority scoring, planar top-slice vs SSPR bottom-slice partitioning.
+            var candidates = new List<PlaneCandidate>
+            {
+                new PlaneCandidate { Height = 0.0f, BoundsCenter = new Vector3(0f, 0f, 10f), BoundsSize = new Vector3(40f, 1f, 40f), Visible = true },  // big ocean (score high)
+                new PlaneCandidate { Height = 0.15f, BoundsCenter = new Vector3(15f, 0.15f, 12f), BoundsSize = new Vector3(10f, 1f, 10f), Visible = true }, // coplanar within 0.25m
+                new PlaneCandidate { Height = 4.0f, BoundsCenter = new Vector3(0f, 4f, 15f), BoundsSize = new Vector3(12f, 1f, 12f), Visible = true },  // mid pond
+                new PlaneCandidate { Height = 9.0f, BoundsCenter = new Vector3(0f, 9f, 50f), BoundsSize = new Vector3(6f, 1f, 6f), Visible = true },    // far overflow pond
+                new PlaneCandidate { Height = 15.0f, BoundsCenter = new Vector3(0f, 15f, 10f), BoundsSize = new Vector3(20f, 1f, 20f), Visible = true }, // above camera -> -1
+                new PlaneCandidate { Height = 1.0f, BoundsCenter = new Vector3(0f, 1f, -50f), BoundsSize = new Vector3(20f, 1f, 20f), Visible = false }, // culled -> -1
+            };
+            var slots = new List<PlanarSlot>();
+            var assigned = new int[candidates.Count];
+            PlanarReflectionMath.GroupAndAssignSlices(
+                candidates, new Vector3(0f, 12f, 0f), maxPlanarGroups: 2, allowSsprOverflow: true,
+                totalSlices: 32, elevationTolerance: 0.25f, slots, assigned, out int ssprCount);
+
+            Check(slots.Count == 2 && slots[0].SliceIndex == 31 && slots[1].SliceIndex == 30,
+                "Top 2 elevation groups take planar slices 31 and 30");
+            Check(assigned[0] == 31 && assigned[1] == 31,
+                "Coplanar planes within 0.25 m share planar slice 31");
+            Check(assigned[2] == 30 && assigned[3] == 0 && ssprCount == 1,
+                "Second elevation takes slice 30 and third overflows cleanly to SSPR slice 0");
+            Check(assigned[4] == -1 && assigned[5] == -1,
+                "Above-camera and frustum-culled planes always receive slice -1");
+
+            // Overflow policy when in-game SSR is Off.
+            PlanarReflectionMath.GroupAndAssignSlices(
+                candidates, new Vector3(0f, 12f, 0f), maxPlanarGroups: 2, allowSsprOverflow: false,
+                totalSlices: 32, elevationTolerance: 0.25f, slots, assigned, out int ssprOffCount);
+            Check(ssprOffCount == 0 && assigned[3] == -1 && assigned[0] == 31 && assigned[2] == 30,
+                "When in-game SSR is Off, overflow planes receive -1 and SSPR dispatch count is 0");
+
+            // 40 distinct visible elevations never overflow 32 slices or collide with planar slices 31/30.
+            var many = new List<PlaneCandidate>(40);
+            for (int i = 0; i < 40; i++)
+                many.Add(new PlaneCandidate { Height = i * 1.0f, BoundsCenter = new Vector3(0f, i, 20f + i), BoundsSize = new Vector3(5f, 1f, 5f), Visible = true });
+            var manyAssigned = new int[40];
+            PlanarReflectionMath.GroupAndAssignSlices(
+                many, new Vector3(0f, 100f, 0f), maxPlanarGroups: 2, allowSsprOverflow: true,
+                totalSlices: 32, elevationTolerance: 0.25f, slots, manyAssigned, out int manySspr);
+            int negCount = 0;
+            bool validRange = true;
+            for (int i = 0; i < manyAssigned.Length; i++)
+            {
+                int s = manyAssigned[i];
+                if (s == -1) negCount++;
+                else if (s < 0 || s >= 32) validRange = false;
+            }
+            Check(slots.Count == 2 && manySspr == 30 && negCount == 8 && validRange,
+                "40 visible elevations cap cleanly at 2 planar (31..30) + 30 SSPR (0..29) and -1 for the rest");
+
+            // _ReflectionFade strength curve under Off vs Active planar modes.
+            Check(Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 1f, planarActive: false), 0.25f),
+                "Planar Off at strength 1 preserves stock _ReflectionFade verbatim");
+            Check(Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 0f, planarActive: false), 0f) &&
+                  Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 2f, planarActive: false), 0.90f),
+                "Planar Off scales smoothly from 0 to 0.90 across strength 0..2");
+            Check(Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 0f, planarActive: true), 0.25f) &&
+                  Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 1f, planarActive: true), 0.55f) &&
+                  Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 2f, planarActive: true), 0.90f),
+                "Planar On lifts default strength 1 to 0.55, with 0 = stock and 2 = 0.90");
+            float nanFade = PlanarReflectionMath.ComputeReflectionFade(0.25f, float.NaN, planarActive: true);
+            float hiFade = PlanarReflectionMath.ComputeReflectionFade(0.25f, 99f, planarActive: true);
+            float loFade = PlanarReflectionMath.ComputeReflectionFade(0.25f, -5f, planarActive: false);
+            Check(!float.IsNaN(nanFade) && nanFade >= 0f && nanFade <= 1f && Near(hiFade, 0.90f) && Near(loFade, 0f),
+                "Invalid/out-of-range WaterReflectionStrength clamps safely");
         }
     }
 }
