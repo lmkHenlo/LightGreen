@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
 ### Added
 
 - **21 new built-in photo filters (`DefaultFilters` v5, 48 built-ins total):** expanded `LightGreen.filters.json` with original parametric film, cinema, monochrome, cross-process, and mood presets (`Silver Matte`, `Selenium`, `Cinema Print`, `Cinema Teal`, `Silver Cinema`, `Moody Print`, `Velvet Slide`, `Vivid Slide`, `Retro Negative`, `Warm Portrait`, `Archival Slide`, `Vintage 90s`, `Peel Instant`, `Autochrome`, `Golden Hour Soft`, `Golden Hour Deep`, `Twilight Violet`, `Emerald Shade`, `Cross Emerald`, `Cross Aqua`, `Soft Pastel`), ordered cleanly by visual family for flat `F11` cycling while preserving all 27 existing filter names verbatim. Existing `LightGreen.filters.json` files back up and upgrade automatically on launch.
@@ -272,7 +274,8 @@ The first release.
 - **F8** switches LightGreen off and on to compare with the game's own look (`Keys.ToggleKey`), and `General.Enabled` turns it off entirely.
 - The settings file is reloaded within a second of being saved.
 
-[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/lmkHenlo/LightGreen/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/lmkHenlo/LightGreen/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/lmkHenlo/LightGreen/compare/v0.5.1...v0.5.2

@@ -38,7 +38,7 @@ namespace LightGreen
     {
         public const string Guid = "com.lightgreen";
         public const string Name = "LightGreen";
-        public const string Version = "0.6.0";
+        public const string Version = "0.6.1";
 
         /// <summary>
         /// The Unity version of the game build LightGreen is made for (Super Battle Golf 1.5.1-868). A different

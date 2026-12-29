@@ -4,20 +4,20 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-Version 0.6.0, tested on Super Battle Golf 1.5.1-868 with BepInEx 5.4.23.5.
+Version 0.6.1, tested on Super Battle Golf 1.5.1-868 with BepInEx 5.4.23.5.
 
 LightGreen changes how the game looks for you, using the game's own shaders and effects so it keeps the bright cel-shaded style:
 
 - **Time of day.** **F9** steps through Dawn, Morning, Noon, Golden hour, Sunset, Blue hour and Night, and back to the hole's own. The sun moves, and the sky, light, haze and water follow, blending over a few seconds. Only you see it.
 - **Custom 2D skylines.** Optional custom equirectangular sky domes (`Off` by default): drop any 2:1 full-sphere or 4:1 upper-hemisphere `.jpg`/`.png` panorama into `BepInEx/config/LightGreen.skies/` and press **I** (**Shift+I** reverses) to crossfade smoothly between your installed skylines and the vanilla sky.
 - **Colour and atmosphere.** Each biome gets its own slight colour grading, distant terrain fades toward the horizon colour, and shadows lean toward the biome's hue: cool in Snow, warm in Desert. Players and their cosmetics keep their colours.
-- **Water, ice and shadows.** Sun highlights on water that follow the time of day, more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
+- **Water, ice and shadows.** Sun highlights on water that follow the time of day, fixed vanilla water reflections (no more reflection swapping when panning across water), optional true mirrored planar water reflections (`[8. Quality] WaterReflectionQuality`), more sparkle on snow, and sharper sun shadows (at least 4096 px) that reach further: out to 200 m when the game's own distance is shorter.
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
 - **Light from effects.** Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item boxes (at twilight/night) light their surroundings (the biggest nearby explosions with shadows); fireballs, trails, burning players, shields, railgun charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights, tail lights and brake lights carry moving lights. The Thunderstorm item's strikes light where they land and flicker.
 - **Night.** A moon where the moonlight comes from, and brighter stars (`[6. Lighting & Night] Stars`) that come out late at dusk. Balls glow evenly, your own the brightest. On City holes made dark with F9, building windows and vehicle lights glow, lampposts light the street, bright lights bloom, and the horizon has a faint warm glow.
 - **Weather & trails.** Footprints on snow, sand, dirt paths and volcanic ash/lava roads last longer (45 seconds) and show as surface-matched shadow dents; golf cart tire tracks (20 seconds) linger longer too, and explosion scorch marks match vanilla by default (5 seconds; adjustable up to 180). Rain, cartoon rain or snow (off by default; **F10** steps clear, rain, cartoon rain, snow): rain brings streaks, splashes and a grey overcast sky with thicker cloud; cartoon rain brings bold white streaks and a soft blue mist; snow brings soft, round cartoon flakes, a few big ones drifting past the camera, a bright, pale blue sky and slightly colder colours.
 - **Lens effects.** A lens flare toward a low sun, a miniature (tilt-shift) look for the hole overview flyover, and depth of field in photo mode. Vignette and chromatic aberration are there too, off by default.
-- **Photo filters.** Mono, Sepia, Faded Film, Teal & Orange, Toy Camera and more, stepped through with **F11**, on top of the rest of the look. Your own `.cube` LUTs work too. The HUD isn't filtered.
+- **Photo filters.** 48 built-in photo filters (monochrome, film, cinema, golden hour, cross-process, creative and colour-blindness looks), stepped through with **F11**, on top of the rest of the look. Your own `.cube` LUTs work too. The HUD isn't filtered.
 - **HUD sizes.** Each part of the HUD (progress bar, wind, markers, item bar, power meter, chat, scoreboard, name tags and more) has its own size from 0 (hidden) to 100 %.
 - **F8** steps between LightGreen on, HUD only, off, on with no HUD, and off with no HUD (**Shift+F8** goes back).
 
@@ -220,7 +220,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, which you can edit 
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, explosions, lightning and City lampposts give no light; everything else still works.
 - **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `WaterReflectionQuality` also steps down to `Off` (fixed built-in SSPR only), `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, camera flash lights (`EffectLights`) soften too, `SunShadowResolution` / `SunShadowDistance` overrides cap at `2048 px` / `150 m` (`0` keeps vanilla), and dynamic lighting caps at `12` concurrent lights with additional-light shadows disabled.
-- **Frame rate.** Ambient occlusion and the sharper shadows cost some frames per second. If yours drops, try `[8. Quality] AmbientOcclusionQuality = Low`, `[8. Quality] SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
+- **Frame rate.** Ambient occlusion, sharper shadows and planar water reflections cost some frames per second. If yours drops, try `[8. Quality] AmbientOcclusionQuality = Low`, `[8. Quality] WaterReflectionQuality = Off` or `Low`, `[8. Quality] SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
 - **The time of day is only yours:** other players see the hole as the game has it.
 - **The weather is off by default.** It's only a look; rain could be mistaken for the Thunderstorm item, and the big snowflakes near the camera can briefly hide the ball. Only one falls at a time, and nothing settles on the ground.
 - **Removing the mod** is safe: nothing it changes is saved, and the game looks as it did the next time it starts.
