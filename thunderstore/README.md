@@ -93,6 +93,7 @@ Rain = 1
 | `[4. Weather & Trails]` `ScorchMax` | `60` | How many extended explosion decals can stay on the ground at once, from 10 to 300; past it the oldest fade out. |
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, from 0 to 120 seconds (0 keeps the game's ~2 s). |
 | `[5. World & Lens]` `*` | `1` | How strong each effect is: 0 off, 1 as tuned, 2 double, each up to its own most (below). `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
+| `[5. World & Lens]` `WaterReflectionStrength` | `1` | Water reflection visibility, from 0 to 2 (0 subtle/vanilla, 1 balanced, 2 near-mirror). At 1 with `WaterReflectionQuality = Off`, leaves vanilla reflection visibility unchanged. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
 | `[5. World & Lens]` `Skyline` | `Off` | Custom 2D skyline: `Off` (vanilla sky) or any 2:1 / 4:1 equirectangular `.jpg`/`.png` dropped into `BepInEx/config/LightGreen.skies/` (up to 128 MB and 16K). |
 | `[5. World & Lens]` `SkylineExposure` | `1` | Brightness multiplier for custom 2D skylines, from 0.5 to 1.5. |
@@ -106,6 +107,7 @@ Rain = 1
 | `[8. Quality]` `SunShadowDistance` | `200` | How far (0–500 m) the sun casts shadows; 0 keeps the game's. Never shorter than the game's own. |
 | `[8. Quality]` `SunShadowCascades` | `4` | Sun shadow cascades (0–4; 0 keeps the game's). Higher keeps close shadows sharper at long shadow distances. |
 | `[8. Quality]` `AmbientOcclusionQuality` | `Medium` | `Low` (lightweight SSAO, fastest), `Medium` (half-res GTAO) or `High` (full-res GTAO). |
+| `[8. Quality]` `WaterReflectionQuality` | `Off` | True mirrored planar water reflections: `Off` (fixes vanilla SSPR slice-swapping and leaks only), `Low` (quarter-res, 1 plane), `Medium` (half-res, up to 2 planes) or `High` (full-res with shadows, up to 2 planes). Always `Off` in VR. |
 
 Each effect goes up to its own most: where turning it up further stops making a difference, or where it starts to look broken, flash too hard or cost too much. A higher value is lowered to the most.
 
@@ -196,7 +198,7 @@ The filters are in `BepInEx/config/LightGreen.filters.json`, which you can edit 
 ## Notes
 
 - **Lights need the game's Dynamic Lighting setting** (Settings > Graphics), which is on by default. With it off, explosions, lightning and City lampposts give no light; everything else still works.
-- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, camera flash lights (`EffectLights`) soften too, `SunShadowResolution` / `SunShadowDistance` overrides cap at `2048 px` / `150 m` (`0` keeps vanilla), and dynamic lighting caps at `12` concurrent lights with additional-light shadows disabled.
+- **VR:** screen-space effects (`LensFlare`, `TiltShift`, `PhotoDepthOfField`, `Vignette`, `ChromaticAberration`, `AmbientOcclusion`, and photo-filter vignette, lens distortion and colour fringes) turn off automatically in VR. `WaterReflectionQuality` also steps down to `Off` (fixed built-in SSPR only), `IceGlints` is halved, `Lightning` is a single gentle pulse at half brightness, camera flash lights (`EffectLights`) soften too, `SunShadowResolution` / `SunShadowDistance` overrides cap at `2048 px` / `150 m` (`0` keeps vanilla), and dynamic lighting caps at `12` concurrent lights with additional-light shadows disabled.
 - **Frame rate.** Ambient occlusion and the sharper shadows cost some frames per second. If yours drops, try `[8. Quality] AmbientOcclusionQuality = Low`, `[8. Quality] SunShadowResolution = 0` with a lower Shadow quality in the game's graphics settings, or turning effects down.
 - **The time of day is only yours:** other players see the hole as the game has it.
 - **The weather is off by default.** It's only a look; rain could be mistaken for the Thunderstorm item, and the big snowflakes near the camera can briefly hide the ball. Only one falls at a time, and nothing settles on the ground.
