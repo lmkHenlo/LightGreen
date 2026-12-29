@@ -10,6 +10,9 @@ namespace LightGreen
     /// <summary>Ambient occlusion cost and detail ([8. Quality] AmbientOcclusionQuality).</summary>
     internal enum AOQuality { Low, Medium, High }
 
+    /// <summary>Planar water reflection quality ([8. Quality] WaterReflectionQuality).</summary>
+    internal enum WaterReflectionQuality { Off, Low, Medium, High }
+
     /// <summary>Where LightGreen's short messages go ([1. General] Notices).</summary>
     internal enum NoticeTarget { Chat, Screen, Off }
 
@@ -68,6 +71,7 @@ namespace LightGreen
         internal static ConfigEntry<float> ColorGrading;
         internal static ConfigEntry<float> DistanceHaze;
         internal static ConfigEntry<float> WaterTuning;
+        internal static ConfigEntry<float> WaterReflectionStrength;
         internal static ConfigEntry<float> IceGlints;
         internal static ConfigEntry<float> LensFlare;
         internal static ConfigEntry<float> TiltShift;
@@ -93,6 +97,7 @@ namespace LightGreen
         internal static ConfigEntry<float> SunShadowDistance;
         internal static ConfigEntry<int> SunShadowCascades;
         internal static ConfigEntry<AOQuality> AmbientOcclusionQuality;
+        internal static ConfigEntry<WaterReflectionQuality> WaterReflectionQuality;
 
         /// <summary>Each HUD group's size in percent, indexed by <see cref="HudPart"/>.</summary>
         internal static ConfigEntry<int>[] Hud;
@@ -230,6 +235,9 @@ namespace LightGreen
                     "Blend distant terrain toward the horizon color.");
                 WaterTuning = Effect(m, SecWorldLens, "WaterTuning", 1f, 3f,
                     "Sun highlights on water and water colors that follow the time of day.");
+                WaterReflectionStrength = m.Bind(SecWorldLens, "WaterReflectionStrength", 1f, new ConfigDescription(
+                    "Water reflection visibility (0 = subtle/vanilla, 1 = balanced, 2 = near-mirror). Leaves vanilla reflections unchanged when WaterReflectionQuality is Off at 1.",
+                    new AcceptableValueRange<float>(0f, 2f)), null);
                 IceGlints = Effect(m, SecWorldLens, "IceGlints", 1f, 3f,
                     "Sparkle on snow terrain (halved in VR).");
                 LensFlare = Effect(m, SecWorldLens, "LensFlare", 1f, 4f,
@@ -291,6 +299,9 @@ namespace LightGreen
                 AmbientOcclusionQuality = m.Bind(SecQuality, "AmbientOcclusionQuality", AOQuality.Medium,
                     "Ambient occlusion mode/resolution: Low = SSAO (fastest), Medium = half-res GTAO, High = full-res GTAO.",
                     "Quality");
+                WaterReflectionQuality = m.Bind(SecQuality, "WaterReflectionQuality", LightGreen.WaterReflectionQuality.Off,
+                    "True mirrored planar water reflections: Off = fixed built-in SSPR only, Low = quarter-res (1 plane), Medium = half-res (up to 2 planes), High = full-res with shadows (up to 2 planes). Always Off in VR.",
+                    null);
 
                 // 9. HUD
                 var parts = (HudPart[])Enum.GetValues(typeof(HudPart));

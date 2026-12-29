@@ -29,6 +29,7 @@ namespace LightGreen.Systems
         private static readonly int SpecularId = MaterialEdits.RegisterProperty("_SpecularColor");
         private static readonly int ColorId = MaterialEdits.RegisterProperty("_Color");
         private static readonly int FresnelId = MaterialEdits.RegisterProperty("_FresnelColor");
+        private static readonly int ReflectionFadeId = MaterialEdits.RegisterProperty("_ReflectionFade");
         private static readonly int GlitterId = MaterialEdits.RegisterProperty("_GlitterStrength");
         private static readonly int ScreenColorAId = MaterialEdits.RegisterProperty("_Color_A");
         private static readonly int ScreenColorBId = MaterialEdits.RegisterProperty("_Color_B");
@@ -43,6 +44,9 @@ namespace LightGreen.Systems
         private readonly List<Material> _water = new List<Material>();
         private readonly List<Material> _terrain = new List<Material>();
         private readonly HashSet<int> _knownIds = new HashSet<int>();
+        private readonly HashSet<int> _waterMatIds = new HashSet<int>();
+        private readonly List<Renderer> _waterRenderers = new List<Renderer>();
+        private readonly HashSet<int> _waterRendererIds = new HashSet<int>();
         private readonly List<Material> _shared = new List<Material>();
         private readonly List<Terrain> _terrains = new List<Terrain>();
         private readonly ObjectSweep<Renderer> _sweep = new ObjectSweep<Renderer>();
@@ -69,6 +73,8 @@ namespace LightGreen.Systems
         internal bool HasSharedSweep => _sweep.Running || (_lastSweepEnd >= 0f && Time.unscaledTime - _lastSweepEnd < MaterialEdits.MaxScanDelay + 6f);
         /// <summary>Non-player toon materials discovered by the current map's sweeps (no strong refs to leaked player copies).</summary>
         internal IReadOnlyList<Material> DiscoveredWorldMaterials => _toon;
+        /// <summary>Non-lava Water 2.0 renderers discovered by the current map's sweeps, for planar reflection self-occlusion suppression.</summary>
+        internal IReadOnlyList<Renderer> WaterRenderers => _waterRenderers;
         /// <summary>Raised for each new material seen during a sweep so CityNight can reuse this sweep without a second one.</summary>
         internal Action<Material> OnMaterialSeen;
 
@@ -91,10 +97,14 @@ namespace LightGreen.Systems
             internal Color WaterTint;
             internal Color WaterFresnel;
             internal float WaterBlend;
+            internal float ReflectionStrength;
+            internal bool PlanarActive;
 
             internal bool Same(WaterValues o) =>
                 Close(Specular, o.Specular) && Close(WaterTint, o.WaterTint) && Close(WaterFresnel, o.WaterFresnel) &&
-                Mathf.Abs(WaterBlend - o.WaterBlend) < 1e-3f;
+                Mathf.Abs(WaterBlend - o.WaterBlend) < 1e-3f &&
+                Mathf.Abs(ReflectionStrength - o.ReflectionStrength) < 1e-3f &&
+                PlanarActive == o.PlanarActive;
         }
 
         private static bool Close(Color a, Color b) =>
@@ -164,6 +174,8 @@ namespace LightGreen.Systems
                 WaterTint = sunHue,
                 WaterFresnel = _env.HorizonColor,
                 WaterBlend = Mathf.Clamp01(time.waterTint * water),
+                ReflectionStrength = Settings.WaterReflectionStrength.Value,
+                PlanarActive = Settings.WaterReflectionQuality.Value != WaterReflectionQuality.Off && !Vr.IsRunning,
             };
             float darkness = Mathf.Clamp01(_env.SceneDarkness);
             bool toonDirty = _forceToon || !toonV.Same(_appliedToon);
@@ -246,6 +258,7 @@ namespace LightGreen.Systems
                 _toon.RemoveAll(m => m == null);
                 _water.RemoveAll(m => m == null);
                 _terrain.RemoveAll(m => m == null);
+                _waterRenderers.RemoveAll(r => r == null);
                 _sweepToon = 0;
                 _sweepWater = 0;
                 _sweep.Start(FindObjectsInactive.Include);
@@ -255,10 +268,17 @@ namespace LightGreen.Systems
             while (_sweep.Next(out Renderer r))
             {
                 r.GetSharedMaterials(_shared);
+                bool hasWater = false;
                 for (int i = 0; i < _shared.Count; i++)
                 {
                     Material m = _shared[i];
-                    if (m == null || (m.hideFlags & HideFlags.DontSave) != 0 || !_knownIds.Add(m.GetInstanceID())) continue;
+                    if (m == null || (m.hideFlags & HideFlags.DontSave) != 0) continue;
+                    int matId = m.GetInstanceID();
+                    if (!_knownIds.Add(matId))
+                    {
+                        if (_waterMatIds.Contains(matId)) hasWater = true;
+                        continue;
+                    }
                     OnMaterialSeen?.Invoke(m);
                     Shader s = m.shader;
                     if (s == null) continue;
@@ -276,9 +296,13 @@ namespace LightGreen.Systems
                     {
                         AdoptWater(m);
                         _water.Add(m);
+                        _waterMatIds.Add(matId);
                         _sweepWater++;
+                        hasWater = true;
                     }
                 }
+                if (hasWater && _waterRendererIds.Add(r.GetInstanceID()))
+                    _waterRenderers.Add(r);
             }
             _shared.Clear();
             if (!_sweep.EndFrame()) return;
@@ -335,6 +359,7 @@ namespace LightGreen.Systems
             _edits.AdoptColor(m, SpecularId);
             _edits.AdoptColor(m, ColorId);
             _edits.AdoptColor(m, FresnelId);
+            _edits.AdoptFloat(m, ReflectionFadeId);
         }
 
         // ---- Toon: shadow tint --------------------------------------------------------------------
@@ -410,6 +435,12 @@ namespace LightGreen.Systems
                 fresnel.a = stock.a;
                 _edits.SetColor(m, FresnelId, fresnel);
             }
+            if (m.HasProperty(ReflectionFadeId))
+            {
+                float stock = _edits.StockFloat(m, ReflectionFadeId);
+                float fade = PlanarReflectionMath.ComputeReflectionFade(stock, v.ReflectionStrength, v.PlanarActive);
+                _edits.SetFloat(m, ReflectionFadeId, fade);
+            }
         }
 
         // ---- Terrain glints ------------------------------------------------------------------------
@@ -464,7 +495,8 @@ namespace LightGreen.Systems
             _sweep.Stop();
             // Nothing changed and nothing held: the quick way out (this runs every frame off a hole). A sweep cut
             // short still starts again soon rather than at the next timed scan.
-            if (_edits.Count == 0 && _toon.Count == 0 && _water.Count == 0 && _terrain.Count == 0 && _knownIds.Count == 0)
+            if (_edits.Count == 0 && _toon.Count == 0 && _water.Count == 0 && _terrain.Count == 0 &&
+                _knownIds.Count == 0 && _waterRenderers.Count == 0)
             {
                 if (sweeping) Rescan();
                 return;
@@ -474,6 +506,9 @@ namespace LightGreen.Systems
             _water.Clear();
             _terrain.Clear();
             _knownIds.Clear();
+            _waterMatIds.Clear();
+            _waterRenderers.Clear();
+            _waterRendererIds.Clear();
             _appliedToon = default;
             _appliedWater = default;
             _appliedGlints = -1f;
