@@ -241,16 +241,12 @@ namespace LightGreen.Systems
             if (PassGuard.Broken || !_active || _renderPass == null || camera == null)
                 return;
             bool isRefl = PlanarReflections.IsReflectionCamera(camera);
-            if (!isRefl)
-            {
-                if (camera.cameraType != CameraType.Game) return;
-                Camera main = GameManager.Camera;
-                if (main != null && camera != main) return;
-            }
+            Camera main = GameManager.Camera;
+            if (!PlanarReflectionMath.ShouldRecordSkylineForCamera(isRefl, camera.cameraType, main != null, ReferenceEquals(camera, main)))
+                return;
             try
             {
-                UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
-                data?.scriptableRenderer?.EnqueuePass(_renderPass);
+                PlanarReflections.ResolveActiveRenderer(camera)?.EnqueuePass(_renderPass);
             }
             catch (Exception e)
             {
@@ -652,7 +648,10 @@ namespace LightGreen.Systems
                     UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
                     if (cameraData.camera == null) return;
                     bool isRefl = PlanarReflections.IsReflectionCamera(cameraData.camera);
-                    if (!isRefl && cameraData.cameraType != CameraType.Game) return;
+                    Camera main = GameManager.Camera;
+                    if (!PlanarReflectionMath.ShouldRecordSkylineForCamera(
+                            isRefl, cameraData.cameraType, main != null, ReferenceEquals(cameraData.camera, main)))
+                        return;
                     UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
                     if (!resourceData.activeColorTexture.IsValid() || !resourceData.activeDepthTexture.IsValid())
                         return;

@@ -315,7 +315,7 @@ namespace LightGreen.Systems
                                               profile.GeneralSettings.AmbientOcclusionMode == AOMode.GTAO &&
                                               profile.GTAOSettings.UseSimpleRejection;
                     if (!GpuPolicy.ShouldSkipHTraceObjectMotionPasses(_skipObjectMotion, useSimpleRejection,
-                            isGameCamera: cameraData.cameraType == CameraType.Game))
+                            isGameCamera: cameraData.cameraType == CameraType.Game && !PlanarReflections.IsReflectionCamera(cameraData.camera)))
                         return true;
                     UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
                     __instance.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Motion);

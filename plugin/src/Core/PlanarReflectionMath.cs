@@ -39,6 +39,14 @@ namespace LightGreen.Core
         internal float Height;
     }
 
+    /// <summary>Projection and render decision after preflighting oblique/base culling parameters.</summary>
+    internal enum PlanarProjectionAction
+    {
+        SkipRender,
+        UseBase,
+        UseOblique,
+    }
+
     /// <summary>
     /// Pure reflection matrix, oblique clip-plane, elevation clustering, slice partitioning, and water reflection
     /// fade rules kept free of Unity scene/URP state so every edge case is verified offline in <c>tests/Tests.cs</c>.
@@ -365,6 +373,51 @@ namespace LightGreen.Core
             float mid = Math.Max(stock, TunedPlanarFade);
             if (s <= 1f) return Mathf.Lerp(stock, mid, s);
             return Mathf.Lerp(mid, Math.Max(mid, MaxReflectionFade), s - 1f);
+        }
+
+        /// <summary>
+        /// Selects the reflection camera's <see cref="CameraType"/>. URP 17's <c>RenderSingleCameraInternal</c> only
+        /// reads <c>UniversalAdditionalCameraData</c> when <c>IsGameCamera(cam)</c> is true (<c>Game</c> or <c>VR</c>);
+        /// using <c>CameraType.Game</c> when SBG's clean Secondary Camera Renderer (index 1) exists ensures URP
+        /// executes Renderer 1, honours <c>renderShadows</c>/<c>renderPostProcessing = false</c>, and clears Renderer
+        /// 1's pass queue every render. When Renderer 1 is absent, <c>CameraType.Reflection</c> lets HTraceAO skip
+        /// the reflection camera on Renderer 0.
+        /// </summary>
+        internal static CameraType ResolveReflectionCameraType(bool hasSecondaryRenderer) =>
+            hasSecondaryRenderer ? CameraType.Game : CameraType.Reflection;
+
+        /// <summary>
+        /// Mirrors URP 17's <c>UniversalRenderPipeline.IsGameCamera</c>: only <c>Game</c> and <c>VR</c> cameras pass
+        /// <c>UniversalAdditionalCameraData</c> to <c>GetRenderer</c>; all other camera types execute
+        /// <c>UniversalRenderPipeline.asset.scriptableRenderer</c> (Renderer 0).
+        /// </summary>
+        internal static bool UsesAdditionalCameraDataRenderer(CameraType cameraType) =>
+            cameraType == CameraType.Game || cameraType == CameraType.VR;
+
+        /// <summary>
+        /// True when <c>SkylineRenderPass</c> should enqueue and record for the given camera: LightGreen's active
+        /// planar reflection camera or the main gameplay camera, never auxiliary <c>Game</c> cameras such as Driving
+        /// Range's TV camera.
+        /// </summary>
+        internal static bool ShouldRecordSkylineForCamera(
+            bool isReflectionCamera, CameraType cameraType, bool hasMainCamera, bool isMainCamera)
+        {
+            if (isReflectionCamera) return true;
+            if (cameraType != CameraType.Game) return false;
+            return !hasMainCamera || isMainCamera;
+        }
+
+        /// <summary>
+        /// Chooses whether to render with the oblique matrix, fall back to the non-oblique base matrix, or skip
+        /// <c>Camera.Render()</c> entirely when culling parameters would fail (preventing URP's early return from
+        /// leaving enqueued passes un-cleared in <c>m_ActiveRenderPassQueue</c>).
+        /// </summary>
+        internal static PlanarProjectionAction ResolvePlanarProjectionAction(
+            bool obliqueCalculated, bool obliqueFinite, bool obliqueCullable, bool baseCullable)
+        {
+            if (obliqueCalculated && obliqueFinite && obliqueCullable)
+                return PlanarProjectionAction.UseOblique;
+            return baseCullable ? PlanarProjectionAction.UseBase : PlanarProjectionAction.SkipRender;
         }
 
         private static float SquaredDistanceToBounds(Vector3 point, Vector3 center, Vector3 size)

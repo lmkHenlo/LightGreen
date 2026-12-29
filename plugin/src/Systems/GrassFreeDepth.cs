@@ -366,7 +366,7 @@ namespace LightGreen.Systems
         {
             var camera = frameData.Get<UniversalCameraData>();
             if (camera.cameraType != CameraType.Game || camera.renderType != CameraRenderType.Base ||
-                camera.camera == null || IsStereo(camera.camera))
+                camera.camera == null || IsStereo(camera.camera) || PlanarReflections.IsReflectionCamera(camera.camera))
                 return TextureHandle.nullHandle;
             if (_drawnCamera != null && _drawnCamera == camera.camera) return _drawn;
 

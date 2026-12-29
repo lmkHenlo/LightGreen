@@ -1790,6 +1790,42 @@ namespace LightGreen.Tests
             float loFade = PlanarReflectionMath.ComputeReflectionFade(0.25f, -5f, planarActive: false);
             Check(!float.IsNaN(nanFade) && nanFade >= 0f && nanFade <= 1f && Near(hiFade, 0.90f) && Near(loFade, 0f),
                 "Invalid/out-of-range WaterReflectionStrength clamps safely");
+
+            // URP 17 reflection camera type & renderer routing (prevents leaking passes onto unexecuted Renderer 1).
+            Check(PlanarReflectionMath.ResolveReflectionCameraType(hasSecondaryRenderer: true) == CameraType.Game,
+                "Secondary renderer uses CameraType.Game so URP honours UniversalAdditionalCameraData and clears Renderer 1");
+            Check(PlanarReflectionMath.ResolveReflectionCameraType(hasSecondaryRenderer: false) == CameraType.Reflection,
+                "Fallback without Secondary renderer uses CameraType.Reflection so HTraceAO skips it on Renderer 0");
+            Check(PlanarReflectionMath.UsesAdditionalCameraDataRenderer(CameraType.Game) &&
+                  PlanarReflectionMath.UsesAdditionalCameraDataRenderer(CameraType.VR) &&
+                  !PlanarReflectionMath.UsesAdditionalCameraDataRenderer(CameraType.Reflection) &&
+                  !PlanarReflectionMath.UsesAdditionalCameraDataRenderer(CameraType.Preview),
+                "Only Game and VR cameras execute UniversalAdditionalCameraData.scriptableRenderer in URP");
+
+            // Skyline camera guard: allow reflection camera and main game camera, reject auxiliary Game cameras (e.g. TV camera).
+            Check(PlanarReflectionMath.ShouldRecordSkylineForCamera(isReflectionCamera: true, CameraType.Game, hasMainCamera: true, isMainCamera: false),
+                "Skyline pass records for LightGreen's reflection camera even though it is not GameManager.Camera");
+            Check(PlanarReflectionMath.ShouldRecordSkylineForCamera(isReflectionCamera: true, CameraType.Reflection, hasMainCamera: true, isMainCamera: false),
+                "Skyline pass records for fallback Reflection camera");
+            Check(PlanarReflectionMath.ShouldRecordSkylineForCamera(isReflectionCamera: false, CameraType.Game, hasMainCamera: true, isMainCamera: true),
+                "Skyline pass records for main game camera");
+            Check(!PlanarReflectionMath.ShouldRecordSkylineForCamera(isReflectionCamera: false, CameraType.Game, hasMainCamera: true, isMainCamera: false),
+                "Skyline pass skips auxiliary Game cameras such as DrivingRangeStaticCamera");
+            Check(!PlanarReflectionMath.ShouldRecordSkylineForCamera(isReflectionCamera: false, CameraType.Reflection, hasMainCamera: false, isMainCamera: false),
+                "Skyline pass skips foreign non-Game cameras");
+
+            // Oblique culling preflight: avoid URP RenderSingleCamera early-return that leaves passes un-cleared.
+            Check(PlanarReflectionMath.ResolvePlanarProjectionAction(true, true, true, true) == PlanarProjectionAction.UseOblique,
+                "Valid finite cullable oblique projection is used");
+            Check(PlanarReflectionMath.ResolvePlanarProjectionAction(true, true, false, true) == PlanarProjectionAction.UseBase,
+                "Uncullable oblique projection falls back to cullable base projection");
+            Check(PlanarReflectionMath.ResolvePlanarProjectionAction(true, false, false, true) == PlanarProjectionAction.UseBase,
+                "Non-finite oblique projection falls back to cullable base projection");
+            Check(PlanarReflectionMath.ResolvePlanarProjectionAction(false, false, false, true) == PlanarProjectionAction.UseBase,
+                "Skipped oblique projection uses cullable base projection");
+            Check(PlanarReflectionMath.ResolvePlanarProjectionAction(true, true, false, false) == PlanarProjectionAction.SkipRender &&
+                  PlanarReflectionMath.ResolvePlanarProjectionAction(false, false, false, false) == PlanarProjectionAction.SkipRender,
+                "Uncullable base projection skips Render() so URP never abandons enqueued passes");
         }
     }
 }

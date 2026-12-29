@@ -19,8 +19,10 @@ namespace LightGreen.Systems
     /// planar reflections (<c>[8. Quality] WaterReflectionQuality</c>).
     ///
     /// <para>When planar reflections are active (never in VR), the top 1–2 visible water elevation groups render
-    /// through a lightweight mirrored <c>CameraType.Reflection</c> camera onto SBG's built-in clean
-    /// <c>Secondary Camera Renderer</c> (index 1, zero fullscreen features) during
+    /// through a lightweight mirrored reflection camera onto SBG's built-in clean <c>Secondary Camera Renderer</c>
+    /// (index 1, zero fullscreen features; <c>CameraType.Game</c> so URP 17 honours
+    /// <see cref="UniversalAdditionalCameraData"/> and clears Renderer 1's pass queue, falling back to
+    /// <c>CameraType.Reflection</c> on Renderer 0 if index 1 is absent) during
     /// <c>CameraModuleController.OnPostLateBUpdate</c> (outside SRP), into dedicated intermediate 2D render targets.
     /// A main-camera pass at <c>RenderPassEvent.BeforeRenderingTransparents</c> (after SSPR compute, before
     /// <c>Water 2.0</c>) copies those targets into top slices (<c>31</c>, <c>30</c>) of <c>_SSPRTexResult</c> with
@@ -150,6 +152,22 @@ namespace LightGreen.Systems
         {
             PlanarReflections inst = _activeInstance;
             return camera != null && inst != null && inst._renderingPlanar && ReferenceEquals(camera, inst._reflCamera);
+        }
+
+        /// <summary>
+        /// Returns the <see cref="ScriptableRenderer"/> that URP 17 will actually execute and clear for
+        /// <paramref name="camera"/>, matching <c>UniversalRenderPipeline.GetRenderer</c> so passes are never
+        /// enqueued onto an unexecuted renderer's <c>m_ActiveRenderPassQueue</c>.
+        /// </summary>
+        internal static ScriptableRenderer ResolveActiveRenderer(Camera camera)
+        {
+            if (camera == null) return null;
+            if (PlanarReflectionMath.UsesAdditionalCameraDataRenderer(camera.cameraType))
+            {
+                UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
+                if (data != null && data.scriptableRenderer != null) return data.scriptableRenderer;
+            }
+            return UniversalRenderPipeline.asset?.scriptableRenderer;
         }
 
         // ---- Harmony patches ----------------------------------------------------------------------
@@ -595,10 +613,11 @@ namespace LightGreen.Systems
                 }
                 _reflCamera = _reflCameraGo.AddComponent<Camera>();
                 _reflCamera.enabled = false;
-                _reflCamera.cameraType = CameraType.Reflection;
                 _reflCamera.allowHDR = true;
                 _reflCamera.allowMSAA = false;
                 _reflUrpData = _reflCamera.GetUniversalAdditionalCameraData();
+                _reflUrpData.renderType = CameraRenderType.Base;
+                _reflUrpData.allowXRRendering = false;
                 _reflUrpData.renderPostProcessing = false;
                 _reflUrpData.requiresDepthOption = CameraOverrideOption.Off;
                 _reflUrpData.requiresColorOption = CameraOverrideOption.Off;
@@ -608,8 +627,13 @@ namespace LightGreen.Systems
             }
 
             // Use SBG's built-in clean Secondary Camera Renderer (index 1, zero fullscreen features) when available.
+            // URP 17 only reads UniversalAdditionalCameraData for Game/VR cameras; without CameraType.Game, URP falls
+            // back to Renderer 0 while leaving any passes enqueued on Renderer 1 un-cleared.
             UniversalRenderPipelineAsset asset = UniversalRenderPipeline.asset;
-            if (asset != null && asset.rendererDataList.Length > 1 && asset.rendererDataList[1] != null)
+            bool hasSecondary = asset != null && asset.rendererDataList != null &&
+                                asset.rendererDataList.Length > 1 && asset.rendererDataList[1] != null;
+            _reflCamera.cameraType = PlanarReflectionMath.ResolveReflectionCameraType(hasSecondary);
+            if (hasSecondary)
             {
                 _reflUrpData.SetRenderer(1);
             }
@@ -665,6 +689,14 @@ namespace LightGreen.Systems
                 _reflCamera.backgroundColor = mainCam.backgroundColor;
                 _reflCamera.cullingMask = mainCam.cullingMask & ~(1 << UiLayer);
                 _reflCamera.useOcclusionCulling = false;
+                if (_reflUrpData != null)
+                {
+                    // Evaluate volumes (such as EnvironmentFogOverride) at the real above-water camera position
+                    // rather than the mirrored underwater position.
+                    _reflUrpData.volumeTrigger = mainCam.transform;
+                    UniversalAdditionalCameraData mainUrpData = mainCam.GetUniversalAdditionalCameraData();
+                    if (mainUrpData != null) _reflUrpData.volumeLayerMask = mainUrpData.volumeLayerMask;
+                }
 
                 Matrix4x4 mainView = mainCam.worldToCameraMatrix;
                 Matrix4x4 baseProj = mainCam.projectionMatrix;
@@ -687,13 +719,28 @@ namespace LightGreen.Systems
                     _reflCamera.projectionMatrix = baseProj;
                     NonObliqueProjection = baseProj;
 
-                    if (PlanarReflectionMath.TryCalculateObliqueClipPlane(
-                            reflView, slot.Height, camPos.y, PlanarReflectionMath.DefaultClipOffset, out Vector4 clipPlane))
+                    bool obliqueCalc = PlanarReflectionMath.TryCalculateObliqueClipPlane(
+                        reflView, slot.Height, camPos.y, PlanarReflectionMath.DefaultClipOffset, out Vector4 clipPlane);
+                    Matrix4x4 oblique = default;
+                    bool obliqueFinite = false;
+                    bool obliqueCullable = false;
+                    if (obliqueCalc)
                     {
-                        Matrix4x4 oblique = _reflCamera.CalculateObliqueMatrix(clipPlane);
-                        if (IsFiniteMatrix(oblique))
+                        oblique = _reflCamera.CalculateObliqueMatrix(clipPlane);
+                        obliqueFinite = IsFiniteMatrix(oblique);
+                        if (obliqueFinite)
+                        {
                             _reflCamera.projectionMatrix = oblique;
+                            obliqueCullable = _reflCamera.TryGetCullingParameters(stereoAware: false, out _);
+                            if (!obliqueCullable) _reflCamera.projectionMatrix = baseProj;
+                        }
                     }
+
+                    bool baseCullable = obliqueCullable || _reflCamera.TryGetCullingParameters(stereoAware: false, out _);
+                    PlanarProjectionAction action = PlanarReflectionMath.ResolvePlanarProjectionAction(
+                        obliqueCalc, obliqueFinite, obliqueCullable, baseCullable);
+                    if (action == PlanarProjectionAction.SkipRender) continue;
+                    _reflCamera.projectionMatrix = action == PlanarProjectionAction.UseOblique ? oblique : baseProj;
 
                     _reflCamera.targetTexture = rt;
                     _renderingPlanar = true;
@@ -864,18 +911,18 @@ namespace LightGreen.Systems
 
             if (_renderingPlanar && ReferenceEquals(cam, _reflCamera))
             {
-                if (_reflUrpData != null && _reflUrpData.scriptableRenderer != null)
+                ScriptableRenderer renderer = ResolveActiveRenderer(cam);
+                if (renderer != null)
                 {
-                    _reflUrpData.scriptableRenderer.EnqueuePass(_invertOnPass);
-                    _reflUrpData.scriptableRenderer.EnqueuePass(_invertOffPass);
+                    renderer.EnqueuePass(_invertOnPass);
+                    renderer.EnqueuePass(_invertOffPass);
                 }
                 return;
             }
 
             if (_activePlanarCount > 0 && _renderedFrame == Time.frameCount && ReferenceEquals(cam, _lastMainCam))
             {
-                UniversalAdditionalCameraData data = cam.GetUniversalAdditionalCameraData();
-                data?.scriptableRenderer?.EnqueuePass(_copyPass);
+                ResolveActiveRenderer(cam)?.EnqueuePass(_copyPass);
             }
         }
 
@@ -1008,6 +1055,7 @@ namespace LightGreen.Systems
             _renderedFrame = -1;
             _lastMainCam = null;
             _lastResultRt = null;
+            if (_reflUrpData != null) _reflUrpData.volumeTrigger = null;
             _seededThisHole = false;
             NonObliqueProjection = Matrix4x4.identity;
             HookPipeline(false);
