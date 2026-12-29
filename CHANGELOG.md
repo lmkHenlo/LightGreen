@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **21 new built-in photo filters (`DefaultFilters` v5, 48 built-ins total):** expanded `LightGreen.filters.json` with original parametric film, cinema, monochrome, cross-process, and mood presets (`Silver Matte`, `Selenium`, `Cinema Print`, `Cinema Teal`, `Silver Cinema`, `Moody Print`, `Velvet Slide`, `Vivid Slide`, `Retro Negative`, `Warm Portrait`, `Archival Slide`, `Vintage 90s`, `Peel Instant`, `Autochrome`, `Golden Hour Soft`, `Golden Hour Deep`, `Twilight Violet`, `Emerald Shade`, `Cross Emerald`, `Cross Aqua`, `Soft Pastel`), ordered cleanly by visual family for flat `F11` cycling while preserving all 27 existing filter names verbatim. Existing `LightGreen.filters.json` files back up and upgrade automatically on launch.
 - **True mirrored planar water reflections (`[8. Quality]` `WaterReflectionQuality`, `[5. World & Lens]` `WaterReflectionStrength`):** optional real mirrored water reflections (`Off` by default; `Low` quarter-res 1 plane, `Medium` half-res up to 2 planes, `High` full-res with shadows up to 2 planes; always `Off` in VR) rendered through SBG's clean `Secondary Camera Renderer` into `Water 2.0`'s `_SSPRTexResult` array with zero custom shaders—reflecting off-screen trees, cliffs, players, dynamic lights, City night windows, and custom 2D skylines while preserving waves, refraction, Fresnel, and shore foam. Overflow water elevations on multi-tier courses fall back seamlessly to fixed SSPR when in-game SSR is enabled.
 
 ### Fixed

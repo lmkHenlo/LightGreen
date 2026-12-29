@@ -186,16 +186,36 @@ F11 goes through them in this order. The last three show roughly how the world l
 | Mono | Neutral black and white |
 | Mono Red | Black and white through a red filter: darker skies and water, brighter skin, wood and sand |
 | Noir | Hard black and white: deep shadows, bright highlights, dark corners |
+| Silver Matte | Fine-art monochrome with luminous foliage and lifted midtones |
+| Selenium | Darkroom selenium-toned monochrome: deep blacks, cool blue-silver midtones, crisp whites |
 | Sepia | Warm brown monochrome |
 | Cyanotype | Prussian blue and white, like a blueprint |
+| Cinema Print | Soft theatrical cinema print: teal-lifted shadows, cyan-shifted greens, creamy highlights |
+| Cinema Teal | Balanced motion-picture print: crisp cool-teal shadows, rich reds, clean highlights |
+| Silver Cinema | Muted cinema bleach bypass: bright lifted midtones, deep blacks, silvery restrained colour |
+| Moody Print | Matte moody print film: lifted blacks, punchy warm reds, teal-leaning foliage |
+| Velvet Slide | Saturated landscape slide film: deep shadows, bright midtones, lush greens and violet-blues |
+| Vivid Slide | Hyper-vivid slide film: bold primaries, rich contrast, gently rolled highlights |
+| Retro Negative | Nostalgic colour negative: bright lifted midtones, warm reds, cool cyan-teal greens |
+| Warm Portrait | Warm European portrait film: rosy midtones, soft whites, subtle teal greens |
+| Archival Slide | Archival heritage slide: warm bronze midtones, muted saturation, classic red emphasis |
+| Vintage 90s | Early-90s consumer print: cool teal-blue shadows, bright nostalgic mids, muted colour |
 | Faded Film | Lifted blacks, softer contrast, slightly warm |
 | Instant Film | Lifted blacks, soft highlights, a slight green-yellow cast |
+| Peel Instant | Peel-apart instant film: cool slate-blue lifted blacks, muted tones, milky highlights |
+| Autochrome | Early 1900s colour plate: muted warm amber palette, lifted olive blacks, antique cream highlights |
 | Bleach Bypass | Silvery, little colour, harsh contrast |
 | Two-Strip | Early two-colour film: reds and cyans only |
 | Vivid | More contrast and saturation |
 | Warm | Golden, sunlit |
+| Golden Hour Soft | Soft golden-hour sunlight: warm terracotta shadows, amber mids, peach highlights |
+| Golden Hour Deep | Deeper sunset-gold contrast: richer copper shadows and warm sunlit glow |
 | Cool | Blue-teal, crisp |
+| Twilight Violet | Dusk blue-hour mood: lifted charcoal blacks, violet-magenta midtones, vivid dusk blues |
+| Emerald Shade | Lush deep forest green mood: emerald-shifted mids and shadows, muted earthy reds |
 | Teal & Orange | Teal shadows, warm highlights |
+| Cross Emerald | Cross-processed slide: warm amber shadows, vivid emerald-lime midtones, crisp mint highlights |
+| Cross Aqua | Bold cyan-aqua cross-process: deep electric-blue shadows and vibrant aqua-teal mids |
 | Cross Process | Yellow-green highlights, blue shadows |
 | Day for Night | Daylight graded to look like moonlight: darker, bluer, little colour |
 | Duotone | Navy to peach |
@@ -207,6 +227,7 @@ F11 goes through them in this order. The last three show roughly how the world l
 | Night Vision | Green, with glowing highlights and dark corners |
 | Toy Camera | Saturated cross-process, dark corners, a bulging lens |
 | Dreamy | Pastel and soft, with a glow around bright parts |
+| Soft Pastel | Airy pastel print: lifted shadows, bright warm pastel midtones, vivid soft colour |
 | Protanopia | Roughly how the game looks without red-sensitive cones |
 | Deuteranopia | Roughly how it looks without green-sensitive cones |
 | Tritanopia | Roughly how it looks without blue-sensitive cones |
