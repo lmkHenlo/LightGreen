@@ -66,6 +66,7 @@ namespace LightGreen.Systems
         private float _appliedCheckpointDarkness = -1f;
         private float _lastSweepEnd = -100f;
         private bool _checkpointSettingsBroken;
+        private Func<bool> _isPlanarActive;
 
         /// <summary>True while a renderer sweep is actively running across frames.</summary>
         internal bool Sweeping => _sweep.Running;
@@ -79,6 +80,9 @@ namespace LightGreen.Systems
         internal Action<Material> OnMaterialSeen;
 
         internal MaterialTuner(EnvironmentController env) => _env = env;
+
+        /// <summary>Supplies a runtime probe so <c>_ReflectionFade</c> lifts only when planar reflections are actually active.</summary>
+        internal void SetPlanarActiveCheck(Func<bool> check) => _isPlanarActive = check;
 
         public string Name => "Materials";
 
@@ -175,7 +179,7 @@ namespace LightGreen.Systems
                 WaterFresnel = _env.HorizonColor,
                 WaterBlend = Mathf.Clamp01(time.waterTint * water),
                 ReflectionStrength = Settings.WaterReflectionStrength.Value,
-                PlanarActive = Settings.WaterReflectionQuality.Value != WaterReflectionQuality.Off && !Vr.IsRunning,
+                PlanarActive = _isPlanarActive != null && _isPlanarActive(),
             };
             float darkness = Mathf.Clamp01(_env.SceneDarkness);
             bool toonDirty = _forceToon || !toonV.Same(_appliedToon);

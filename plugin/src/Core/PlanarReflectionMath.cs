@@ -141,6 +141,52 @@ namespace LightGreen.Core
             new Vector3(camPos.x, 2f * planeY - camPos.y, camPos.z);
 
         /// <summary>
+        /// Computes proper upright (<c>det = +1</c>) camera forward/up axes matching a horizontal mirror across
+        /// <c>y = planeY</c>: pitches <paramref name="forward"/> upward (<c>(fx, -fy, fz)</c>) while keeping
+        /// <paramref name="up"/> in the upright hemisphere (<c>(-ux, +uy, -uz)</c>) so <c>right = (rx, -ry, rz)</c>
+        /// without a 180-degree camera roll.
+        /// </summary>
+        internal static bool TryGetMirroredAxes(Vector3 forward, Vector3 up, out Vector3 reflForward, out Vector3 reflUp)
+        {
+            reflForward = new Vector3(forward.x, -forward.y, forward.z);
+            reflUp = new Vector3(-up.x, up.y, -up.z);
+            float fLenSq = reflForward.sqrMagnitude;
+            float uLenSq = reflUp.sqrMagnitude;
+            if (fLenSq < 1e-8f || uLenSq < 1e-8f ||
+                float.IsNaN(fLenSq) || float.IsInfinity(fLenSq) ||
+                float.IsNaN(uLenSq) || float.IsInfinity(uLenSq))
+            {
+                reflForward = Vector3.forward;
+                reflUp = Vector3.up;
+                return false;
+            }
+            reflForward /= Mathf.Sqrt(fLenSq);
+            reflUp /= Mathf.Sqrt(uLenSq);
+            if (Vector3.Cross(reflUp, reflForward).sqrMagnitude < 1e-8f)
+            {
+                reflForward = Vector3.forward;
+                reflUp = Vector3.up;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// True when LightGreen should keep ownership of its self-allocated <c>_SSPRTexResult</c> after a graphics
+        /// settings apply (in-game SSR remained <c>Off</c> and <c>ScreenSpacePlanarReflections</c> still holds the
+        /// same RenderTexture reference).
+        /// </summary>
+        internal static bool ShouldRetainOwnedResultRt(bool ssprExists, bool ssprEnabled, bool sameRenderTextureReference) =>
+            ssprExists && !ssprEnabled && sameRenderTextureReference;
+
+        /// <summary>
+        /// True when <c>ScreenSpacePlanarReflections.UpdateQuality()</c> just overwrote <c>downscale</c> (only occurs
+        /// when in-game SSR is enabled), so LightGreen's previous downscale override flag can be cleared.
+        /// </summary>
+        internal static bool ShouldClearDownscaleOverride(bool ssprExists, bool ssprEnabled) =>
+            ssprExists && ssprEnabled;
+
+        /// <summary>
         /// Computes the camera-space oblique near-clip plane <c>(nx, ny, nz, d)</c> for <c>y &gt;= planeY - clipOffset</c>.
         /// Returns <c>false</c> when the camera is below or within <see cref="MinObliqueHeightClearance"/> of the water
         /// surface, or if the transformed plane is degenerate/non-finite.
@@ -185,10 +231,12 @@ namespace LightGreen.Core
             int totalSlices,
             float elevationTolerance,
             List<PlanarSlot> planarSlotsOut,
+            List<float> ssprHeightsOut,
             int[] planeSlicesOut,
             out int ssprCount)
         {
             planarSlotsOut.Clear();
+            ssprHeightsOut?.Clear();
             ssprCount = 0;
             if (planes == null || planeSlicesOut == null) return;
 
@@ -284,6 +332,7 @@ namespace LightGreen.Core
                 else if (ssprCount < maxSspr)
                 {
                     grp.AssignedSlice = ssprCount++;
+                    ssprHeightsOut?.Add(grp.Height);
                 }
                 else
                 {

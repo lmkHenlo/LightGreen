@@ -74,7 +74,8 @@ namespace LightGreen.Systems
             internal SsprPlaneObject Owner;
             internal Renderer Renderer;
             internal SsprPlane Plane;
-            internal Material Material;
+            internal bool UsedMpb;
+            internal bool HadPriorMpb;
             internal int LastWrittenSlice = int.MinValue;
         }
 
@@ -84,6 +85,8 @@ namespace LightGreen.Systems
         private readonly HashSet<SsprPlane> _livePlanes = new HashSet<SsprPlane>();
         private readonly List<PlaneCandidate> _candidates = new List<PlaneCandidate>();
         private readonly List<PlanarSlot> _planarSlots = new List<PlanarSlot>(MaxPlanarSlots);
+        private readonly List<float> _ssprHeights = new List<float>(PlanarReflectionMath.TotalSlices);
+        private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
         private int[] _planeSlices = new int[32];
         private readonly Plane[] _frustumPlanes = new Plane[6];
 
@@ -113,6 +116,7 @@ namespace LightGreen.Systems
 
         // Runtime state & vanilla restoration bookkeeping.
         private bool _activeThisFrame;
+        private bool _planarActiveThisFrame;
         private bool _seededThisHole;
         private int _renderedFrame = -1;
         private bool _renderingPlanar;
@@ -122,8 +126,14 @@ namespace LightGreen.Systems
         private int _stockDownscale = 4;
         private bool _stockEnabled;
         private bool _overrodeDownscale;
-        private bool _ownedResultRt;
+        private RenderTexture _ownedRt;
         private WaterReflectionQuality? _loggedQuality;
+
+        /// <summary>
+        /// True when planar mirror reflections are actively running with valid GPU/camera resources (used by
+        /// <see cref="MaterialTuner"/> so <c>_ReflectionFade</c> is lifted only when planar reflections actually work).
+        /// </summary>
+        internal bool IsPlanarActive => _activeThisFrame && _planarActiveThisFrame;
 
         /// <summary>
         /// Non-oblique projection matrix for the currently executing planar reflection camera, used by
@@ -302,9 +312,24 @@ namespace LightGreen.Systems
         /// </summary>
         internal void OnGraphicsSettingsApplied()
         {
+            ScreenSpacePlanarReflections sspr = GetSsprInstance();
+            bool ssprExists = sspr != null && EnsureAccessors();
+            bool ssprEnabled = ssprExists && sspr.enabled;
+            bool sameRef = ssprExists && _ownedRt != null && ReferenceEquals(_refResultRt(sspr), _ownedRt);
+
+            if (!PlanarReflectionMath.ShouldRetainOwnedResultRt(ssprExists, ssprEnabled, sameRef))
+            {
+                // If in-game SSR just turned On and kept the same RT, vanilla now owns it; otherwise release any detached RT.
+                if (_ownedRt != null && !(ssprExists && ssprEnabled && sameRef))
+                {
+                    _ownedRt.Release();
+                    Object.Destroy(_ownedRt);
+                }
+                _ownedRt = null;
+            }
+            if (PlanarReflectionMath.ShouldClearDownscaleOverride(ssprExists, ssprEnabled))
+                _overrodeDownscale = false;
             _capturedStock = false;
-            _overrodeDownscale = false;
-            _ownedResultRt = false;
         }
 
         public void Apply()
@@ -408,23 +433,32 @@ namespace LightGreen.Systems
                 PlanarReflectionMath.TotalSlices,
                 PlanarReflectionMath.DefaultElevationTolerance,
                 _planarSlots,
+                _ssprHeights,
                 _planeSlices,
                 out int ssprCount);
 
-            // Write _SsprIndex immediately to every tracked water renderer's cached material (fixes Bug #1 & #2).
+            // Write _SsprIndex immediately via MaterialPropertyBlock (fixes Bug #1 & #2 without cloning materials).
             float[] heights = _refPlaneHeights(sspr);
             for (int i = 0; i < count; i++)
             {
                 TrackedPlane entry = _tracked[i];
                 int slice = _planeSlices[i];
                 entry.Plane.index = slice;
-                if (slice >= 0 && slice < ssprCount && heights != null && slice < heights.Length)
-                    heights[slice] = entry.Plane.height;
                 WritePlaneSlice(entry, slice);
             }
 
+            // Write each overflow SSPR slice's representative cluster height (largest-area plane in that cluster).
+            if (heights != null)
+            {
+                int copyCount = Math.Min(_ssprHeights.Count, Math.Min(ssprCount, heights.Length));
+                for (int i = 0; i < copyCount; i++)
+                    heights[i] = _ssprHeights[i];
+            }
+
             // Render 0..2 mirrored planar passes outside SRP into _planarRts[0..1].
-            if (effectiveMaxPlanar > 0 && _planarSlots.Count > 0 && EnsurePlanarCamera(spec) && EnsureCopyResources())
+            bool planarReady = effectiveMaxPlanar > 0 && EnsurePlanarCamera(spec) && EnsureCopyResources();
+            _planarActiveThisFrame = planarReady;
+            if (planarReady && _planarSlots.Count > 0)
             {
                 EnsurePlanarRts(spec.Width, spec.Height);
                 RenderPlanarSlots(mainCam, camPos, spec, heights);
@@ -450,14 +484,17 @@ namespace LightGreen.Systems
 
         private void WritePlaneSlice(TrackedPlane entry, int slice)
         {
-            if (entry.LastWrittenSlice == slice && entry.Material != null) return;
-            if (entry.Material == null)
+            if (entry.LastWrittenSlice == slice && entry.UsedMpb) return;
+            Renderer r = entry.Renderer;
+            if (r == null) return;
+            if (!entry.UsedMpb)
             {
-                if (entry.Renderer == null) return;
-                entry.Material = entry.Renderer.material;
-                if (entry.Material == null) return;
+                entry.HadPriorMpb = r.HasPropertyBlock();
+                entry.UsedMpb = true;
             }
-            entry.Material.SetInt(SsprIndexId, slice);
+            r.GetPropertyBlock(_mpb);
+            _mpb.SetInt(SsprIndexId, slice);
+            r.SetPropertyBlock(_mpb);
             entry.LastWrittenSlice = slice;
         }
 
@@ -480,16 +517,9 @@ namespace LightGreen.Systems
                     sspr.downscale = _stockDownscale;
                     _overrodeDownscale = false;
                 }
-                if (_ownedResultRt)
+                if (_ownedRt != null)
                 {
-                    if (current != null)
-                    {
-                        current.Release();
-                        Object.Destroy(current);
-                    }
-                    _refResultRt(sspr) = null;
-                    Shader.SetGlobalTexture(SsprTexResultId, null);
-                    _ownedResultRt = false;
+                    ReleaseOwnedResultRt(sspr);
                     return null;
                 }
                 return allowSsprOverflow ? current : null;
@@ -506,6 +536,7 @@ namespace LightGreen.Systems
             {
                 if (current != null)
                 {
+                    if (ReferenceEquals(current, _ownedRt)) _ownedRt = null;
                     current.Release();
                     Object.Destroy(current);
                 }
@@ -522,10 +553,24 @@ namespace LightGreen.Systems
                 current.Create();
                 _refResultRt(sspr) = current;
                 Shader.SetGlobalTexture(SsprTexResultId, current);
-                _ownedResultRt = !_stockEnabled;
+                _ownedRt = !_stockEnabled ? current : null;
             }
 
             return current;
+        }
+
+        private void ReleaseOwnedResultRt(ScreenSpacePlanarReflections sspr)
+        {
+            RenderTexture owned = _ownedRt;
+            _ownedRt = null;
+            if (owned == null) return;
+            if (sspr != null && EnsureAccessors() && ReferenceEquals(_refResultRt(sspr), owned))
+            {
+                _refResultRt(sspr) = null;
+                Shader.SetGlobalTexture(SsprTexResultId, null);
+            }
+            owned.Release();
+            Object.Destroy(owned);
         }
 
         // ---- Mirrored reflection camera rendering -------------------------------------------------
@@ -623,7 +668,10 @@ namespace LightGreen.Systems
 
                 Matrix4x4 mainView = mainCam.worldToCameraMatrix;
                 Matrix4x4 baseProj = mainCam.projectionMatrix;
-                Quaternion mainRot = mainCam.transform.rotation;
+                Quaternion reflRot = PlanarReflectionMath.TryGetMirroredAxes(
+                        mainCam.transform.forward, mainCam.transform.up, out Vector3 reflFwd, out Vector3 reflUp)
+                    ? Quaternion.LookRotation(reflFwd, reflUp)
+                    : mainCam.transform.rotation;
 
                 int rendered = 0;
                 for (int i = 0; i < slotCount; i++)
@@ -634,7 +682,7 @@ namespace LightGreen.Systems
                     PlanarSlot slot = _planarSlots[i];
                     Matrix4x4 reflView = mainView * PlanarReflectionMath.BuildHorizontalReflectionMatrix(slot.Height);
                     _reflCamera.transform.SetPositionAndRotation(
-                        PlanarReflectionMath.MirrorPosition(camPos, slot.Height), mainRot);
+                        PlanarReflectionMath.MirrorPosition(camPos, slot.Height), reflRot);
                     _reflCamera.worldToCameraMatrix = reflView;
                     _reflCamera.projectionMatrix = baseProj;
                     NonObliqueProjection = baseProj;
@@ -795,7 +843,9 @@ namespace LightGreen.Systems
             _pipelineHooked = on;
             if (on)
             {
-                if (_invertOnPass == null) _invertOnPass = new InvertCullingPass(RenderPassEvent.BeforeRenderingOpaques, true, InvertOnSampler);
+                // BeforeRenderingPrePasses (150) stays strictly after shadow passes (50..100) while covering
+                // DepthOnly/DepthNormals prepasses and depth priming in addition to opaques/skybox/transparents.
+                if (_invertOnPass == null) _invertOnPass = new InvertCullingPass(RenderPassEvent.BeforeRenderingPrePasses, true, InvertOnSampler);
                 if (_invertOffPass == null) _invertOffPass = new InvertCullingPass(RenderPassEvent.AfterRenderingTransparents, false, InvertOffSampler);
                 if (_copyPass == null) _copyPass = new PlanarCopyPass(this);
                 RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
@@ -952,11 +1002,13 @@ namespace LightGreen.Systems
         {
             bool wasActive = _activeThisFrame;
             _activeThisFrame = false;
+            _planarActiveThisFrame = false;
             _activePlanarCount = 0;
             _renderingPlanar = false;
             _renderedFrame = -1;
             _lastMainCam = null;
             _lastResultRt = null;
+            _seededThisHole = false;
             NonObliqueProjection = Matrix4x4.identity;
             HookPipeline(false);
 
@@ -964,6 +1016,7 @@ namespace LightGreen.Systems
                 _activeInstance = null;
 
             ScreenSpacePlanarReflections sspr = GetSsprInstance();
+            bool ssprDisabled = sspr == null || !sspr.enabled;
             if (sspr != null && EnsureAccessors())
             {
                 if (_overrodeDownscale)
@@ -971,25 +1024,41 @@ namespace LightGreen.Systems
                     sspr.downscale = _stockDownscale;
                     _overrodeDownscale = false;
                 }
-                if (_ownedResultRt)
+                if (_ownedRt != null)
                 {
-                    RenderTexture current = _refResultRt(sspr);
-                    if (current != null)
-                    {
-                        current.Release();
-                        Object.Destroy(current);
-                    }
-                    _refResultRt(sspr) = null;
-                    Shader.SetGlobalTexture(SsprTexResultId, null);
-                    _ownedResultRt = false;
+                    ReleaseOwnedResultRt(sspr);
                 }
             }
-
-            if (wasActive)
+            else if (_ownedRt != null)
             {
-                // Reset cached slice marker so re-enabling writes fresh indices immediately.
+                ReleaseOwnedResultRt(null);
+            }
+
+            if (wasActive || _tracked.Count > 0)
+            {
+                // Clear our MaterialPropertyBlock so vanilla SsprPlaneObject.Update() regains full control
+                // of _SsprIndex, and clear stale 31/30 indices when vanilla SSPR is disabled.
                 for (int i = 0; i < _tracked.Count; i++)
-                    _tracked[i].LastWrittenSlice = int.MinValue;
+                {
+                    TrackedPlane entry = _tracked[i];
+                    if (ssprDisabled && entry.Plane != null)
+                        entry.Plane.index = -1;
+                    if (entry.UsedMpb && entry.Renderer != null)
+                    {
+                        if (!entry.HadPriorMpb)
+                        {
+                            entry.Renderer.SetPropertyBlock(null);
+                        }
+                        else
+                        {
+                            entry.Renderer.GetPropertyBlock(_mpb);
+                            _mpb.SetInt(SsprIndexId, -1);
+                            entry.Renderer.SetPropertyBlock(_mpb);
+                        }
+                    }
+                    entry.UsedMpb = false;
+                    entry.LastWrittenSlice = int.MinValue;
+                }
             }
 
             // Release pooled planar RTs when off a hole, mod disabled, or planar reflections turned Off;
@@ -997,7 +1066,6 @@ namespace LightGreen.Systems
             if (!GameEvents.InHole || !Settings.Enabled.Value || Settings.WaterReflectionQuality.Value == WaterReflectionQuality.Off || Vr.IsRunning)
             {
                 ReleasePlanarRts();
-                _seededThisHole = false;
                 if (!GameEvents.InHole)
                 {
                     _tracked.Clear();
@@ -1162,7 +1230,6 @@ namespace LightGreen.Systems
 
                             try
                             {
-                                cmd.SetViewProjectionMatrices(Matrix4x4.identity, UnitOrtho);
                                 Rect viewport = new Rect(0f, 0f, d.ResultRt.width, d.ResultRt.height);
 
                                 if (d.Count >= 1 && d.Rt0 != null && d.Mat0 != null)
@@ -1194,6 +1261,7 @@ namespace LightGreen.Systems
                 mat.SetTexture(BaseMapId, srcRt);
                 cmd.SetRenderTarget(resultRt, 0, CubemapFace.Unknown, slice);
                 cmd.SetViewport(viewport);
+                cmd.SetViewProjectionMatrices(Matrix4x4.identity, UnitOrtho);
                 cmd.ClearRenderTarget(false, true, new Color(0f, 0f, 0f, 1f));
                 cmd.DrawMesh(quad, Matrix4x4.identity, mat, 0, 0);
             }

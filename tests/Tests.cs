@@ -1596,25 +1596,39 @@ namespace LightGreen.Tests
                 new PlaneCandidate { Height = 1.0f, BoundsCenter = new Vector3(0f, 1f, -50f), BoundsSize = new Vector3(20f, 1f, 20f), Visible = false }, // culled -> -1
             };
             var slots = new List<PlanarSlot>();
+            var ssprHeights = new List<float>();
             var assigned = new int[candidates.Count];
             PlanarReflectionMath.GroupAndAssignSlices(
                 candidates, new Vector3(0f, 12f, 0f), maxPlanarGroups: 2, allowSsprOverflow: true,
-                totalSlices: 32, elevationTolerance: 0.25f, slots, assigned, out int ssprCount);
+                totalSlices: 32, elevationTolerance: 0.25f, slots, ssprHeights, assigned, out int ssprCount);
 
             Check(slots.Count == 2 && slots[0].SliceIndex == 31 && slots[1].SliceIndex == 30,
                 "Top 2 elevation groups take planar slices 31 and 30");
             Check(assigned[0] == 31 && assigned[1] == 31,
                 "Coplanar planes within 0.25 m share planar slice 31");
-            Check(assigned[2] == 30 && assigned[3] == 0 && ssprCount == 1,
-                "Second elevation takes slice 30 and third overflows cleanly to SSPR slice 0");
+            Check(assigned[2] == 30 && assigned[3] == 0 && ssprCount == 1 && ssprHeights.Count == 1 && Near(ssprHeights[0], 9.0f),
+                "Second elevation takes slice 30 and third overflows cleanly to SSPR slice 0 with representative height");
             Check(assigned[4] == -1 && assigned[5] == -1,
                 "Above-camera and frustum-culled planes always receive slice -1");
+
+            // Overflow cluster representative height must reflect largest-area plane, not last-iterated plane.
+            var overflowCluster = new List<PlaneCandidate>
+            {
+                new PlaneCandidate(1.0f, new Vector3(0f, 1f, 30f), new Vector3(80f, 1f, 80f), true),   // large lake at y=1.0
+                new PlaneCandidate(1.24f, new Vector3(5f, 1.24f, 32f), new Vector3(4f, 1f, 4f), true), // small pond at y=1.24 appended after
+            };
+            var overflowAssigned = new int[2];
+            PlanarReflectionMath.GroupAndAssignSlices(
+                overflowCluster, new Vector3(0f, 12f, 0f), maxPlanarGroups: 0, allowSsprOverflow: true,
+                totalSlices: 32, elevationTolerance: 0.25f, slots, ssprHeights, overflowAssigned, out int clusterSspr);
+            Check(clusterSspr == 1 && ssprHeights.Count == 1 && Near(ssprHeights[0], 1.0f),
+                "Overflow SSPR cluster height uses largest-area representative plane rather than iteration order");
 
             // Overflow policy when in-game SSR is Off.
             PlanarReflectionMath.GroupAndAssignSlices(
                 candidates, new Vector3(0f, 12f, 0f), maxPlanarGroups: 2, allowSsprOverflow: false,
-                totalSlices: 32, elevationTolerance: 0.25f, slots, assigned, out int ssprOffCount);
-            Check(ssprOffCount == 0 && assigned[3] == -1 && assigned[0] == 31 && assigned[2] == 30,
+                totalSlices: 32, elevationTolerance: 0.25f, slots, ssprHeights, assigned, out int ssprOffCount);
+            Check(ssprOffCount == 0 && ssprHeights.Count == 0 && assigned[3] == -1 && assigned[0] == 31 && assigned[2] == 30,
                 "When in-game SSR is Off, overflow planes receive -1 and SSPR dispatch count is 0");
 
             // 40 distinct visible elevations never overflow 32 slices or collide with planar slices 31/30.
@@ -1624,7 +1638,7 @@ namespace LightGreen.Tests
             var manyAssigned = new int[40];
             PlanarReflectionMath.GroupAndAssignSlices(
                 many, new Vector3(0f, 100f, 0f), maxPlanarGroups: 2, allowSsprOverflow: true,
-                totalSlices: 32, elevationTolerance: 0.25f, slots, manyAssigned, out int manySspr);
+                totalSlices: 32, elevationTolerance: 0.25f, slots, ssprHeights, manyAssigned, out int manySspr);
             int negCount = 0;
             bool validRange = true;
             for (int i = 0; i < manyAssigned.Length; i++)
@@ -1633,8 +1647,33 @@ namespace LightGreen.Tests
                 if (s == -1) negCount++;
                 else if (s < 0 || s >= 32) validRange = false;
             }
-            Check(slots.Count == 2 && manySspr == 30 && negCount == 8 && validRange,
+            Check(slots.Count == 2 && manySspr == 30 && ssprHeights.Count == 30 && negCount == 8 && validRange,
                 "40 visible elevations cap cleanly at 2 planar (31..30) + 30 SSPR (0..29) and -1 for the rest");
+
+            // Mirrored camera transform axes (proper upright rotation matching horizontal mirror without 180-deg roll).
+            Vector3 downFwd = new Vector3(0f, -0.5f, 0.8660254f);
+            Vector3 downUp = new Vector3(0f, 0.8660254f, 0.5f);
+            Check(PlanarReflectionMath.TryGetMirroredAxes(downFwd, downUp, out Vector3 reflFwd, out Vector3 reflUp),
+                "TryGetMirroredAxes succeeds for pitched gameplay camera");
+            Vector3 reflRight = Vector3.Cross(reflUp, reflFwd);
+            Check(Near(reflFwd.x, 0f) && Near(reflFwd.y, 0.5f) && Near(reflFwd.z, 0.8660254f) &&
+                  Near(reflUp.x, 0f) && Near(reflUp.y, 0.8660254f) && Near(reflUp.z, -0.5f) &&
+                  Near(reflRight.x, 1f) && Near(reflRight.y, 0f) && Near(reflRight.z, 0f) &&
+                  Mathf.Abs(Vector3.Dot(reflFwd, reflUp)) < 1e-4f,
+                "Mirrored camera axes pitch upward while staying upright (+Y) with right axis preserved");
+            Check(!PlanarReflectionMath.TryGetMirroredAxes(Vector3.zero, Vector3.up, out _, out _),
+                "TryGetMirroredAxes rejects zero forward vector");
+
+            // Owned resultRenderTexture & downscale override retention across graphics settings changes.
+            Check(PlanarReflectionMath.ShouldRetainOwnedResultRt(ssprExists: true, ssprEnabled: false, sameRenderTextureReference: true),
+                "Unrelated graphics setting change while in-game SSR stays Off retains owned resultRenderTexture");
+            Check(!PlanarReflectionMath.ShouldRetainOwnedResultRt(ssprExists: true, ssprEnabled: true, sameRenderTextureReference: true),
+                "Enabling in-game SSR hands off resultRenderTexture ownership to vanilla SSPR");
+            Check(!PlanarReflectionMath.ShouldRetainOwnedResultRt(ssprExists: true, ssprEnabled: false, sameRenderTextureReference: false),
+                "Detached resultRenderTexture reference is not retained");
+            Check(!PlanarReflectionMath.ShouldClearDownscaleOverride(ssprExists: true, ssprEnabled: false) &&
+                  PlanarReflectionMath.ShouldClearDownscaleOverride(ssprExists: true, ssprEnabled: true),
+                "Downscale override clears only when vanilla UpdateQuality rewrites downscale (sspr.enabled == true)");
 
             // _ReflectionFade strength curve under Off vs Active planar modes.
             Check(Near(PlanarReflectionMath.ComputeReflectionFade(0.25f, 1f, planarActive: false), 0.25f),

@@ -137,8 +137,9 @@ namespace LightGreen
             _features.Add(_filter);   // before the volumes, which take its colour table
             _features.Add(_volumes);
             var materials = new MaterialTuner(_environment);
-            _features.Add(materials);
             _planarReflections = new PlanarReflections(materials);
+            materials.SetPlanarActiveCheck(() => _planarReflections.IsPlanarActive);
+            _features.Add(materials);
             _features.Add(_planarReflections);
             _features.Add(_shadows);
             // GrassToggle runs before AmbientOcclusion so AO knows this frame whether grass is hidden.
