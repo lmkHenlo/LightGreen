@@ -530,18 +530,18 @@ namespace LightGreen.Systems
             if (state.OverriddenDuration && !state.DurationHidden && BallTrailColorMath.SameSeconds(state.AppliedSeconds, _targetSeconds))
                 return;
 
+            bool wasHidden = state.DurationHidden;
             var curve = new ParticleSystem.MinMaxCurve(_targetSeconds);
             for (int i = 0; i < state.Systems.Length; i++)
             {
                 PsState psState = state.Systems[i];
                 ParticleSystem ps = psState.System;
                 if (ps == null) continue;
-                ParticleSystem.EmissionModule emission = ps.emission;
-                emission.enabled = psState.StockEmissionEnabled;
                 ParticleSystem.MainModule main = ps.main;
                 main.maxParticles = BallTrailColorMath.TargetMaxParticles(psState.StockMaxParticles, _targetSeconds);
                 main.startLifetime = curve;
-                RescaleLiveParticles(ps, _targetSeconds);
+                RestoreEmission(ps, psState.StockEmissionEnabled, wasHidden);
+                if (!wasHidden) RescaleLiveParticles(ps, _targetSeconds);
             }
             state.OverriddenDuration = true;
             state.DurationHidden = false;
@@ -604,24 +604,43 @@ namespace LightGreen.Systems
         private void RestoreDuration(TrackState state)
         {
             if (!state.OverriddenDuration) return;
+            bool wasHidden = state.DurationHidden;
             for (int i = 0; i < state.Systems.Length; i++)
             {
                 PsState psState = state.Systems[i];
                 ParticleSystem ps = psState.System;
                 if (ps == null) continue;
-                ParticleSystem.EmissionModule emission = ps.emission;
-                emission.enabled = psState.StockEmissionEnabled;
                 ParticleSystem.MainModule main = ps.main;
                 main.startLifetime = ParticleValues.Copy(psState.StockStartLifetime);
                 main.maxParticles = psState.StockMaxParticles;
-                float stockLife = psState.StockStartLifetime.constantMax > 1e-4f
-                    ? psState.StockStartLifetime.constantMax
-                    : BallTrailColorMath.VanillaSeconds;
-                RescaleLiveParticles(ps, stockLife);
+                RestoreEmission(ps, psState.StockEmissionEnabled, wasHidden);
+                if (!wasHidden)
+                {
+                    float stockLife = psState.StockStartLifetime.constantMax > 1e-4f
+                        ? psState.StockStartLifetime.constantMax
+                        : BallTrailColorMath.VanillaSeconds;
+                    RescaleLiveParticles(ps, stockLife);
+                }
             }
             state.OverriddenDuration = false;
             state.DurationHidden = false;
             state.AppliedSeconds = BallTrailColorMath.VanillaSeconds;
+        }
+
+        private static void RestoreEmission(ParticleSystem ps, bool stockEnabled, bool wasHidden)
+        {
+            if (BallTrailColorMath.ShouldResetEmitterOnUnhide(wasHidden, ps.isPlaying))
+            {
+                ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ParticleSystem.EmissionModule em = ps.emission;
+                em.enabled = stockEnabled;
+                ps.Play(false);
+            }
+            else
+            {
+                ParticleSystem.EmissionModule em = ps.emission;
+                em.enabled = stockEnabled;
+            }
         }
 
         private void TintLiveParticles(ParticleSystem ps, Color32 color)

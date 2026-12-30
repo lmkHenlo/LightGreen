@@ -101,5 +101,13 @@ namespace LightGreen.Core
             float fraction = Mathf.Clamp01(remaining / previousStart);
             return fraction * newStart;
         }
+
+        /// <summary>
+        /// True when transitioning a playing <c>rateOverDistance</c> particle system out of the hidden (<c>0 s</c>)
+        /// state so the emitter's previous position is reset before re-enabling emission, preventing a cross-course
+        /// catch-up streak across prior travel.
+        /// </summary>
+        internal static bool ShouldResetEmitterOnUnhide(bool wasHidden, bool isPlaying) =>
+            wasHidden && isPlaying;
     }
 }

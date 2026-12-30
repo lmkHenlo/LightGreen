@@ -1907,6 +1907,10 @@ namespace LightGreen.Tests
                   Near(BallTrailColorMath.RescaleRemainingLife(float.NaN, 1f, 2f), 0f) &&
                   Near(BallTrailColorMath.RescaleRemainingLife(5f, 0f, 2f), 2f),
                 "RescaleRemainingLife preserves fade progress and handles edge values safely");
+            Check(BallTrailColorMath.ShouldResetEmitterOnUnhide(wasHidden: true, isPlaying: true) &&
+                  !BallTrailColorMath.ShouldResetEmitterOnUnhide(wasHidden: true, isPlaying: false) &&
+                  !BallTrailColorMath.ShouldResetEmitterOnUnhide(wasHidden: false, isPlaying: true),
+                "ShouldResetEmitterOnUnhide resets rateOverDistance emitter only when unhiding a playing system");
         }
     }
 }
