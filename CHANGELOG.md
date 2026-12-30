@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Config readability & ReConfig polish:** added human-readable display names (`ConfigurationManagerAttributes.DispName`) for every setting across all 9 sections, formatted `[9. HUD]` sliders as percentages (`0%–100%`), marked `TimingLog` as advanced, ordered `BallTrailSeconds` above the custom colour settings, and replaced internal rendering jargon (`HTrace`, `SSPR`) with plain-language descriptions (zero breaking config key changes).
+- **License:** relicensed from MIT to MIT No Attribution (`MIT-0`).
 
 ## [0.6.1] - 2026-12-29
 

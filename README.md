@@ -1,6 +1,6 @@
 # LightGreen
 
-[![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT--0-blue.svg?style=flat-square)](LICENSE)
 [![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
@@ -371,4 +371,4 @@ If you edit this README, please follow the [standard-readme](https://github.com/
 
 ## License
 
-[MIT](LICENSE) © 2026 lmkHenlo
+[MIT-0](LICENSE) © 2026 lmkHenlo
