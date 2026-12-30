@@ -108,6 +108,16 @@ namespace LightGreen
         /// <summary>Each HUD group's size in percent, indexed by <see cref="HudPart"/>.</summary>
         internal static ConfigEntry<int>[] Hud;
 
+        /// <summary>Human-readable labels for each [9. HUD] slider in ReConfig / ConfigurationManager, in <see cref="HudPart"/> order.</summary>
+        private static readonly string[] HudDisplayNames =
+        {
+            "Progress Bar", "Hole Marker", "Ball Marker", "Restart Prompt", "Item Bar", "Power Meter", "Swing Wind",
+            "Angle Selector", "Control Prompts", "Name Tags", "Teammate Markers", "Other Markers", "Popup Text",
+            "Chat", "Kill Feed", "Scoreboard", "Voice Chat", "Hole Banner", "Tee-Off Countdown", "Hole Timer",
+            "Objective Message", "Status Messages", "Vote Kick", "Team Score", "Speed Boost", "Spectator Prompts",
+            "Quick Chat", "Reticles", "Giant Timer", "Wall Timer", "Hints",
+        };
+
         /// <summary>What each HUD group is, for its setting's description, in <see cref="HudPart"/> order.</summary>
         private static readonly string[] HudDescriptions =
         {
@@ -154,183 +164,183 @@ namespace LightGreen
                 var m = new ConfigMigrator(config);
 
                 // 1. General
-                Enabled = m.Bind(SecGeneral, "Enabled", true,
+                Enabled = m.Bind(SecGeneral, "Enabled", true, Desc(
                     "Enable LightGreen. When off, the game looks identical to vanilla.",
-                    "General");
-                Notices = m.Bind(SecGeneral, "Notices", NoticeTarget.Chat,
+                    "Enabled"), "General");
+                Notices = m.Bind(SecGeneral, "Notices", NoticeTarget.Chat, Desc(
                     "Where key and config change notices appear: Chat (local line, falls back to Screen), Screen (top-left), or Off.",
-                    "General");
-                NoticeDelay = m.Bind(SecGeneral, "NoticeDelay", 0.5f, new ConfigDescription(
+                    "Change Notices"), "General");
+                NoticeDelay = m.Bind(SecGeneral, "NoticeDelay", 0.5f, Desc(
                     "Seconds to wait before posting Chat notices so rapid key presses collapse into one line. 0 posts immediately.",
-                    new AcceptableValueRange<float>(0f, 2f)), "General");
-                TimingLog = m.Bind(SecGeneral, "TimingLog", false,
+                    "Chat Notice Delay", new AcceptableValueRange<float>(0f, 2f)), "General");
+                TimingLog = m.Bind(SecGeneral, "TimingLog", false, Desc(
                     "Log long frames, LightGreen's frame time, GC activity, and heap size every 10 s (frames over 2 ms always log).",
-                    "General");
+                    "Frame Timing Log", advanced: true), "General");
 
                 // 2. Keys
-                ToggleKey = m.Bind(SecKeys, "ToggleKey", Key.F8,
+                ToggleKey = m.Bind(SecKeys, "ToggleKey", Key.F8, Desc(
                     "Cycle view mode (Shift reverses): on, HUD only, off, on no HUD, off no HUD.",
-                    "Keys");
-                HudKey = m.Bind(SecKeys, "HudKey", Key.None,
+                    "Cycle View Key"), "Keys");
+                HudKey = m.Bind(SecKeys, "HudKey", Key.None, Desc(
                     "Toggle between HUD and no-HUD modes while keeping the current visuals. None disables.",
-                    "Keys");
-                TimeKey = m.Bind(SecKeys, "TimeKey", Key.F9,
+                    "Toggle HUD Key"), "Keys");
+                TimeKey = m.Bind(SecKeys, "TimeKey", Key.F9, Desc(
                     "Cycle time of day (updates Time in [3. Time & Brightness]).",
-                    "Keys");
-                WeatherKey = m.Bind(SecKeys, "WeatherKey", Key.F10,
+                    "Time of Day Key"), "Keys");
+                WeatherKey = m.Bind(SecKeys, "WeatherKey", Key.F10, Desc(
                     "Cycle weather (clear, rain, cartoon rain, snow) at each mode's last strength.",
-                    "Keys", "RainKey");
-                SkyKey = m.Bind(SecKeys, "SkyKey", Key.I,
+                    "Weather Key"), "Keys", "RainKey");
+                SkyKey = m.Bind(SecKeys, "SkyKey", Key.I, Desc(
                     "Cycle custom 2D skylines in LightGreen.skies (Shift reverses; updates Skyline in [5. World & Lens]).",
-                    null);
-                FilterKey = m.Bind(SecKeys, "FilterKey", Key.F11,
+                    "Skyline Key"), null);
+                FilterKey = m.Bind(SecKeys, "FilterKey", Key.F11, Desc(
                     "Cycle photo filter (Shift reverses; updates Filter in [7. Photo Filters]).",
-                    "Keys");
-                ScreenshotKey = m.Bind(SecKeys, "ScreenshotKey", Key.P,
+                    "Photo Filter Key"), "Keys");
+                ScreenshotKey = m.Bind(SecKeys, "ScreenshotKey", Key.P, Desc(
                     "Save a clean HUD-free PNG screenshot to Pictures/Super Battle Golf. None disables.",
-                    null);
+                    "Clean Screenshot Key"), null);
 
                 // 3. Time & Brightness
-                Time = m.Bind(SecTimeBrightness, "Time", TimeOfDay.HoleDefault,
+                Time = m.Bind(SecTimeBrightness, "Time", TimeOfDay.HoleDefault, Desc(
                     "Client-only time of day override. HoleDefault keeps each hole's own sun and sky.",
-                    "TimeOfDay");
-                ProgressionMinutes = m.Bind(SecTimeBrightness, "ProgressionMinutes", 0f, new ConfigDescription(
+                    "Time of Day"), "TimeOfDay");
+                ProgressionMinutes = m.Bind(SecTimeBrightness, "ProgressionMinutes", 0f, Desc(
                     "Minutes for a full day-night cycle. 0 keeps the time fixed.",
-                    new AcceptableValueRange<float>(0f, 240f)), "TimeOfDay");
-                TransitionSeconds = m.Bind(SecTimeBrightness, "TransitionSeconds", 3f, new ConfigDescription(
+                    "Day Cycle (Minutes)", new AcceptableValueRange<float>(0f, 240f)), "TimeOfDay");
+                TransitionSeconds = m.Bind(SecTimeBrightness, "TransitionSeconds", 3f, Desc(
                     "Seconds to blend between times of day.",
-                    new AcceptableValueRange<float>(0f, 30f)), "TimeOfDay");
-                DayBrightness = m.Bind(SecTimeBrightness, "DayBrightness", 1f, new ConfigDescription(
+                    "Transition Blend (Seconds)", new AcceptableValueRange<float>(0f, 30f)), "TimeOfDay");
+                DayBrightness = m.Bind(SecTimeBrightness, "DayBrightness", 1f, Desc(
                     "Daylight brightness multiplier for sun, fill light, sky, and haze (lights and glows unchanged).",
-                    new AcceptableValueRange<float>(0.5f, 1.5f)), "Brightness", "Day");
-                NightBrightness = m.Bind(SecTimeBrightness, "NightBrightness", 1f, new ConfigDescription(
+                    "Day Brightness", new AcceptableValueRange<float>(0.5f, 1.5f)), "Brightness", "Day");
+                NightBrightness = m.Bind(SecTimeBrightness, "NightBrightness", 1f, Desc(
                     "Night brightness multiplier (lower = darker; dusk blends between day and night).",
-                    new AcceptableValueRange<float>(0.25f, 1.5f)), "Brightness", "Night");
+                    "Night Brightness", new AcceptableValueRange<float>(0.25f, 1.5f)), "Brightness", "Night");
 
                 // 4. Weather & Trails
-                Rain = Effect(m, SecWeatherTrails, "Rain", 0f, 3f,
+                Rain = Effect(m, SecWeatherTrails, "Rain", "Rain", 0f, 3f,
                     "Client-only rain streaks, splashes, and overcast sky (one weather active at a time).");
-                CartoonRain = Effect(m, SecWeatherTrails, "CartoonRain", 0f, 3f,
+                CartoonRain = Effect(m, SecWeatherTrails, "CartoonRain", "Cartoon Rain", 0f, 3f,
                     "Bold cartoon rain streaks with a soft blue mist (one weather active at a time).");
-                Snow = Effect(m, SecWeatherTrails, "Snow", 0f, 3f,
+                Snow = Effect(m, SecWeatherTrails, "Snow", "Snow", 0f, 3f,
                     "Drifting cartoon snowflakes with a pale blue sky (one weather active at a time).");
-                Footprints = Effect(m, SecWeatherTrails, "Footprints", 1f, 2f,
+                Footprints = Effect(m, SecWeatherTrails, "Footprints", "Footprints", 1f, 2f,
                     "Surface-matched shadow footprints on snow, sand, dirt, and volcanic ash (value = darkness).");
-                FootprintSeconds = m.Bind(SecWeatherTrails, "FootprintSeconds", 45f, new ConfigDescription(
+                FootprintSeconds = m.Bind(SecWeatherTrails, "FootprintSeconds", 45f, Desc(
                     "Seconds footprints last before fading out (vanilla is ~2 s).",
-                    new AcceptableValueRange<float>(2f, 180f)), "Effects");
-                FootprintMax = m.Bind(SecWeatherTrails, "FootprintMax", 300, new ConfigDescription(
+                    "Footprint Duration (Seconds)", new AcceptableValueRange<float>(2f, 180f)), "Effects");
+                FootprintMax = m.Bind(SecWeatherTrails, "FootprintMax", 300, Desc(
                     "Maximum active footprints before the oldest fade out.",
-                    new AcceptableValueRange<int>(20, 2000)), "Effects");
-                ScorchSeconds = m.Bind(SecWeatherTrails, "ScorchSeconds", 5f, new ConfigDescription(
+                    "Max Footprints", new AcceptableValueRange<int>(20, 2000)), "Effects");
+                ScorchSeconds = m.Bind(SecWeatherTrails, "ScorchSeconds", 5f, Desc(
                     "Seconds explosion scorch and ice blast decals last. 0 = vanilla (5 s scorch, 3 s ice); values above 0 override both.",
-                    new AcceptableValueRange<float>(0f, 180f)), "Effects");
-                ScorchMax = m.Bind(SecWeatherTrails, "ScorchMax", 60, new ConfigDescription(
+                    "Explosion Decal Duration (Seconds)", new AcceptableValueRange<float>(0f, 180f)), "Effects");
+                ScorchMax = m.Bind(SecWeatherTrails, "ScorchMax", 60, Desc(
                     "Maximum extended explosion decals active before the oldest fade out.",
-                    new AcceptableValueRange<int>(10, 300)), "Effects");
-                TireTrackSeconds = m.Bind(SecWeatherTrails, "TireTrackSeconds", 20f, new ConfigDescription(
+                    "Max Explosion Decals", new AcceptableValueRange<int>(10, 300)), "Effects");
+                TireTrackSeconds = m.Bind(SecWeatherTrails, "TireTrackSeconds", 20f, Desc(
                     "Seconds golf cart tire tracks last (0 keeps vanilla's ~2 s).",
-                    new AcceptableValueRange<float>(0f, 120f)), "Effects");
-                BallTrailColorEnabled = m.Bind(SecWeatherTrails, "BallTrailColorEnabled", false,
-                    "Override the white airborne golf ball trail with BallTrailColor.",
-                    null);
-                BallTrailColor = m.Bind(SecWeatherTrails, "BallTrailColor", Core.BallTrailColorMath.DefaultColor,
-                    "RGBA color for the white airborne golf ball trail when BallTrailColorEnabled is on (shows a color picker in ReConfig).",
-                    null);
-                BallTrailOwnOnly = m.Bind(SecWeatherTrails, "BallTrailOwnOnly", false,
+                    "Cart Tire Track Duration (Seconds)", new AcceptableValueRange<float>(0f, 120f)), "Effects");
+                BallTrailSeconds = m.Bind(SecWeatherTrails, "BallTrailSeconds", Core.BallTrailColorMath.VanillaSeconds, Desc(
+                    "Seconds airborne golf ball trails stay visible for all balls (0.75 = vanilla, 0 = hidden, up to 15 s). Works even when Ball Trail Custom Color is off.",
+                    "Ball Trail Duration (Seconds)", new AcceptableValueRange<float>(Core.BallTrailColorMath.MinSeconds, Core.BallTrailColorMath.MaxSeconds)), null);
+                BallTrailColorEnabled = m.Bind(SecWeatherTrails, "BallTrailColorEnabled", false, Desc(
+                    "Override the white airborne golf ball trail with Ball Trail Color.",
+                    "Ball Trail Custom Color"), null);
+                BallTrailColor = m.Bind(SecWeatherTrails, "BallTrailColor", Core.BallTrailColorMath.DefaultColor, Desc(
+                    "RGBA color for the white airborne golf ball trail when Ball Trail Custom Color is on.",
+                    "Ball Trail Color"), null);
+                BallTrailOwnOnly = m.Bind(SecWeatherTrails, "BallTrailOwnOnly", false, Desc(
                     "Only recolor your own golf ball's airborne trail.",
-                    null);
-                BallTrailOverrideTeam = m.Bind(SecWeatherTrails, "BallTrailOverrideTeam", false,
+                    "Ball Trail Color: Own Ball Only"), null);
+                BallTrailOverrideTeam = m.Bind(SecWeatherTrails, "BallTrailOverrideTeam", false, Desc(
                     "Also override Red/Blue team ball trail colors in team modes (false leaves team trails unchanged).",
-                    null);
-                BallTrailSeconds = m.Bind(SecWeatherTrails, "BallTrailSeconds", Core.BallTrailColorMath.VanillaSeconds, new ConfigDescription(
-                    "Seconds airborne golf ball trails stay visible for all balls (0.75 = vanilla, 0 = hidden, up to 15 s).",
-                    new AcceptableValueRange<float>(Core.BallTrailColorMath.MinSeconds, Core.BallTrailColorMath.MaxSeconds)), null);
+                    "Ball Trail Color: Override Team Colors"), null);
 
                 // 5. World & Lens
-                ShadowTint = Effect(m, SecWorldLens, "ShadowTint", 1f, 4f,
+                ShadowTint = Effect(m, SecWorldLens, "ShadowTint", "Shadow Tint", 1f, 4f,
                     "Tint shadows toward each biome's hue (cool in Snow, warm in Desert).");
-                ColorGrading = Effect(m, SecWorldLens, "ColorGrading", 1f, 3f,
+                ColorGrading = Effect(m, SecWorldLens, "ColorGrading", "Color Grading", 1f, 3f,
                     "Per-biome and time-of-day white balance, saturation, and contrast.");
-                DistanceHaze = Effect(m, SecWorldLens, "DistanceHaze", 1f, 4f,
+                DistanceHaze = Effect(m, SecWorldLens, "DistanceHaze", "Distance Haze", 1f, 4f,
                     "Blend distant terrain toward the horizon color.");
-                WaterTuning = Effect(m, SecWorldLens, "WaterTuning", 1f, 3f,
+                WaterTuning = Effect(m, SecWorldLens, "WaterTuning", "Water Tuning", 1f, 3f,
                     "Sun highlights on water and water colors that follow the time of day.");
-                WaterReflectionStrength = m.Bind(SecWorldLens, "WaterReflectionStrength", 1f, new ConfigDescription(
-                    "Water reflection visibility (0 = subtle/vanilla, 1 = balanced, 2 = near-mirror). Leaves vanilla reflections unchanged when WaterReflectionQuality is Off at 1.",
-                    new AcceptableValueRange<float>(0f, 2f)), null);
-                IceGlints = Effect(m, SecWorldLens, "IceGlints", 1f, 3f,
+                WaterReflectionStrength = m.Bind(SecWorldLens, "WaterReflectionStrength", 1f, Desc(
+                    "Water reflection visibility (0 = subtle/vanilla, 1 = balanced, 2 = near-mirror). At 1 with [8. Quality] WaterReflectionQuality = Off, leaves vanilla strength unchanged.",
+                    "Water Reflection Strength", new AcceptableValueRange<float>(0f, 2f)), null);
+                IceGlints = Effect(m, SecWorldLens, "IceGlints", "Ice Glints", 1f, 3f,
                     "Sparkle on snow terrain (halved in VR).");
-                LensFlare = Effect(m, SecWorldLens, "LensFlare", 1f, 4f,
+                LensFlare = Effect(m, SecWorldLens, "LensFlare", "Lens Flare", 1f, 4f,
                     "Streaks and ghosts when looking toward a low sun (off in VR).");
-                TiltShift = Effect(m, SecWorldLens, "TiltShift", 1f, 2f,
+                TiltShift = Effect(m, SecWorldLens, "TiltShift", "Overview Tilt-Shift", 1f, 2f,
                     "Miniature blur during the hole-overview flyover (off in VR).");
-                PhotoDepthOfField = Effect(m, SecWorldLens, "PhotoDepthOfField", 1f, 4f,
+                PhotoDepthOfField = Effect(m, SecWorldLens, "PhotoDepthOfField", "Photo Depth of Field", 1f, 4f,
                     "Center focus blur in photo mode (off in VR).");
-                Vignette = Effect(m, SecWorldLens, "Vignette", 0f, 4f,
+                Vignette = Effect(m, SecWorldLens, "Vignette", "Vignette", 0f, 4f,
                     "Darker screen corners on top of the course's own (off in VR; some [7. Photo Filters] presets add their own).");
-                ChromaticAberration = Effect(m, SecWorldLens, "ChromaticAberration", 0f, 4f,
+                ChromaticAberration = Effect(m, SecWorldLens, "ChromaticAberration", "Chromatic Aberration", 0f, 4f,
                     "Color fringes at the screen edges (off in VR; some [7. Photo Filters] presets add their own).");
-                Skyline = m.Bind(SecWorldLens, "Skyline", SkyStore.OffMode, new ConfigDescription(
+                Skyline = m.Bind(SecWorldLens, "Skyline", SkyStore.OffMode, Desc(
                     "Custom 2D skyline from BepInEx/config/LightGreen.skies/ (.jpg or .png equirectangular panorama), or Off (vanilla sky).",
-                    new SkyChoices()), null);
-                SkylineExposure = m.Bind(SecWorldLens, "SkylineExposure", 1f, new ConfigDescription(
+                    "Custom 2D Skyline", new SkyChoices()), null);
+                SkylineExposure = m.Bind(SecWorldLens, "SkylineExposure", 1f, Desc(
                     "Brightness multiplier for custom 2D skylines (0.5 = darker, 1 = balanced, 1.5 = brighter).",
-                    new AcceptableValueRange<float>(0.5f, 1.5f)), null);
+                    "Skyline Brightness", new AcceptableValueRange<float>(0.5f, 1.5f)), null);
 
                 // 6. Lighting & Night
-                AmbientOcclusion = Effect(m, SecLightingNight, "AmbientOcclusion", 1f, 4f,
-                    "Soft HTrace ambient occlusion in corners and under objects, excluding grass blades (off in VR).");
-                EffectLights = Effect(m, SecLightingNight, "EffectLights", 1f, 4f,
-                    "Dynamic lights for explosions, projectiles, beams, burning players, shields, mines, item boxes, geysers, and cart lights (needs Dynamic Lighting).");
-                BallGlow = Effect(m, SecLightingNight, "BallGlow", 1f, 3f,
+                AmbientOcclusion = Effect(m, SecLightingNight, "AmbientOcclusion", "Ambient Occlusion", 1f, 4f,
+                    "Soft ambient occlusion in corners and under objects, excluding grass blades (off in VR; quality in [8. Quality]).");
+                EffectLights = Effect(m, SecLightingNight, "EffectLights", "Effect Lights", 1f, 4f,
+                    "Dynamic lights for explosions, projectiles, abilities, item boxes, geysers, and cart headlights/brake lights (needs Dynamic Lighting).");
+                BallGlow = Effect(m, SecLightingNight, "BallGlow", "Ball Glow", 1f, 3f,
                     "Even night glow on golf balls so they stay visible in the dark (off in daylight).");
-                BallGlowOwnOnly = m.Bind(SecLightingNight, "BallGlowOwnOnly", false,
+                BallGlowOwnOnly = m.Bind(SecLightingNight, "BallGlowOwnOnly", false, Desc(
                     "Only glow your own ball instead of every player's ball.",
-                    "Effects");
-                Lightning = Effect(m, SecLightingNight, "Lightning", 1f, 3f,
+                    "Ball Glow: Own Ball Only"), "Effects");
+                Lightning = Effect(m, SecLightingNight, "Lightning", "Lightning Flashes", 1f, 3f,
                     "Dynamic flickering ground flash from Thunderstorm lightning strikes (needs Dynamic Lighting).");
-                Stars = Effect(m, SecLightingNight, "Stars", 2f, 4f,
+                Stars = Effect(m, SecLightingNight, "Stars", "Night Stars", 2f, 4f,
                     "Night star brightness on the vanilla skybox; higher values also reveal fainter stars.",
                     " 0 = no stars, 1 = vanilla, 2 = double (default), up to 4.");
-                CityNight = Effect(m, SecLightingNight, "CityNight", 1f, 4f,
+                CityNight = Effect(m, SecLightingNight, "CityNight", "City Night Lights", 1f, 4f,
                     "Night City windows, vehicle lights, lampposts, and bloom (lampposts need Dynamic Lighting).");
 
                 // 7. Photo Filters
-                Filter = m.Bind(SecPhotoFilters, "Filter", "None", new ConfigDescription(
+                Filter = m.Bind(SecPhotoFilters, "Filter", "None", Desc(
                     "Photo filter over the world (HUD excluded): None, a LightGreen.filters.json preset, or a .cube file name.",
-                    new FilterChoices()), "Filters");
-                FilterStrength = m.Bind(SecPhotoFilters, "Strength", 1f, new ConfigDescription(
+                    "Photo Filter", new FilterChoices()), "Filters");
+                FilterStrength = m.Bind(SecPhotoFilters, "Strength", 1f, Desc(
                     "Photo filter blend strength (0 = none, 1 = full).",
-                    new AcceptableValueRange<float>(0f, 1f)), "Filters");
+                    "Filter Strength", new AcceptableValueRange<float>(0f, 1f)), "Filters");
 
                 // 8. Quality
-                Grass = m.Bind(SecQuality, "Grass", true,
+                Grass = m.Bind(SecQuality, "Grass", true, Desc(
                     "Draw grass blades. False hides them for a performance boost and shows terrain color instead.",
-                    "Shading");
-                SunShadowResolution = m.Bind(SecQuality, "SunShadowResolution", 4096, new ConfigDescription(
+                    "Draw Grass Blades"), "Shading");
+                SunShadowResolution = m.Bind(SecQuality, "SunShadowResolution", 4096, Desc(
                     "Sun shadow map resolution in pixels (0 = game default).",
-                    new AcceptableValueList<int>(0, 2048, 4096, 8192)), "Quality");
-                SunShadowDistance = m.Bind(SecQuality, "SunShadowDistance", 200f, new ConfigDescription(
+                    "Sun Shadow Resolution", new AcceptableValueList<int>(0, 2048, 4096, 8192)), "Quality");
+                SunShadowDistance = m.Bind(SecQuality, "SunShadowDistance", 200f, Desc(
                     "Maximum sun shadow distance in meters (0 = game default).",
-                    new AcceptableValueRange<float>(0f, 500f)), "Quality");
-                SunShadowCascades = m.Bind(SecQuality, "SunShadowCascades", 4, new ConfigDescription(
+                    "Sun Shadow Distance (Meters)", new AcceptableValueRange<float>(0f, 500f)), "Quality");
+                SunShadowCascades = m.Bind(SecQuality, "SunShadowCascades", 4, Desc(
                     "Sun shadow cascades (1 to 4; higher keeps close shadows sharper at long distances; 0 = game default).",
-                    new AcceptableValueList<int>(0, 1, 2, 3, 4)), "Quality");
-                AmbientOcclusionQuality = m.Bind(SecQuality, "AmbientOcclusionQuality", AOQuality.Medium,
+                    "Sun Shadow Cascades", new AcceptableValueList<int>(0, 1, 2, 3, 4)), "Quality");
+                AmbientOcclusionQuality = m.Bind(SecQuality, "AmbientOcclusionQuality", AOQuality.Medium, Desc(
                     "Ambient occlusion mode/resolution: Low = SSAO (fastest), Medium = half-res GTAO, High = full-res GTAO.",
-                    "Quality");
-                WaterReflectionQuality = m.Bind(SecQuality, "WaterReflectionQuality", LightGreen.WaterReflectionQuality.Off,
-                    "True mirrored planar water reflections: Off = fixed built-in SSPR only, Low = quarter-res (1 plane), Medium = half-res (up to 2 planes), High = full-res with shadows (up to 2 planes). Always Off in VR.",
-                    null);
+                    "Ambient Occlusion Quality"), "Quality");
+                WaterReflectionQuality = m.Bind(SecQuality, "WaterReflectionQuality", LightGreen.WaterReflectionQuality.Off, Desc(
+                    "True mirrored planar water reflections: Off = game's built-in reflections (artifact fixes only), Low = quarter-res (1 plane), Medium = half-res (up to 2 planes), High = full-res with shadows (up to 2 planes). Always Off in VR.",
+                    "Water Reflection Quality"), null);
 
                 // 9. HUD
                 var parts = (HudPart[])Enum.GetValues(typeof(HudPart));
                 Hud = new ConfigEntry<int>[parts.Length];
                 foreach (HudPart part in parts)
-                    Hud[(int)part] = m.Bind(SecHud, part.ToString(), 100, new ConfigDescription(
+                    Hud[(int)part] = m.Bind(SecHud, part.ToString(), 100, Desc(
                         HudDescriptions[(int)part] + " Scale in percent (0 = hidden, 100 = default).",
-                        new AcceptableValueRange<int>(0, 100)), "HUD");
+                        HudDisplayNames[(int)part], new AcceptableValueRange<int>(0, 100), asPercent: true), "HUD");
 
                 m.DropRemoved(Removed);
                 migrated = m.MigratedCount;
@@ -364,15 +374,36 @@ namespace LightGreen
         };
 
         /// <summary>
+        /// Standard BepInEx tag read by ReConfig and ConfigurationManager by type/field name for readable display labels,
+        /// percent formatting, and advanced-setting grouping (zero effect on <c>com.lightgreen.cfg</c> keys).
+        /// </summary>
+        private sealed class ConfigurationManagerAttributes
+        {
+            public string DispName;
+            public bool? IsAdvanced;
+            public bool ShowRangeAsPercent;
+        }
+
+        private static ConfigDescription Desc(
+            string description, string dispName, AcceptableValueBase acceptable = null,
+            bool advanced = false, bool asPercent = false) =>
+            new ConfigDescription(description, acceptable, new ConfigurationManagerAttributes
+            {
+                DispName = dispName,
+                IsAdvanced = advanced ? (bool?)true : null,
+                ShowRangeAsPercent = asPercent,
+            });
+
+        /// <summary>
         /// An effect's strength, 0 to <paramref name="most"/> (0 = off, 1 = tuned; each has its own most where turning it up
         /// stops making a difference or starts to look broken, flash too hard or cost too much). <paramref name="scale"/>
         /// replaces the usual scale note for an effect whose 1 means something else (Stars: the sky's own).
         /// </summary>
-        private static ConfigEntry<float> Effect(ConfigMigrator m, string section, string key, float value, float most,
-                                                 string description, string scale = null) =>
-            m.Bind(section, key, value, new ConfigDescription(
+        private static ConfigEntry<float> Effect(ConfigMigrator m, string section, string key, string dispName,
+                                                 float value, float most, string description, string scale = null) =>
+            m.Bind(section, key, value, Desc(
                 description + (scale ?? (most > 2f ? $" 0 = off, 1 = tuned, 2 = double, up to {most:0}." : " 0 = off, 1 = tuned, 2 = max.")),
-                new AcceptableValueRange<float>(0f, most)), "Effects");
+                dispName, new AcceptableValueRange<float>(0f, most)), "Effects");
 
         /// <summary>
         /// Binds settings into the numbered sections while transparently migrating any values left in pre-reorganization

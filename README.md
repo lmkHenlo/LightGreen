@@ -108,11 +108,11 @@ AmbientOcclusionQuality = Low
 | `[4. Weather & Trails]` `ScorchSeconds` | `5` | How long explosion scorch and ice blast decals last, 0–180 seconds (vanilla: 5 s scorch, 3 s ice; 0 leaves both unchanged). |
 | `[4. Weather & Trails]` `ScorchMax` | `60` | Most extended explosion decals at once, 10–300; past it the oldest fade. |
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, 0–120 seconds (0 keeps the game's ~2 s). |
+| `[4. Weather & Trails]` `BallTrailSeconds` | `0.75` | Seconds airborne golf ball trails stay visible for all balls, 0–15 (`0.75` = vanilla, `0` = hidden). Works independently of `BallTrailColorEnabled`, `BallTrailOwnOnly`, and `BallTrailOverrideTeam`. |
 | `[4. Weather & Trails]` `BallTrailColorEnabled` | `false` | Override the white airborne golf ball trail with `BallTrailColor`. |
 | `[4. Weather & Trails]` `BallTrailColor` | `A8DCABFF` | RGBA hex colour (`UnityEngine.Color`, shows a live colour picker in ReConfig) for the white airborne golf ball trail when `BallTrailColorEnabled` is `true`. |
 | `[4. Weather & Trails]` `BallTrailOwnOnly` | `false` | Only recolour your own golf ball's airborne trail. |
 | `[4. Weather & Trails]` `BallTrailOverrideTeam` | `false` | Also override Red/Blue team ball trail colours in team modes (`false` leaves team trails unchanged). |
-| `[4. Weather & Trails]` `BallTrailSeconds` | `0.75` | Seconds airborne golf ball trails stay visible for all balls, 0–15 (`0.75` = vanilla, `0` = hidden). Independent of `BallTrailColorEnabled`, `BallTrailOwnOnly`, and `BallTrailOverrideTeam`. |
 | `[5. World & Lens]` `*` | `1` | Strength per effect, 0 off, 1 tuned, 2 double, each up to its own most (below): `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `WaterReflectionStrength` | `1` | Water reflection visibility, 0–2 (0 subtle/vanilla, 1 balanced, 2 near-mirror). At 1 with `WaterReflectionQuality = Off`, leaves vanilla water reflection strength unchanged. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |
