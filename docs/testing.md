@@ -1,5 +1,7 @@
 # LightGreen testing
 
+> Historical test log covering phases 1–3 and releases through `0.4.0`. Releases from `0.5.0` onward combine the automated offline test suite in `tests/Tests.cs` (`pwsh ./build.ps1 -Test`) with in-game playtesting (see [README.md](../README.md#building-from-source)).
+
 Each step lists what changed, how to build it, and the checks. Results are added under each step.
 
 ## Step 1: the base
