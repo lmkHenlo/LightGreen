@@ -66,6 +66,7 @@ namespace LightGreen
         private readonly Footprints _footprints = new Footprints();
         private readonly ScorchMarks _scorchMarks = new ScorchMarks();
         private readonly TireTracks _tireTracks = new TireTracks();
+        private readonly BallTrailColor _ballTrailColor = new BallTrailColor();
         private readonly HudScaler _hud = new HudScaler();
         private Harmony _harmony;
 
@@ -163,6 +164,7 @@ namespace LightGreen
             _features.Add(_footprints);
             _features.Add(_scorchMarks);
             _features.Add(_tireTracks);
+            _features.Add(_ballTrailColor);
 
             EffectLights.ApplyPatches(_harmony, Log);
             PlanarReflections.ApplyPatches(_harmony, Log);
@@ -174,6 +176,7 @@ namespace LightGreen
             new PatchModule(typeof(ScorchMarks.DecalUpdatePatch), "Hook: Scorch decal update").TryApply(_harmony, Log);
             new PatchModule(typeof(TireTracks.TrackPatch), "Hook: Golf cart tire tracks").TryApply(_harmony, Log);
             new PatchModule(typeof(TireTracks.UpdateMeshPatch), "Hook: Golf cart tire track culling").TryApply(_harmony, Log);
+            BallTrailColor.ApplyPatches(_harmony, Log);
             FallingWeather.CameraHooked =
                 new PatchModule(typeof(FallingWeather.CameraPostPatch), "Hook: Weather camera sync").TryApply(_harmony, Log);
             GrassToggle.Hooked = new PatchModule(typeof(GrassToggle.DrawPatch), "Hook: Grass drawing").TryApply(_harmony, Log);
@@ -913,6 +916,7 @@ namespace LightGreen
             _footprints.Destroy();
             _scorchMarks.Destroy();
             _tireTracks.Destroy();
+            _ballTrailColor.Destroy();
             ParticleLayer.DestroyShared();
             _hud.Unhook();
             _harmony?.UnpatchSelf();
@@ -931,6 +935,7 @@ namespace LightGreen
             GrassFreeDepth.ResetStatics();
             GrassToggle.ResetStatics();
             TireTracks.ResetStatics();
+            BallTrailColor.ResetStatics();
             FallingWeather.ResetStatics();
             PlanarReflections.ResetStatics();
             GameFlashes.Reset();

@@ -66,6 +66,9 @@ namespace LightGreen
         internal static ConfigEntry<float> ScorchSeconds;
         internal static ConfigEntry<int> ScorchMax;
         internal static ConfigEntry<float> TireTrackSeconds;
+        internal static ConfigEntry<string> BallTrailColor;
+        internal static ConfigEntry<bool> BallTrailOwnOnly;
+        internal static ConfigEntry<bool> BallTrailOverrideTeam;
 
         internal static ConfigEntry<float> ShadowTint;
         internal static ConfigEntry<float> ColorGrading;
@@ -225,6 +228,15 @@ namespace LightGreen
                 TireTrackSeconds = m.Bind(SecWeatherTrails, "TireTrackSeconds", 20f, new ConfigDescription(
                     "Seconds golf cart tire tracks last (0 keeps vanilla's ~2 s).",
                     new AcceptableValueRange<float>(0f, 120f)), "Effects");
+                BallTrailColor = m.Bind(SecWeatherTrails, "BallTrailColor", Core.BallTrailColorMath.DefaultValue,
+                    "Color override for the white airborne golf ball trail: Default (vanilla), a named color (White, Red, Orange, Gold, Yellow, Green, Mint, Cyan, Blue, Purple, Magenta, Pink, Black), or hex (#RGB, #RRGGBB, #RRGGBBAA).",
+                    null);
+                BallTrailOwnOnly = m.Bind(SecWeatherTrails, "BallTrailOwnOnly", false,
+                    "Only recolor your own golf ball's airborne trail.",
+                    null);
+                BallTrailOverrideTeam = m.Bind(SecWeatherTrails, "BallTrailOverrideTeam", false,
+                    "Also override Red/Blue team ball trail colors in team modes (false leaves team trails unchanged).",
+                    null);
 
                 // 5. World & Lens
                 ShadowTint = Effect(m, SecWorldLens, "ShadowTint", 1f, 4f,
