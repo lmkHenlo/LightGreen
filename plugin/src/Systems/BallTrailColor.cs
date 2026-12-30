@@ -73,9 +73,8 @@ namespace LightGreen.Systems
         private bool _seeded;
         private float _nextFallbackScan;
         private bool _isApplied;
-        private string _lastRawColor;
-        private bool _hasCustomColor;
-        private Color _parsedColor = Color.white;
+        private bool _colorEnabled;
+        private Color _targetColor = BallTrailColorMath.DefaultColor;
 
         internal BallTrailColor() => _instance = this;
 
@@ -179,8 +178,9 @@ namespace LightGreen.Systems
             }
 
             _isApplied = true;
-            RefreshParsedColor();
-            if (!_hasCustomColor)
+            _colorEnabled = Settings.BallTrailColorEnabled.Value;
+            _targetColor = BallTrailColorMath.SanitizeColor(Settings.BallTrailColor.Value);
+            if (!_colorEnabled)
             {
                 RestoreOverridesOnly();
                 return;
@@ -245,8 +245,7 @@ namespace LightGreen.Systems
             _byProjectileId.Clear();
             _byHandlerId.Clear();
             _seeded = false;
-            _lastRawColor = null;
-            _hasCustomColor = false;
+            _colorEnabled = false;
             if (ReferenceEquals(_instance, this)) _instance = null;
         }
 
@@ -265,7 +264,7 @@ namespace LightGreen.Systems
                 return;
 
             TrackState state = Track(proj);
-            if (state != null && _isApplied && _hasCustomColor && GameEvents.InHole)
+            if (state != null && _isApplied && _colorEnabled && GameEvents.InHole)
             {
                 SyncOne(state, owner.AsEntity.AsGolfBall,
                     Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
@@ -309,7 +308,7 @@ namespace LightGreen.Systems
             state.Overridden = false;
             state.Dirty = true;
 
-            if (_isApplied && _hasCustomColor && GameEvents.InHole)
+            if (_isApplied && _colorEnabled && GameEvents.InHole)
             {
                 Hittable owner = ProjHittableRef(state.Projectile);
                 if (owner != null && owner.AsEntity != null && owner.AsEntity.IsGolfBall)
@@ -448,39 +447,21 @@ namespace LightGreen.Systems
             }
         }
 
-        private void RefreshParsedColor()
-        {
-            string raw = Settings.BallTrailColor.Value ?? BallTrailColorMath.DefaultValue;
-            if (string.Equals(raw, _lastRawColor, StringComparison.Ordinal)) return;
-            _lastRawColor = raw;
-            if (BallTrailColorMath.TryParseColor(raw, out Color parsed, out bool isDef, out string err))
-            {
-                _hasCustomColor = !isDef;
-                _parsedColor = parsed;
-            }
-            else
-            {
-                _hasCustomColor = false;
-                _parsedColor = Color.white;
-                Plugin.Log?.LogWarning(err);
-            }
-        }
-
         private void SyncOne(TrackState state, GolfBall ball, bool ownOnly, bool overrideTeam)
         {
             if (ball == null) return;
             bool isLocal = ball.Owner != null && ball.Owner.isLocalPlayer;
             bool hasTeam = ball.GetEffectiveTeam() != Team.None;
-            bool want = BallTrailColorMath.ShouldOverride(_hasCustomColor, ownOnly, isLocal, overrideTeam, hasTeam);
+            bool want = BallTrailColorMath.ShouldOverride(_colorEnabled, ownOnly, isLocal, overrideTeam, hasTeam);
 
             if (want)
             {
-                if (state.Overridden && !state.Dirty && BallTrailColorMath.SameColor(state.AppliedColor, _parsedColor))
+                if (state.Overridden && !state.Dirty && BallTrailColorMath.SameColor(state.AppliedColor, _targetColor))
                     return;
 
-                ApplyColor(state, _parsedColor);
+                ApplyColor(state, _targetColor);
                 state.Overridden = true;
-                state.AppliedColor = _parsedColor;
+                state.AppliedColor = _targetColor;
                 state.Dirty = false;
             }
             else if (state.Overridden)

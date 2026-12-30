@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using BepInEx.Configuration;
 using LightGreen.Presets;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace LightGreen
@@ -66,7 +67,8 @@ namespace LightGreen
         internal static ConfigEntry<float> ScorchSeconds;
         internal static ConfigEntry<int> ScorchMax;
         internal static ConfigEntry<float> TireTrackSeconds;
-        internal static ConfigEntry<string> BallTrailColor;
+        internal static ConfigEntry<bool> BallTrailColorEnabled;
+        internal static ConfigEntry<Color> BallTrailColor;
         internal static ConfigEntry<bool> BallTrailOwnOnly;
         internal static ConfigEntry<bool> BallTrailOverrideTeam;
 
@@ -228,8 +230,11 @@ namespace LightGreen
                 TireTrackSeconds = m.Bind(SecWeatherTrails, "TireTrackSeconds", 20f, new ConfigDescription(
                     "Seconds golf cart tire tracks last (0 keeps vanilla's ~2 s).",
                     new AcceptableValueRange<float>(0f, 120f)), "Effects");
-                BallTrailColor = m.Bind(SecWeatherTrails, "BallTrailColor", Core.BallTrailColorMath.DefaultValue,
-                    "Color override for the white airborne golf ball trail: Default (vanilla), a named color (White, Red, Orange, Gold, Yellow, Green, Mint, Cyan, Blue, Purple, Magenta, Pink, Black), or hex (#RGB, #RRGGBB, #RRGGBBAA).",
+                BallTrailColorEnabled = m.Bind(SecWeatherTrails, "BallTrailColorEnabled", false,
+                    "Override the white airborne golf ball trail with BallTrailColor.",
+                    null);
+                BallTrailColor = m.Bind(SecWeatherTrails, "BallTrailColor", Core.BallTrailColorMath.DefaultColor,
+                    "RGBA color for the white airborne golf ball trail when BallTrailColorEnabled is on (shows a color picker in ReConfig).",
                     null);
                 BallTrailOwnOnly = m.Bind(SecWeatherTrails, "BallTrailOwnOnly", false,
                     "Only recolor your own golf ball's airborne trail.",
