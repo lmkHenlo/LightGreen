@@ -9,17 +9,19 @@ using Object = UnityEngine.Object;
 namespace LightGreen.Systems
 {
     /// <summary>
-    /// Overrides the white airborne golf ball trail (<see cref="ProjectileTrail"/> / <c>Basic Trail Taper</c>) with an
-    /// exact user-configured sRGB color (<see cref="Settings.BallTrailColor"/>), with toggles for own-ball-only
-    /// (<see cref="Settings.BallTrailOwnOnly"/>) and team-mode override (<see cref="Settings.BallTrailOverrideTeam"/>).
+    /// Customizes the white airborne golf ball trail (<see cref="ProjectileTrail"/> / <c>Basic Trail Taper</c>):
+    /// exact user-configured sRGB color (<see cref="Settings.BallTrailColorEnabled"/>, <see cref="Settings.BallTrailColor"/>,
+    /// <see cref="Settings.BallTrailOwnOnly"/>, <see cref="Settings.BallTrailOverrideTeam"/>) and independent duration
+    /// across all golf balls (<see cref="Settings.BallTrailSeconds"/>, <c>0..15 s</c>, <c>0.75 s</c> vanilla, <c>0 s</c> hidden).
     ///
-    /// <para>Writes directly to each deduplicated <see cref="ParticleSystem.MainModule.startColor"/> (the same property
-    /// Super Battle Golf's own <c>Ball Basic Trail Team Colors</c> uses), leaving <c>ColorModule</c>'s alpha fade,
-    /// ground <see cref="PuttingTrail"/>s, non-ball projectiles, and the shared <c>basic_trail.mat</c> untouched.</para>
+    /// <para>Writes directly to each deduplicated <see cref="ParticleSystem"/>'s <c>main.startColor</c>,
+    /// <c>main.startLifetime</c>, <c>main.maxParticles</c>, and <c>emission.enabled</c>, leaving <c>ColorModule</c>'s
+    /// alpha fade, ground <see cref="PuttingTrail"/>s, non-ball projectiles, and the shared <c>basic_trail.mat</c>
+    /// untouched.</para>
     /// </summary>
     internal sealed class BallTrailColor : IFeature, IMapAware
     {
-        public string Name => "Ball trail color";
+        public string Name => "Ball trail color & duration";
 
         private const int MaxTracked = 128;
 
@@ -538,10 +540,12 @@ namespace LightGreen.Systems
                 ParticleSystem ps = psState.System;
                 if (ps == null) continue;
                 ParticleSystem.MainModule main = ps.main;
-                main.maxParticles = BallTrailColorMath.TargetMaxParticles(psState.StockMaxParticles, _targetSeconds);
+                int targetMax = BallTrailColorMath.TargetMaxParticles(psState.StockMaxParticles, _targetSeconds);
+                if (targetMax > main.maxParticles) main.maxParticles = targetMax;
                 main.startLifetime = curve;
                 RestoreEmission(ps, psState.StockEmissionEnabled, wasHidden);
                 if (!wasHidden) RescaleLiveParticles(ps, _targetSeconds);
+                if (targetMax < main.maxParticles) main.maxParticles = Mathf.Max(targetMax, ps.particleCount);
             }
             state.OverriddenDuration = true;
             state.DurationHidden = false;
@@ -612,7 +616,6 @@ namespace LightGreen.Systems
                 if (ps == null) continue;
                 ParticleSystem.MainModule main = ps.main;
                 main.startLifetime = ParticleValues.Copy(psState.StockStartLifetime);
-                main.maxParticles = psState.StockMaxParticles;
                 RestoreEmission(ps, psState.StockEmissionEnabled, wasHidden);
                 if (!wasHidden)
                 {
@@ -621,6 +624,7 @@ namespace LightGreen.Systems
                         : BallTrailColorMath.VanillaSeconds;
                     RescaleLiveParticles(ps, stockLife);
                 }
+                main.maxParticles = psState.StockMaxParticles;
             }
             state.OverriddenDuration = false;
             state.DurationHidden = false;

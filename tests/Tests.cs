@@ -1904,7 +1904,11 @@ namespace LightGreen.Tests
             Check(Near(BallTrailColorMath.RescaleRemainingLife(0.5f, 1f, 4f), 2f) &&
                   Near(BallTrailColorMath.RescaleRemainingLife(5f, 10f, 0.5f), 0.25f) &&
                   Near(BallTrailColorMath.RescaleRemainingLife(0.5f, 1f, 0f), 0f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(-1f, 1f, 2f), 0f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(2f, 1f, 4f), 4f) &&
                   Near(BallTrailColorMath.RescaleRemainingLife(float.NaN, 1f, 2f), 0f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(0.5f, float.NaN, 2f), 0.5f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(0.5f, 1f, float.PositiveInfinity), 0f) &&
                   Near(BallTrailColorMath.RescaleRemainingLife(5f, 0f, 2f), 2f),
                 "RescaleRemainingLife preserves fade progress and handles edge values safely");
             Check(BallTrailColorMath.ShouldResetEmitterOnUnhide(wasHidden: true, isPlaying: true) &&

@@ -3,9 +3,10 @@ using UnityEngine;
 namespace LightGreen.Core
 {
     /// <summary>
-    /// Pure color sanitization, override eligibility, and exact comparison helpers for LightGreen's airborne golf ball
-    /// trail color override (<c>[4. Weather &amp; Trails]</c> <c>BallTrailColorEnabled</c>, <c>BallTrailColor</c>,
-    /// <c>BallTrailOwnOnly</c>, <c>BallTrailOverrideTeam</c>). Tested offline without Unity runtime dependencies.
+    /// Pure color sanitization, duration/maxParticles/rescaling math, override eligibility, and hook/emitter safety
+    /// helpers for LightGreen's airborne golf ball trail customization (<c>[4. Weather &amp; Trails]</c>
+    /// <c>BallTrailColorEnabled</c>, <c>BallTrailColor</c>, <c>BallTrailOwnOnly</c>, <c>BallTrailOverrideTeam</c>,
+    /// <c>BallTrailSeconds</c>). Tested offline without Unity runtime dependencies.
     /// </summary>
     internal static class BallTrailColorMath
     {
