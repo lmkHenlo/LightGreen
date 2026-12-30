@@ -52,7 +52,6 @@ namespace LightGreen.Systems
         {
             internal ProjectileTrail Projectile;
             internal int ProjectileId;
-            internal TeamColorVfxHandler Handler;
             internal int HandlerId;
             internal PsState[] Systems;
             internal bool Overridden;
@@ -349,14 +348,15 @@ namespace LightGreen.Systems
         private TrackState Track(ProjectileTrail proj)
         {
             int projId = proj.GetInstanceID();
-            if (_byProjectileId.TryGetValue(projId, out TrackState existing))
-            {
-                RestoreTrail(existing);
+            if (_byProjectileId.ContainsKey(projId))
                 Untrack(projId);
-            }
 
             if (_tracked.Count >= MaxTracked) PruneDead();
-            if (_tracked.Count >= MaxTracked) return null;
+            if (_tracked.Count >= MaxTracked)
+            {
+                CoreLog.FailedOnce("balltrailcolor:cap", $"BallTrailColor hit its {MaxTracked}-trail tracking limit; extra trails keep vanilla colour", null);
+                return null;
+            }
 
             TrailVfx vfx = ProjTrailVfxRef(proj);
             if (vfx == null) return null;
@@ -371,7 +371,6 @@ namespace LightGreen.Systems
             {
                 Projectile = proj,
                 ProjectileId = projId,
-                Handler = handler,
                 HandlerId = handlerId,
                 Systems = systems,
                 Overridden = false,
@@ -560,11 +559,9 @@ namespace LightGreen.Systems
             {
                 case ParticleSystemGradientMode.Gradient:
                 case ParticleSystemGradientMode.RandomColor:
-                    return g.gradientMax != null ? (Color32)g.gradientMax.Evaluate(0f) : (Color32)Color.white;
                 case ParticleSystemGradientMode.TwoGradients:
                     return g.gradientMax != null ? (Color32)g.gradientMax.Evaluate(0f) : (Color32)Color.white;
                 case ParticleSystemGradientMode.TwoColors:
-                    return g.colorMax;
                 default:
                     return g.colorMax;
             }
