@@ -1902,6 +1902,16 @@ namespace LightGreen.Tests
                 "SameColor returns true for identical colors");
             Check(!BallTrailColorMath.SameColor(new Color(100f / 255f, 0f, 0f, 1f), new Color(101f / 255f, 0f, 0f, 1f)),
                 "SameColor detects 1/255 channel difference");
+
+            // 7. Team-update live-particle revert & degraded TeamPatch hook safety (review fixes)
+            Check(BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden: true, nowOverridden: false),
+                "team update reverting an overridden trail must retint alive particles back to stock");
+            Check(!BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden: true, nowOverridden: true) &&
+                  !BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden: false, nowOverridden: false),
+                "team update does not spuriously retint when override remains active or was never active");
+            Check(BallTrailColorMath.ShouldTrackAtInit(teamHookLive: true) &&
+                  !BallTrailColorMath.ShouldTrackAtInit(teamHookLive: false),
+                "when TeamPatch is unavailable, defer tracking past Initialize so Awake White never overwrites Start team color");
         }
     }
 }

@@ -62,6 +62,7 @@ namespace LightGreen.Systems
 
         private static BallTrailColor _instance;
         private static bool _hooked;
+        private static bool _teamHooked;
 
         private readonly List<TrackState> _tracked = new List<TrackState>();
         private readonly Dictionary<int, TrackState> _byProjectileId = new Dictionary<int, TrackState>();
@@ -83,7 +84,7 @@ namespace LightGreen.Systems
         {
             bool init = new PatchModule(typeof(InitPatch), "Hook: Ball trail init").TryApply(harmony, log);
             bool ret = new PatchModule(typeof(ReturnPatch), "Hook: Ball trail return").TryApply(harmony, log);
-            new PatchModule(typeof(TeamPatch), "Hook: Ball trail team color").TryApply(harmony, log);
+            _teamHooked = new PatchModule(typeof(TeamPatch), "Hook: Ball trail team color").TryApply(harmony, log);
             _hooked = init && ret;
         }
 
@@ -91,6 +92,7 @@ namespace LightGreen.Systems
         {
             _instance = null;
             _hooked = false;
+            _teamHooked = false;
         }
 
         [HarmonyPatch(typeof(ProjectileTrail), nameof(ProjectileTrail.Initialize))]
@@ -115,7 +117,7 @@ namespace LightGreen.Systems
         [HarmonyPatch(typeof(ProjectileTrail), nameof(ProjectileTrail.ReturnToPool))]
         internal static class ReturnPatch
         {
-            private static readonly PatchGuard Guard = new PatchGuard("Ball trail return hook");
+            internal static readonly PatchGuard Guard = new PatchGuard("Ball trail return hook");
 
             private static void Prefix(ProjectileTrail __instance)
             {
@@ -134,7 +136,20 @@ namespace LightGreen.Systems
         [HarmonyPatch(typeof(TeamColorVfxHandler), nameof(TeamColorVfxHandler.SetTeam))]
         internal static class TeamPatch
         {
-            private static readonly PatchGuard Guard = new PatchGuard("Ball trail team color hook");
+            internal static readonly PatchGuard Guard = new PatchGuard("Ball trail team color hook");
+
+            private static void Prefix(TeamColorVfxHandler __instance)
+            {
+                if (Guard.Broken) return;
+                try
+                {
+                    _instance?.OnTeamColorUpdating(__instance);
+                }
+                catch (Exception e)
+                {
+                    Guard.Fail(e);
+                }
+            }
 
             private static void Postfix(TeamColorVfxHandler __instance)
             {
@@ -172,7 +187,8 @@ namespace LightGreen.Systems
                 return;
             }
 
-            bool hookLive = _hooked && !InitPatch.Guard.Broken;
+            bool teamHookLive = _teamHooked && !TeamPatch.Guard.Broken;
+            bool hookLive = _hooked && !InitPatch.Guard.Broken && !ReturnPatch.Guard.Broken && teamHookLive;
             if (!hookLive)
             {
                 if (Time.unscaledTime >= _nextFallbackScan)
@@ -246,11 +262,31 @@ namespace LightGreen.Systems
                 Untrack(proj);
                 return;
             }
+            if (!BallTrailColorMath.ShouldTrackAtInit(_teamHooked && !TeamPatch.Guard.Broken))
+                return;
+
             TrackState state = Track(proj);
             if (state != null && _isApplied && _hasCustomColor && GameEvents.InHole)
             {
                 SyncOne(state, owner.AsEntity.AsGolfBall,
                     Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
+            }
+        }
+
+        private void OnTeamColorUpdating(TeamColorVfxHandler handler)
+        {
+            if (handler == null || !RefsReady) return;
+            if (!_byHandlerId.TryGetValue(handler.GetInstanceID(), out TrackState state)) return;
+            if (!state.Overridden || state.Projectile == null) return;
+
+            // Restore stock startColor right before SBG's SetTeam runs so any early return or unadjusted ParticleSystem
+            // keeps its true stock color instead of baking LightGreen's tint into StockStartColor on Postfix.
+            for (int i = 0; i < state.Systems.Length; i++)
+            {
+                ParticleSystem ps = state.Systems[i].System;
+                if (ps == null) continue;
+                ParticleSystem.MainModule main = ps.main;
+                main.startColor = ParticleValues.Copy(state.Systems[i].StockStartColor);
             }
         }
 
@@ -264,7 +300,7 @@ namespace LightGreen.Systems
                 return;
             }
 
-            // TeamColorVfxHandler.SetTeam just wrote the true vanilla/team startColor; refresh our stock snapshot.
+            bool wasOverridden = state.Overridden;
             for (int i = 0; i < state.Systems.Length; i++)
             {
                 ParticleSystem ps = state.Systems[i].System;
@@ -281,6 +317,16 @@ namespace LightGreen.Systems
                 {
                     SyncOne(state, owner.AsEntity.AsGolfBall,
                         Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
+                }
+            }
+
+            if (BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden, state.Overridden))
+            {
+                for (int i = 0; i < state.Systems.Length; i++)
+                {
+                    ParticleSystem ps = state.Systems[i].System;
+                    if (ps != null)
+                        TintLiveParticles(ps, RepresentativeColor(state.Systems[i].StockStartColor));
                 }
             }
         }

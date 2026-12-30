@@ -71,6 +71,20 @@ namespace LightGreen.Core
             return ca.r == cb.r && ca.g == cb.g && ca.b == cb.b && ca.a == cb.a;
         }
 
+        /// <summary>
+        /// True when a team color update transitioned an overridden trail back to vanilla/team colors, so alive
+        /// particles must be retinted to the updated stock color immediately.
+        /// </summary>
+        internal static bool ShouldRetintLiveParticlesToStock(bool wasOverridden, bool nowOverridden) =>
+            wasOverridden && !nowOverridden;
+
+        /// <summary>
+        /// True when <c>ProjectileTrail.Initialize</c> (called during <c>Hittable.Awake</c>, before <c>Start</c>'s
+        /// <c>SetTeam</c>) may track and snapshot a ball trail immediately. When <c>TeamPatch</c> is unavailable,
+        /// tracking is deferred to post-<c>Start</c> <c>Apply</c> so temporary Awake white never overwrites team color.
+        /// </summary>
+        internal static bool ShouldTrackAtInit(bool teamHookLive) => teamHookLive;
+
         private static bool TryNamedColor(string name, out Color color)
         {
             switch (name.ToLowerInvariant())
