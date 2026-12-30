@@ -46,6 +46,9 @@ namespace LightGreen.Systems
         {
             internal ParticleSystem System;
             internal ParticleSystem.MinMaxGradient StockStartColor;
+            internal ParticleSystem.MinMaxCurve StockStartLifetime;
+            internal int StockMaxParticles;
+            internal bool StockEmissionEnabled;
         }
 
         private sealed class TrackState
@@ -54,9 +57,12 @@ namespace LightGreen.Systems
             internal int ProjectileId;
             internal int HandlerId;
             internal PsState[] Systems;
-            internal bool Overridden;
+            internal bool OverriddenColor;
             internal Color AppliedColor;
-            internal bool Dirty;
+            internal bool ColorDirty;
+            internal bool OverriddenDuration;
+            internal bool DurationHidden;
+            internal float AppliedSeconds;
         }
 
         private static BallTrailColor _instance;
@@ -75,6 +81,8 @@ namespace LightGreen.Systems
         private bool _isApplied;
         private bool _colorEnabled;
         private Color _targetColor = BallTrailColorMath.DefaultColor;
+        private bool _durationActive;
+        private float _targetSeconds = BallTrailColorMath.VanillaSeconds;
 
         internal BallTrailColor() => _instance = this;
 
@@ -180,7 +188,9 @@ namespace LightGreen.Systems
             _isApplied = true;
             _colorEnabled = Settings.BallTrailColorEnabled.Value;
             _targetColor = BallTrailColorMath.SanitizeColor(Settings.BallTrailColor.Value);
-            if (!_colorEnabled)
+            _targetSeconds = BallTrailColorMath.SanitizeSeconds(Settings.BallTrailSeconds.Value);
+            _durationActive = !BallTrailColorMath.IsVanillaDuration(_targetSeconds);
+            if (!_colorEnabled && !_durationActive)
             {
                 RestoreOverridesOnly();
                 return;
@@ -222,7 +232,8 @@ namespace LightGreen.Systems
                     continue;
                 }
 
-                SyncOne(state, owner.AsEntity.AsGolfBall, ownOnly, overrideTeam);
+                SyncColor(state, owner.AsEntity.AsGolfBall, ownOnly, overrideTeam);
+                SyncDuration(state);
             }
         }
 
@@ -246,6 +257,8 @@ namespace LightGreen.Systems
             _byHandlerId.Clear();
             _seeded = false;
             _colorEnabled = false;
+            _durationActive = false;
+            _targetSeconds = BallTrailColorMath.VanillaSeconds;
             if (ReferenceEquals(_instance, this)) _instance = null;
         }
 
@@ -264,10 +277,17 @@ namespace LightGreen.Systems
                 return;
 
             TrackState state = Track(proj);
-            if (state != null && _isApplied && _colorEnabled && GameEvents.InHole)
+            if (state != null && _isApplied && (_colorEnabled || _durationActive) && GameEvents.InHole)
             {
-                SyncOne(state, owner.AsEntity.AsGolfBall,
-                    Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
+                if (_colorEnabled)
+                {
+                    SyncColor(state, owner.AsEntity.AsGolfBall,
+                        Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
+                }
+                if (_durationActive)
+                {
+                    SyncDuration(state);
+                }
             }
         }
 
@@ -275,7 +295,7 @@ namespace LightGreen.Systems
         {
             if (handler == null || !RefsReady) return;
             if (!_byHandlerId.TryGetValue(handler.GetInstanceID(), out TrackState state)) return;
-            if (!state.Overridden || state.Projectile == null) return;
+            if (!state.OverriddenColor || state.Projectile == null) return;
 
             // Restore stock startColor right before SBG's SetTeam runs so any early return or unadjusted ParticleSystem
             // keeps its true stock color instead of baking LightGreen's tint into StockStartColor on Postfix.
@@ -298,27 +318,27 @@ namespace LightGreen.Systems
                 return;
             }
 
-            bool wasOverridden = state.Overridden;
+            bool wasOverridden = state.OverriddenColor;
             for (int i = 0; i < state.Systems.Length; i++)
             {
                 ParticleSystem ps = state.Systems[i].System;
                 if (ps != null)
                     state.Systems[i].StockStartColor = ParticleValues.Copy(ps.main.startColor);
             }
-            state.Overridden = false;
-            state.Dirty = true;
+            state.OverriddenColor = false;
+            state.ColorDirty = true;
 
             if (_isApplied && _colorEnabled && GameEvents.InHole)
             {
                 Hittable owner = ProjHittableRef(state.Projectile);
                 if (owner != null && owner.AsEntity != null && owner.AsEntity.IsGolfBall)
                 {
-                    SyncOne(state, owner.AsEntity.AsGolfBall,
+                    SyncColor(state, owner.AsEntity.AsGolfBall,
                         Settings.BallTrailOwnOnly.Value, Settings.BallTrailOverrideTeam.Value);
                 }
             }
 
-            if (BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden, state.Overridden))
+            if (BallTrailColorMath.ShouldRetintLiveParticlesToStock(wasOverridden, state.OverriddenColor))
             {
                 for (int i = 0; i < state.Systems.Length; i++)
                 {
@@ -372,8 +392,11 @@ namespace LightGreen.Systems
                 ProjectileId = projId,
                 HandlerId = handlerId,
                 Systems = systems,
-                Overridden = false,
-                Dirty = true,
+                OverriddenColor = false,
+                ColorDirty = true,
+                OverriddenDuration = false,
+                DurationHidden = false,
+                AppliedSeconds = BallTrailColorMath.VanillaSeconds,
             };
 
             _tracked.Add(state);
@@ -399,10 +422,15 @@ namespace LightGreen.Systems
                 ParticleSystem ps = arr[i];
                 if (ps == null) continue;
                 if (!_dedupIds.Add(ps.GetInstanceID())) continue;
+                ParticleSystem.MainModule main = ps.main;
+                ParticleSystem.EmissionModule emission = ps.emission;
                 _captureScratch.Add(new PsState
                 {
                     System = ps,
-                    StockStartColor = ParticleValues.Copy(ps.main.startColor),
+                    StockStartColor = ParticleValues.Copy(main.startColor),
+                    StockStartLifetime = ParticleValues.Copy(main.startLifetime),
+                    StockMaxParticles = main.maxParticles,
+                    StockEmissionEnabled = emission.enabled,
                 });
             }
         }
@@ -447,7 +475,7 @@ namespace LightGreen.Systems
             }
         }
 
-        private void SyncOne(TrackState state, GolfBall ball, bool ownOnly, bool overrideTeam)
+        private void SyncColor(TrackState state, GolfBall ball, bool ownOnly, bool overrideTeam)
         {
             if (ball == null) return;
             bool isLocal = ball.Owner != null && ball.Owner.isLocalPlayer;
@@ -456,22 +484,68 @@ namespace LightGreen.Systems
 
             if (want)
             {
-                if (state.Overridden && !state.Dirty && BallTrailColorMath.SameColor(state.AppliedColor, _targetColor))
+                if (state.OverriddenColor && !state.ColorDirty && BallTrailColorMath.SameColor(state.AppliedColor, _targetColor))
                     return;
 
                 ApplyColor(state, _targetColor);
-                state.Overridden = true;
+                state.OverriddenColor = true;
                 state.AppliedColor = _targetColor;
-                state.Dirty = false;
+                state.ColorDirty = false;
             }
-            else if (state.Overridden)
+            else if (state.OverriddenColor)
             {
-                RestoreTrail(state);
+                RestoreColor(state);
             }
             else
             {
-                state.Dirty = false;
+                state.ColorDirty = false;
             }
+        }
+
+        private void SyncDuration(TrackState state)
+        {
+            if (!_durationActive)
+            {
+                if (state.OverriddenDuration) RestoreDuration(state);
+                return;
+            }
+
+            if (BallTrailColorMath.IsHiddenDuration(_targetSeconds))
+            {
+                if (state.OverriddenDuration && state.DurationHidden) return;
+                for (int i = 0; i < state.Systems.Length; i++)
+                {
+                    ParticleSystem ps = state.Systems[i].System;
+                    if (ps == null) continue;
+                    ParticleSystem.EmissionModule emission = ps.emission;
+                    emission.enabled = false;
+                    ps.Clear(false);
+                }
+                state.OverriddenDuration = true;
+                state.DurationHidden = true;
+                state.AppliedSeconds = 0f;
+                return;
+            }
+
+            if (state.OverriddenDuration && !state.DurationHidden && BallTrailColorMath.SameSeconds(state.AppliedSeconds, _targetSeconds))
+                return;
+
+            var curve = new ParticleSystem.MinMaxCurve(_targetSeconds);
+            for (int i = 0; i < state.Systems.Length; i++)
+            {
+                PsState psState = state.Systems[i];
+                ParticleSystem ps = psState.System;
+                if (ps == null) continue;
+                ParticleSystem.EmissionModule emission = ps.emission;
+                emission.enabled = psState.StockEmissionEnabled;
+                ParticleSystem.MainModule main = ps.main;
+                main.maxParticles = BallTrailColorMath.TargetMaxParticles(psState.StockMaxParticles, _targetSeconds);
+                main.startLifetime = curve;
+                RescaleLiveParticles(ps, _targetSeconds);
+            }
+            state.OverriddenDuration = true;
+            state.DurationHidden = false;
+            state.AppliedSeconds = _targetSeconds;
         }
 
         private void ApplyColor(TrackState state, Color color)
@@ -498,15 +572,21 @@ namespace LightGreen.Systems
                     RemoveAt(i);
                     continue;
                 }
-                if (state.Overridden) RestoreTrail(state);
+                if (state.OverriddenColor || state.OverriddenDuration) RestoreTrail(state);
             }
         }
 
         private void RestoreTrail(TrackState state)
         {
-            if (!state.Overridden)
+            RestoreColor(state);
+            RestoreDuration(state);
+        }
+
+        private void RestoreColor(TrackState state)
+        {
+            if (!state.OverriddenColor)
             {
-                state.Dirty = false;
+                state.ColorDirty = false;
                 return;
             }
             for (int i = 0; i < state.Systems.Length; i++)
@@ -517,8 +597,31 @@ namespace LightGreen.Systems
                 main.startColor = ParticleValues.Copy(state.Systems[i].StockStartColor);
                 TintLiveParticles(ps, RepresentativeColor(state.Systems[i].StockStartColor));
             }
-            state.Overridden = false;
-            state.Dirty = false;
+            state.OverriddenColor = false;
+            state.ColorDirty = false;
+        }
+
+        private void RestoreDuration(TrackState state)
+        {
+            if (!state.OverriddenDuration) return;
+            for (int i = 0; i < state.Systems.Length; i++)
+            {
+                PsState psState = state.Systems[i];
+                ParticleSystem ps = psState.System;
+                if (ps == null) continue;
+                ParticleSystem.EmissionModule emission = ps.emission;
+                emission.enabled = psState.StockEmissionEnabled;
+                ParticleSystem.MainModule main = ps.main;
+                main.startLifetime = ParticleValues.Copy(psState.StockStartLifetime);
+                main.maxParticles = psState.StockMaxParticles;
+                float stockLife = psState.StockStartLifetime.constantMax > 1e-4f
+                    ? psState.StockStartLifetime.constantMax
+                    : BallTrailColorMath.VanillaSeconds;
+                RescaleLiveParticles(ps, stockLife);
+            }
+            state.OverriddenDuration = false;
+            state.DurationHidden = false;
+            state.AppliedSeconds = BallTrailColorMath.VanillaSeconds;
         }
 
         private void TintLiveParticles(ParticleSystem ps, Color32 color)
@@ -531,6 +634,24 @@ namespace LightGreen.Systems
             if (count <= 0) return;
             for (int i = 0; i < count; i++)
                 _particleScratch[i].startColor = color;
+            ps.SetParticles(_particleScratch, count);
+        }
+
+        private void RescaleLiveParticles(ParticleSystem ps, float newStartLifetime)
+        {
+            int live = ps.particleCount;
+            if (live <= 0) return;
+            if (_particleScratch.Length < live)
+                _particleScratch = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(live)];
+            int count = ps.GetParticles(_particleScratch, live);
+            if (count <= 0) return;
+            for (int i = 0; i < count; i++)
+            {
+                float prevStart = _particleScratch[i].startLifetime;
+                _particleScratch[i].remainingLifetime = BallTrailColorMath.RescaleRemainingLife(
+                    _particleScratch[i].remainingLifetime, prevStart, newStartLifetime);
+                _particleScratch[i].startLifetime = newStartLifetime;
+            }
             ps.SetParticles(_particleScratch, count);
         }
 

@@ -71,6 +71,7 @@ namespace LightGreen
         internal static ConfigEntry<Color> BallTrailColor;
         internal static ConfigEntry<bool> BallTrailOwnOnly;
         internal static ConfigEntry<bool> BallTrailOverrideTeam;
+        internal static ConfigEntry<float> BallTrailSeconds;
 
         internal static ConfigEntry<float> ShadowTint;
         internal static ConfigEntry<float> ColorGrading;
@@ -242,6 +243,9 @@ namespace LightGreen
                 BallTrailOverrideTeam = m.Bind(SecWeatherTrails, "BallTrailOverrideTeam", false,
                     "Also override Red/Blue team ball trail colors in team modes (false leaves team trails unchanged).",
                     null);
+                BallTrailSeconds = m.Bind(SecWeatherTrails, "BallTrailSeconds", Core.BallTrailColorMath.VanillaSeconds, new ConfigDescription(
+                    "Seconds airborne golf ball trails stay visible for all balls (0.75 = vanilla, 0 = hidden, up to 15 s).",
+                    new AcceptableValueRange<float>(Core.BallTrailColorMath.MinSeconds, Core.BallTrailColorMath.MaxSeconds)), null);
 
                 // 5. World & Lens
                 ShadowTint = Effect(m, SecWorldLens, "ShadowTint", 1f, 4f,
