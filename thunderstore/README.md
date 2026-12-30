@@ -4,7 +4,7 @@
 
 Lighting, atmosphere, weather and photo filters for Super Battle Golf that keep its cel-shaded look.
 
-Version 0.6.1, tested on Super Battle Golf 1.5.1-868 with BepInEx 5.4.23.5.
+Version 0.6.2, tested on Super Battle Golf 1.5.1-868 with BepInEx 5.4.23.5.
 
 LightGreen changes how the game looks for you, using the game's own shaders and effects so it keeps the bright cel-shaded style:
 
@@ -15,7 +15,7 @@ LightGreen changes how the game looks for you, using the game's own shaders and 
 - **Ambient occlusion** on every course: soft shading under carts and benches, at the foot of posts, trees and walls, and in corners. Open grass stays even.
 - **Light from effects.** Explosions, shield breaks, muzzle flashes, beams, camera flashes, armed mines and item boxes (at twilight/night) light their surroundings (the biggest nearby explosions with shadows); fireballs, trails, burning players, shields, railgun charges, switcheroo tethers, rocket thrusters, lava geysers and golf cart headlights, tail lights and brake lights carry moving lights. The Thunderstorm item's strikes light where they land and flicker.
 - **Night.** A moon where the moonlight comes from, and brighter stars (`[6. Lighting & Night] Stars`) that come out late at dusk. Balls glow evenly, your own the brightest. On City holes made dark with F9, building windows and vehicle lights glow, lampposts light the street, bright lights bloom, and the horizon has a faint warm glow.
-- **Weather & trails.** Footprints on snow, sand, dirt paths and volcanic ash/lava roads last longer (45 seconds) and show as surface-matched shadow dents; golf cart tire tracks (20 seconds) linger longer too, and explosion scorch marks match vanilla by default (5 seconds; adjustable up to 180). Rain, cartoon rain or snow (off by default; **F10** steps clear, rain, cartoon rain, snow): rain brings streaks, splashes and a grey overcast sky with thicker cloud; cartoon rain brings bold white streaks and a soft blue mist; snow brings soft, round cartoon flakes, a few big ones drifting past the camera, a bright, pale blue sky and slightly colder colours.
+- **Weather & trails.** Footprints on snow, sand, dirt paths and volcanic ash/lava roads last longer (45 seconds) and show as surface-matched shadow dents; golf cart tire tracks (20 seconds) linger longer too, explosion scorch marks match vanilla by default (5 seconds; adjustable up to 180), and airborne golf ball trails can be customized with any colour (with a live colour picker in ReConfig, own-ball-only and team-override toggles) and duration (`0–15` seconds, `0.75` vanilla default, `0` hidden). Rain, cartoon rain or snow (off by default; **F10** steps clear, rain, cartoon rain, snow): rain brings streaks, splashes and a grey overcast sky with thicker cloud; cartoon rain brings bold white streaks and a soft blue mist; snow brings soft, round cartoon flakes, a few big ones drifting past the camera, a bright, pale blue sky and slightly colder colours.
 - **Lens effects.** A lens flare toward a low sun, a miniature (tilt-shift) look for the hole overview flyover, and depth of field in photo mode. Vignette and chromatic aberration are there too, off by default.
 - **Photo filters.** 48 built-in photo filters (monochrome, film, cinema, golden hour, cross-process, creative and colour-blindness looks), stepped through with **F11**, on top of the rest of the look. Your own `.cube` LUTs work too. The HUD isn't filtered.
 - **HUD sizes.** Each part of the HUD (progress bar, wind, markers, item bar, power meter, chat, scoreboard, name tags and more) has its own size from 0 (hidden) to 100 %.
@@ -92,6 +92,11 @@ Rain = 1
 | `[4. Weather & Trails]` `ScorchSeconds` | `5` | How long explosion scorch and ice blast decals last, from 0 to 180 seconds (vanilla: 5 s scorch, 3 s ice; 0 leaves both unchanged). |
 | `[4. Weather & Trails]` `ScorchMax` | `60` | How many extended explosion decals can stay on the ground at once, from 10 to 300; past it the oldest fade out. |
 | `[4. Weather & Trails]` `TireTrackSeconds` | `20` | How long golf cart tire tracks last, from 0 to 120 seconds (0 keeps the game's ~2 s). |
+| `[4. Weather & Trails]` `BallTrailSeconds` | `0.75` | Seconds airborne golf ball trails stay visible for all balls, 0–15 (`0.75` = vanilla, `0` = hidden). Works independently of `BallTrailColorEnabled`, `BallTrailOwnOnly`, and `BallTrailOverrideTeam`. |
+| `[4. Weather & Trails]` `BallTrailColorEnabled` | `false` | Override the white airborne golf ball trail with `BallTrailColor`. |
+| `[4. Weather & Trails]` `BallTrailColor` | `A8DCABFF` | RGBA hex colour (`UnityEngine.Color`, shows a live colour picker in ReConfig) for the white airborne golf ball trail when `BallTrailColorEnabled` is `true`. |
+| `[4. Weather & Trails]` `BallTrailOwnOnly` | `false` | Only recolour your own golf ball's airborne trail. |
+| `[4. Weather & Trails]` `BallTrailOverrideTeam` | `false` | Also override Red/Blue team ball trail colours in team modes (`false` leaves team trails unchanged). |
 | `[5. World & Lens]` `*` | `1` | How strong each effect is: 0 off, 1 as tuned, 2 double, each up to its own most (below). `ShadowTint`, `ColorGrading`, `DistanceHaze`, `WaterTuning`, `IceGlints`, `LensFlare`, `TiltShift`, `PhotoDepthOfField`. |
 | `[5. World & Lens]` `WaterReflectionStrength` | `1` | Water reflection visibility, from 0 to 2 (0 subtle/vanilla, 1 balanced, 2 near-mirror). At 1 with `WaterReflectionQuality = Off`, leaves vanilla reflection visibility unchanged. |
 | `[5. World & Lens]` `Vignette`, `ChromaticAberration` | `0` | Off unless you turn them up, on the same scale. |

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-30
+
+### Added
+
+- **Airborne golf ball trail colour (`[4. Weather & Trails]` `BallTrailColorEnabled`, `BallTrailColor`, `BallTrailOwnOnly`, `BallTrailOverrideTeam`):** optionally override Super Battle Golf's white airborne golf ball trail with any exact sRGB/RGBA colour (`UnityEngine.Color`, showing a live colour picker in ReConfig and ConfigurationManager). Leaves ground putting trails, shared materials, and Red/Blue team trails untouched by default, with opt-in toggles for own-ball-only and team-colour override, live in-flight particle updates, and exact restore on disable, `F8` off, or pool return.
+- **Airborne golf ball trail duration (`[4. Weather & Trails]` `BallTrailSeconds`):** set how long airborne golf ball trails stay visible across all balls (`0–15 s`, default `0.75 s` matching vanilla; `0` hides airborne trails cleanly without catch-up streaks). Works independently of custom trail colour, scales `maxParticles` headroom safely for long drives, and rescales live in-flight particles smoothly when adjusted.
+
+### Changed
+
+- **Config readability & ReConfig polish:** added human-readable display names (`ConfigurationManagerAttributes.DispName`) for every setting across all 9 sections, formatted `[9. HUD]` sliders as percentages (`0%–100%`), marked `TimingLog` as advanced, ordered `BallTrailSeconds` above the custom colour settings, and replaced internal rendering jargon (`HTrace`, `SSPR`) with plain-language descriptions (zero breaking config key changes).
+
 ## [0.6.1] - 2026-12-29
 
 ### Added
