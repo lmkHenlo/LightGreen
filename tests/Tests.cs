@@ -1875,6 +1875,38 @@ namespace LightGreen.Tests
             Check(BallTrailColorMath.ShouldTrackAtInit(teamHookLive: true) &&
                   !BallTrailColorMath.ShouldTrackAtInit(teamHookLive: false),
                 "when TeamPatch is unavailable, defer tracking past Initialize so Awake White never overwrites Start team color");
+
+            // 6. Duration math (BallTrailSeconds: 0..15 s, vanilla 0.75 s, 0 = hidden)
+            Check(Near(BallTrailColorMath.SanitizeSeconds(float.NaN), BallTrailColorMath.VanillaSeconds) &&
+                  Near(BallTrailColorMath.SanitizeSeconds(float.PositiveInfinity), BallTrailColorMath.VanillaSeconds) &&
+                  Near(BallTrailColorMath.SanitizeSeconds(-3f), BallTrailColorMath.MinSeconds) &&
+                  Near(BallTrailColorMath.SanitizeSeconds(99f), BallTrailColorMath.MaxSeconds) &&
+                  Near(BallTrailColorMath.SanitizeSeconds(2.5f), 2.5f),
+                "SanitizeSeconds handles NaN/Infinity and clamps to [0, 15]");
+            Check(BallTrailColorMath.IsVanillaDuration(0.75f) &&
+                  !BallTrailColorMath.IsVanillaDuration(0.74f) &&
+                  !BallTrailColorMath.IsVanillaDuration(0.76f) &&
+                  !BallTrailColorMath.IsVanillaDuration(0f) &&
+                  !BallTrailColorMath.IsVanillaDuration(5f),
+                "IsVanillaDuration matches 0.75 s only");
+            Check(BallTrailColorMath.IsHiddenDuration(0f) &&
+                  BallTrailColorMath.IsHiddenDuration(0.004f) &&
+                  !BallTrailColorMath.IsHiddenDuration(0.05f) &&
+                  !BallTrailColorMath.IsHiddenDuration(0.75f),
+                "IsHiddenDuration detects 0 s hide threshold cleanly");
+            Check(BallTrailColorMath.SameSeconds(1.5f, 1.5002f) &&
+                  !BallTrailColorMath.SameSeconds(1.5f, 1.51f),
+                "SameSeconds compares within 1 ms tolerance");
+            Check(BallTrailColorMath.TargetMaxParticles(1000, 0.75f) == 1000 &&
+                  BallTrailColorMath.TargetMaxParticles(1000, 15f) == BallTrailColorMath.MaxParticlesCap &&
+                  BallTrailColorMath.TargetMaxParticles(3000, 15f) == 3000,
+                "TargetMaxParticles preserves stock minimum and caps long-duration scaling at 2048");
+            Check(Near(BallTrailColorMath.RescaleRemainingLife(0.5f, 1f, 4f), 2f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(5f, 10f, 0.5f), 0.25f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(0.5f, 1f, 0f), 0f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(float.NaN, 1f, 2f), 0f) &&
+                  Near(BallTrailColorMath.RescaleRemainingLife(5f, 0f, 2f), 2f),
+                "RescaleRemainingLife preserves fade progress and handles edge values safely");
         }
     }
 }

@@ -12,6 +12,13 @@ namespace LightGreen.Core
         /// <summary>Default trail color when enabled: LightGreen's signature mint (<c>#A8DCABFF</c>).</summary>
         internal static readonly Color DefaultColor = new Color(168f / 255f, 220f / 255f, 171f / 255f, 1f);
 
+        /// <summary>Vanilla <c>Basic Trail Taper</c> particle lifetime in seconds.</summary>
+        internal const float VanillaSeconds = 0.75f;
+        internal const float MinSeconds = 0f;
+        internal const float MaxSeconds = 15f;
+        internal const float HiddenThreshold = 0.005f;
+        internal const int MaxParticlesCap = 2048;
+
         /// <summary>Clamps each sRGB channel to <c>[0, 1]</c>, replacing NaN/Infinity with safe defaults.</summary>
         internal static Color SanitizeColor(Color c) => new Color(
             SanitizeChannel(c.r, 1f),
@@ -56,5 +63,43 @@ namespace LightGreen.Core
         /// tracking is deferred to post-<c>Start</c> <c>Apply</c> so temporary Awake white never overwrites team color.
         /// </summary>
         internal static bool ShouldTrackAtInit(bool teamHookLive) => teamHookLive;
+
+        internal static float SanitizeSeconds(float seconds) =>
+            float.IsNaN(seconds) || float.IsInfinity(seconds) ? VanillaSeconds : Mathf.Clamp(seconds, MinSeconds, MaxSeconds);
+
+        internal static bool IsVanillaDuration(float seconds) =>
+            Mathf.Abs(SanitizeSeconds(seconds) - VanillaSeconds) < 1e-3f;
+
+        internal static bool IsHiddenDuration(float seconds) =>
+            SanitizeSeconds(seconds) <= HiddenThreshold;
+
+        internal static bool SameSeconds(float a, float b) =>
+            Mathf.Abs(a - b) < 1e-3f;
+
+        /// <summary>
+        /// Ensures long airborne trails have enough ribbon vertex headroom without exceeding <see cref="MaxParticlesCap"/>
+        /// (or the prefab's own stock limit if larger).
+        /// </summary>
+        internal static int TargetMaxParticles(int stockMaxParticles, float seconds)
+        {
+            int floor = Mathf.Max(1, stockMaxParticles);
+            int ceiling = Mathf.Max(floor, MaxParticlesCap);
+            int desired = Mathf.CeilToInt(SanitizeSeconds(seconds) * 160f);
+            return Mathf.Clamp(desired, floor, ceiling);
+        }
+
+        /// <summary>
+        /// Proportionally rescales an alive particle's remaining lifetime when trail duration changes mid-flight,
+        /// preserving its fade/taper fraction <c>remaining / previousStart</c>.
+        /// </summary>
+        internal static float RescaleRemainingLife(float remaining, float previousStart, float newStart)
+        {
+            if (float.IsNaN(newStart) || float.IsInfinity(newStart) || newStart <= 0f) return 0f;
+            if (float.IsNaN(remaining) || float.IsInfinity(remaining) || remaining <= 0f) return 0f;
+            if (float.IsNaN(previousStart) || float.IsInfinity(previousStart) || previousStart <= 1e-4f)
+                return Mathf.Min(remaining, newStart);
+            float fraction = Mathf.Clamp01(remaining / previousStart);
+            return fraction * newStart;
+        }
     }
 }
