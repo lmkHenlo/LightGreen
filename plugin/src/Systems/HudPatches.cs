@@ -12,11 +12,11 @@ namespace LightGreen.Systems
     /// The HUD pieces the game sizes every frame from their distance to the camera, scaled right after it does:
     /// the markers over the hole, balls, teammates and objectives, the name tags, and the pop-up words. Each patch
     /// only multiplies what the game has just set (or sets the marker's scale the game keeps at 1), so with the
-    /// [HUD] sizes off they change nothing.
+    /// [9. HUD] sizes off they change nothing.
     /// </summary>
     internal static class HudPatches
     {
-        /// <summary>Which [HUD] group a marker belongs to, from the game's settings for its kind; null for others.</summary>
+        /// <summary>Which [9. HUD] group a marker belongs to, from the game's settings for its kind; null for others.</summary>
         private static HudPart? MarkerPart(WorldspaceIconUi icon)
         {
             if (!WorldspaceIconManager.HasInstance || IconSettings == null) return null;

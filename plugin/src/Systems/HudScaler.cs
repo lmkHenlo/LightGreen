@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 namespace LightGreen.Systems
 {
     /// <summary>
-    /// The [HUD] section: each HUD group drawn at its own size, 0–100 %, 0 hiding it. Only you see it.
+    /// The [9. HUD] section: each HUD group drawn at its own size, 0–100 %, 0 hiding it. Only you see it.
     /// <para>
     /// Screen elements are found from the game's HUD components on the active HUD canvases, a few times after each
     /// scene or hole loads (never on a timer: a search of the whole scene once a second made the game hitch).
@@ -37,7 +37,7 @@ namespace LightGreen.Systems
     /// </summary>
     internal sealed class HudScaler
     {
-        /// <summary>Whether the [HUD] sizes (or no-HUD override) apply: LightGreen enabled and ToggleKey not at off.</summary>
+        /// <summary>Whether the [9. HUD] sizes (or no-HUD override) apply: LightGreen enabled and ToggleKey not at off.</summary>
         internal static bool Active { get; private set; }
 
         /// <summary>Whether ToggleKey is in a no-HUD mode (hides all HUD groups; Chat stays visible only while a LightGreen notice fades out).</summary>
@@ -46,7 +46,7 @@ namespace LightGreen.Systems
         /// <summary>Cached once per frame in <see cref="SetState"/> / <see cref="OnWillRenderCanvases"/> so per-marker hooks skip O(31) config scans.</summary>
         internal static bool HasAnyOverrideCached { get; private set; }
 
-        /// <summary>While HideAll is active, keeps Chat at its [HUD] size until LightGreen's latest chat notice finishes fading.</summary>
+        /// <summary>While HideAll is active, keeps Chat at its [9. HUD] size until LightGreen's latest chat notice finishes fading.</summary>
         private static bool _keepChat;
 
         /// <summary>Updates Active, HideAll and chat grace visibility during Update(), restoring markers before PreLateUpdate when leaving no-HUD.</summary>
@@ -68,7 +68,7 @@ namespace LightGreen.Systems
         internal static bool Hides(HudPart part) =>
             Active && ((HideAll && (part != HudPart.Chat || !_keepChat)) || Settings.Hud[(int)part].Value <= 0);
 
-        /// <summary>Whether a HUD group is explicitly hidden by its own [HUD] setting (ignoring HideAll).</summary>
+        /// <summary>Whether a HUD group is explicitly hidden by its own [9. HUD] setting (ignoring HideAll).</summary>
         internal static bool HidesBySetting(HudPart part) =>
             Active && Settings.Hud[(int)part].Value <= 0;
 

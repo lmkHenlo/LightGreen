@@ -21,8 +21,8 @@ namespace LightGreen.Presets
 
     /// <summary>
     /// Catalog of custom 2D equirectangular <c>.jpg</c>/<c>.jpeg</c>/<c>.png</c> skylines (2:1 full-sphere or 4:1
-    /// upper-hemisphere) dropped into <c>BepInEx/config/LightGreen.skies/</c>. The folder is polled every 2 seconds on
-    /// a worker thread so adding or removing skylines never hitches the game.
+    /// upper-hemisphere) dropped into <c>BepInEx/config/LightGreen.skies/</c>. The folder is polled on a worker thread
+    /// (every 2 s in-hole, 5 s in menus) so adding or removing skylines never hitches the game.
     /// </summary>
     internal static class SkyStore
     {

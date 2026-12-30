@@ -19,19 +19,22 @@ using UnityEngine.UI;
 namespace LightGreen
 {
     /// <summary>
-    /// LightGreen's entry point: settings (reloaded when the config file is saved), the ToggleKey comparison with
-    /// the game's own look, the TimeKey, WeatherKey and FilterKey and the notices they post, and the feature host, which runs each feature and switches off any that
-    /// fails, putting the game back as it was. LightGreen uses no shaders of its own: everything is done with the
-    /// game's shaders, URP's built-in effects and the game's own systems.
+    /// LightGreen's entry point: settings (reloaded when the config file is saved), hotkeys (<c>ToggleKey</c>,
+    /// <c>HudKey</c>, <c>TimeKey</c>, <c>WeatherKey</c>, <c>SkyKey</c>, <c>FilterKey</c>, and <c>ScreenshotKey</c>) and
+    /// the local notices they post, clean HUD-free screenshots, and the feature host, which runs each feature and
+    /// switches off any that fails, putting the game back as it was. LightGreen uses no shaders of its own: everything
+    /// is done with the game's shaders, URP's built-in effects and the game's own systems.
     ///
     /// Phase 1 (world look): time of day, colour grading, distance haze, lens flare, tilt-shift, photo depth of
     /// field, vignette, chromatic aberration, shadow tint, water tuning, ice glints, sharper sun shadows.
     /// Phase 2 (light): ambient occlusion (the game's HTrace AO, grass left out), grass toggle, effect lights, ball
     /// glow, lightning, City night.
-    /// Phase 3 (weather): footprints in snow, and rain without the wet look.
-    /// Then: snow and cartoon rain (one weather at a time, each with its sky), photo filters (colour lookup tables
-    /// built at runtime, and your own .cube files), the [HUD] sizes, which ToggleKey can keep with the game's own look
-    /// (HUD only), and the night sky (the moon, brighter stars, cloud under the weather, the City's glow).
+    /// Phase 3 (weather): footprints on snow, sand, dirt and volcanic ash, and rain without the wet look.
+    /// Later additions: snow and cartoon rain (one weather at a time, each with its sky), 48 built-in photo filters
+    /// (colour lookup tables built off-thread at runtime, plus custom .cube files), the [9. HUD] sizes and no-HUD views,
+    /// the night sky (moon, brighter stars, weather cloud, City glow), custom 2D equirectangular skylines, clean
+    /// screenshots, longer-lasting explosion scorch decals and golf cart tire tracks, vanilla SSPR artifact fixes and
+    /// opt-in mirrored planar water reflections, and configurable airborne golf ball trail colour and duration.
     /// </summary>
     [BepInPlugin(Guid, Name, Version)]
     public class Plugin : BaseUnityPlugin

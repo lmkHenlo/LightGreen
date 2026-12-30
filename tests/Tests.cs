@@ -10,11 +10,14 @@ namespace LightGreen.Tests
 {
     /// <summary>
     /// Offline checks for the parts of LightGreen that run without the game: the .cube reader, the filter maths, the
-    /// presets and filters files and the 27 built-in filters, the preset and biome lookup, custom skyline mesh/fog/image
-    /// header validation, LightGreen's file handling (size limits, bounded streams, writes that replace a file whole),
-    /// the HUD maths, the weather art and pixels, LightGreen's random numbers, fault isolation, and the material copy
-    /// lookup. Compiled with those source files and run by <c>build.ps1 -Test</c>; what needs the game (rendering, the
-    /// HUD, lights) is checked by hand (docs/testing.md).
+    /// presets and filters files and the 48 built-in filters, the preset and biome lookup, custom skyline mesh/fog/image
+    /// header validation and off-thread decode checks, planar water reflection maths and slice partitioning, airborne
+    /// ball trail colour/duration/maxParticles/rescaling and eligibility rules, GPU and queue policy rules, rain splash
+    /// batching, checkpoint screen readability, hidden-metadata filtering and folder guides, LightGreen's file handling
+    /// (size limits, bounded streams, writes that replace a file whole), the HUD maths, the weather art and pixels,
+    /// LightGreen's random numbers, fault isolation, and the material copy lookup. Compiled with those source files and
+    /// run by <c>build.ps1 -Test</c>; what needs the game (rendering, the HUD, lights) is checked by hand (with phases
+    /// 1–3 through 0.4.0 archived in docs/testing.md).
     /// </summary>
     public static class Tests
     {

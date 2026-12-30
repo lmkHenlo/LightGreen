@@ -55,7 +55,8 @@ namespace LightGreen.Presets
     /// Loads the photo filters: LightGreen.filters.json (written with LightGreen's built-in filters the first time)
     /// and every .cube file in the LightGreen.filters folder, each of which becomes a filter named after the file. The
     /// .cube files are only listed here; one is read when its filter is used.
-    /// Both are checked once a second, so edits and new files show in game as soon as they're saved.
+    /// The JSON file is checked at most once a second, and the folder is polled on a worker thread (every 2 s in-hole,
+    /// 5 s in menus), so edits and new files show in game without hitching.
     /// </summary>
     internal static class FilterStore
     {
@@ -438,8 +439,8 @@ namespace LightGreen.Presets
         }
 
         /// <summary>
-        /// Whether the last look at the folder (on a worker thread, every 2 s) found it changed; starts the next look.
-        /// Only file names, sizes and times are read there, nothing of Unity's.
+        /// Whether the last look at the folder (on a worker thread, every 2 s in-hole / 5 s in menus) found it changed;
+        /// starts the next look. Only file names, sizes and times are read there, nothing of Unity's.
         /// </summary>
         private static bool FolderChanged(bool active, out FolderScan scan)
         {
