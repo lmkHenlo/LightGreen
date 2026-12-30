@@ -64,6 +64,7 @@ namespace LightGreen.Tests
             HiddenMetadataFileFilter();
             FolderGuideFiles();
             PlanarWaterReflectionMath();
+            BallTrailColorLogic();
             Console.WriteLine($"Tests: {_passed} passed, {_failed} failed.");
             return _failed;
         }
@@ -1826,6 +1827,81 @@ namespace LightGreen.Tests
             Check(PlanarReflectionMath.ResolvePlanarProjectionAction(true, true, false, false) == PlanarProjectionAction.SkipRender &&
                   PlanarReflectionMath.ResolvePlanarProjectionAction(false, false, false, false) == PlanarProjectionAction.SkipRender,
                 "Uncullable base projection skips Render() so URP never abandons enqueued passes");
+        }
+
+        private static void BallTrailColorLogic()
+        {
+            // 1. Default / blank / none / vanilla inputs
+            foreach (string raw in new[] { null, "", "   ", "Default", "default", "NONE", "Vanilla" })
+            {
+                bool ok = BallTrailColorMath.TryParseColor(raw, out Color c, out bool isDef, out string err);
+                Check(ok && isDef && err == null && BallTrailColorMath.SameColor(c, Color.white),
+                    $"TryParseColor('{raw ?? "<null>"}') resolves to default");
+            }
+
+            // 2. Named color presets (case-insensitive, exact sRGB with alpha 1)
+            Check(BallTrailColorMath.TryParseColor("Mint", out Color mint, out bool mintDef, out string mintErr) &&
+                  !mintDef && mintErr == null &&
+                  BallTrailColorMath.SameColor(mint, new Color(168f / 255f, 220f / 255f, 171f / 255f, 1f)),
+                "named preset 'Mint' resolves to exact LightGreen #A8DCAB");
+            Check(BallTrailColorMath.TryParseColor("cyan", out Color cyan, out bool cyanDef, out _) &&
+                  !cyanDef && BallTrailColorMath.SameColor(cyan, new Color(0f, 1f, 1f, 1f)),
+                "named preset 'cyan' is case-insensitive");
+            Check(BallTrailColorMath.TryParseColor("RED", out Color red, out bool redDef, out _) &&
+                  !redDef && BallTrailColorMath.SameColor(red, new Color(1f, 0.22f, 0.22f, 1f)),
+                "named preset 'RED' parses accurately");
+            foreach (string name in new[] { "White", "Orange", "Gold", "Yellow", "Green", "Blue", "Purple", "Magenta", "Pink", "Black" })
+            {
+                bool ok = BallTrailColorMath.TryParseColor(name, out Color c, out bool isDef, out string err);
+                Check(ok && !isDef && err == null && Near(c.a, 1f),
+                    $"named preset '{name}' parses cleanly with alpha 1");
+            }
+
+            // 3. Hex strings (#RGB, #RRGGBB, RRGGBB, #RRGGBBAA, whitespace)
+            Check(BallTrailColorMath.TryParseColor("#F0A", out Color h3, out bool h3Def, out string h3Err) &&
+                  !h3Def && h3Err == null &&
+                  BallTrailColorMath.SameColor(h3, new Color(1f, 0f, 170f / 255f, 1f)),
+                "3-digit hex #F0A expands accurately to #FF00AA");
+            Check(BallTrailColorMath.TryParseColor("#A8DCAB", out Color h6, out bool h6Def, out _) &&
+                  !h6Def && BallTrailColorMath.SameColor(h6, mint),
+                "6-digit hex #A8DCAB matches Mint");
+            Check(BallTrailColorMath.TryParseColor("  00ff88  ", out Color h6Bare, out bool h6BareDef, out _) &&
+                  !h6BareDef && BallTrailColorMath.SameColor(h6Bare, new Color(0f, 1f, 136f / 255f, 1f)),
+                "trimmed bare 6-digit hex without '#' parses accurately");
+            Check(BallTrailColorMath.TryParseColor("#12345680", out Color h8, out bool h8Def, out _) &&
+                  !h8Def && BallTrailColorMath.SameColor(h8, new Color(0x12 / 255f, 0x34 / 255f, 0x56 / 255f, 0x80 / 255f)),
+                "8-digit hex #12345680 preserves exact alpha channel");
+
+            // 4. Invalid inputs fall back safely with an error message
+            foreach (string bad in new[] { "#GG0000", "#12345", "#1234567", "notacolor", "#" })
+            {
+                bool ok = BallTrailColorMath.TryParseColor(bad, out Color c, out bool isDef, out string err);
+                Check(!ok && isDef && !string.IsNullOrEmpty(err) && BallTrailColorMath.SameColor(c, Color.white),
+                    $"invalid color '{bad}' returns false, isDefault=true, and error message");
+            }
+
+            // 5. Override eligibility truth table (OwnOnly + OverrideTeam)
+            Check(!BallTrailColorMath.ShouldOverride(hasCustomColor: false, ownOnly: false, isLocalBall: true, overrideTeam: true, hasTeamColor: false),
+                "Default color never overrides");
+            Check(BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: false, isLocalBall: false, overrideTeam: false, hasTeamColor: false),
+                "custom color overrides non-local neutral ball when OwnOnly is false");
+            Check(!BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: true, isLocalBall: false, overrideTeam: false, hasTeamColor: false),
+                "OwnOnly=true skips other players' balls");
+            Check(BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: true, isLocalBall: true, overrideTeam: false, hasTeamColor: false),
+                "OwnOnly=true overrides local player's neutral ball");
+            Check(!BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: false, isLocalBall: true, overrideTeam: false, hasTeamColor: true),
+                "OverrideTeam=false leaves team-colored balls unchanged");
+            Check(BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: false, isLocalBall: false, overrideTeam: true, hasTeamColor: true),
+                "OverrideTeam=true overrides team-colored balls");
+            Check(!BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: true, isLocalBall: false, overrideTeam: true, hasTeamColor: true) &&
+                  BallTrailColorMath.ShouldOverride(hasCustomColor: true, ownOnly: true, isLocalBall: true, overrideTeam: true, hasTeamColor: true),
+                "OwnOnly=true + OverrideTeam=true overrides only local player's team ball");
+
+            // 6. Byte-accurate SameColor comparison
+            Check(BallTrailColorMath.SameColor(new Color(0.5f, 0.25f, 0.75f, 1f), new Color(0.5f, 0.25f, 0.75f, 1f)),
+                "SameColor returns true for identical colors");
+            Check(!BallTrailColorMath.SameColor(new Color(100f / 255f, 0f, 0f, 1f), new Color(101f / 255f, 0f, 0f, 1f)),
+                "SameColor detects 1/255 channel difference");
         }
     }
 }
